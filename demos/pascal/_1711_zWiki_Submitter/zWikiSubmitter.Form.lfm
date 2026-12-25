@@ -1,0 +1,278 @@
+object frmWikiSubmitter: TfrmWikiSubmitter
+  Left = 0
+  Top = 0
+  Caption = 'zWiki-LF Submitter - 外部工具流提交台（LingoFuse）'
+  ClientHeight = 780
+  ClientWidth = 1040
+  Color = 16448250
+  Font.Height = -19
+  Font.Name = 'Microsoft YaHei UI'
+  OnCreate = FormCreate
+  OnDestroy = FormDestroy
+  Position = poScreenCenter
+  LCLVersion = '3.0'
+  object pnlHeader: TPanel
+    Left = 0
+    Top = 0
+    Width = 1040
+    Height = 88
+    Align = alTop
+    BevelOuter = bvNone
+    Color = 16053492
+    TabOrder = 0
+    object lblTitle: TLabel
+      Left = 24
+      Top = 14
+      Width = 560
+      Height = 36
+      Caption = 'zWiki-LF Submitter'
+      Font.Height = -30
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = [fsBold]
+      ParentColor = False
+      ParentFont = False
+    end
+    object lblSub: TLabel
+      Left = 24
+      Top = 54
+      Width = 980
+      Height = 22
+      Caption = '外部工具流提交台：爬虫 / 远程脚本 → wiki.submit / wiki.ingest → 审核队列（LingoFuse App "Wiki"，ipc:wiki）'
+      Font.Height = -16
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Color = 7368816
+      ParentColor = False
+      ParentFont = False
+    end
+  end
+  object pnlBody: TPanel
+    Left = 0
+    Top = 88
+    Width = 1040
+    Height = 692
+    Align = alClient
+    BevelOuter = bvNone
+    Color = 16448250
+    TabOrder = 1
+    object lblSource: TLabel
+      Left = 20
+      Top = 12
+      Width = 80
+      Height = 22
+      Caption = '来源工具'
+      ParentColor = False
+    end
+    object edtSource: TEdit
+      Left = 20
+      Top = 40
+      Width = 230
+      Height = 32
+      TabOrder = 0
+      Text = 'zCrawl-LF'
+    end
+    object lblAuthor: TLabel
+      Left = 268
+      Top = 12
+      Width = 80
+      Height = 22
+      Caption = '提交者'
+      ParentColor = False
+    end
+    object edtAuthor: TEdit
+      Left = 268
+      Top = 40
+      Width = 210
+      Height = 32
+      TabOrder = 1
+      Text = 'crawler-bot'
+    end
+    object lblCategory: TLabel
+      Left = 496
+      Top = 12
+      Width = 80
+      Height = 22
+      Caption = '分类'
+      ParentColor = False
+    end
+    object cboCategory: TComboBox
+      Left = 496
+      Top = 40
+      Width = 190
+      Height = 32
+      ItemHeight = 0
+      Items.Strings = (
+        'general（综合）'
+        'docs（文档）'
+        'python（Python）'
+        'lingofuse（LingoFuse）'
+        'pascal（Pascal）'
+        'ai（AI）'
+        'devops（DevOps）'
+        'research（研究）')
+      ItemIndex = 2
+      Style = csDropDownList
+      TabOrder = 2
+    end
+    object lblSummary: TLabel
+      Left = 704
+      Top = 12
+      Width = 80
+      Height = 22
+      Caption = '摘要'
+      ParentColor = False
+    end
+    object edtSummary: TEdit
+      Left = 704
+      Top = 40
+      Width = 316
+      Height = 32
+      TabOrder = 3
+      Text = '爬虫抓取条目，回传待审核'
+    end
+    object lblTitle2: TLabel
+      Left = 20
+      Top = 86
+      Width = 90
+      Height = 22
+      Caption = '条目标题'
+      ParentColor = False
+    end
+    object edtTitle: TEdit
+      Left = 20
+      Top = 114
+      Width = 590
+      Height = 32
+      TabOrder = 4
+      Text = '爬虫回传：LingoFuse 外部提交流实践'
+    end
+    object lblUrl: TLabel
+      Left = 628
+      Top = 86
+      Width = 90
+      Height = 22
+      Caption = '原始链接'
+      ParentColor = False
+    end
+    object edtUrl: TEdit
+      Left = 628
+      Top = 114
+      Width = 392
+      Height = 32
+      TabOrder = 5
+      Text = 'https://example.org/zcrawl/wiki-flow'
+    end
+    object lblTags: TLabel
+      Left = 20
+      Top = 160
+      Width = 60
+      Height = 22
+      Caption = '标签'
+      ParentColor = False
+    end
+    object edtTags: TEdit
+      Left = 20
+      Top = 188
+      Width = 400
+      Height = 32
+      TabOrder = 6
+      Text = '爬虫, LingoFuse, 外部提交'
+    end
+    object lblDedupe: TLabel
+      Left = 440
+      Top = 160
+      Width = 60
+      Height = 22
+      Caption = '去重键'
+      ParentColor = False
+    end
+    object edtDedupe: TEdit
+      Left = 440
+      Top = 188
+      Width = 580
+      Height = 32
+      TabOrder = 7
+      Text = 'zcrawl:example.org/zcrawl/wiki-flow'
+    end
+    object lblBody: TLabel
+      Left = 20
+      Top = 232
+      Width = 220
+      Height = 22
+      Caption = '正文（Markdown）'
+      ParentColor = False
+    end
+    object memBody: TMemo
+      Left = 20
+      Top = 260
+      Width = 1000
+      Height = 236
+      Font.Height = -16
+      Font.Name = 'Consolas'
+      ParentFont = False
+      ScrollBars = ssBoth
+      TabOrder = 8
+      WordWrap = False
+    end
+    object btnSubmit: TButton
+      Left = 20
+      Top = 512
+      Width = 300
+      Height = 44
+      Caption = '提交到审核队列（wiki.submit）'
+      Default = True
+      OnClick = btnSubmitClick
+      TabOrder = 9
+    end
+    object btnIngest: TButton
+      Left = 336
+      Top = 512
+      Width = 280
+      Height = 44
+      Caption = '批量提交两条（wiki.ingest）'
+      OnClick = btnIngestClick
+      TabOrder = 10
+    end
+    object btnQueue: TButton
+      Left = 632
+      Top = 512
+      Width = 240
+      Height = 44
+      Caption = '查看待审核队列'
+      OnClick = btnQueueClick
+      TabOrder = 11
+    end
+    object lblStatus: TLabel
+      Left = 20
+      Top = 570
+      Width = 1000
+      Height = 24
+      Caption = '就绪：填写条目后提交'
+      Font.Height = -18
+      Font.Style = [fsBold]
+      Font.Color = 1973790
+      ParentColor = False
+      ParentFont = False
+    end
+    object memLog: TMemo
+      Left = 20
+      Top = 602
+      Width = 1000
+      Height = 78
+      Anchors = [akLeft, akTop, akRight, akBottom]
+      Font.Height = -14
+      Font.Name = 'Consolas'
+      ParentFont = False
+      ReadOnly = True
+      ScrollBars = ssBoth
+      TabOrder = 12
+      WordWrap = False
+    end
+  end
+  object tmrAuto: TTimer
+    Enabled = False
+    Interval = 400
+    OnTimer = tmrAutoTimer
+    Left = 992
+    Top = 16
+  end
+end

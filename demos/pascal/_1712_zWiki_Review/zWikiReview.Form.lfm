@@ -1,0 +1,202 @@
+object frmWikiReview: TfrmWikiReview
+  Left = 0
+  Top = 0
+  Caption = 'zWiki-LF Review - 外部提交审核工作台（LingoFuse）'
+  ClientHeight = 760
+  ClientWidth = 1080
+  Color = 16448250
+  Font.Height = -19
+  Font.Name = 'Microsoft YaHei UI'
+  OnCreate = FormCreate
+  OnDestroy = FormDestroy
+  Position = poScreenCenter
+  LCLVersion = '3.0'
+  object pnlHeader: TPanel
+    Left = 0
+    Top = 0
+    Width = 1080
+    Height = 88
+    Align = alTop
+    BevelOuter = bvNone
+    Color = 16053492
+    TabOrder = 0
+    object lblTitle: TLabel
+      Left = 24
+      Top = 14
+      Width = 560
+      Height = 36
+      Caption = 'zWiki-LF Review'
+      Font.Height = -30
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = [fsBold]
+      ParentColor = False
+      ParentFont = False
+    end
+    object lblSub: TLabel
+      Left = 24
+      Top = 54
+      Width = 1000
+      Height = 22
+      Caption = '审核工作台：查看爬虫 / 远程提交的内容，批准入库或驳回（wiki.submission · wiki.review，LingoFuse App "Wiki"）'
+      Font.Height = -16
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Color = 7368816
+      ParentColor = False
+      ParentFont = False
+    end
+  end
+  object pnlBody: TPanel
+    Left = 0
+    Top = 88
+    Width = 1080
+    Height = 672
+    Align = alClient
+    BevelOuter = bvNone
+    Color = 16448250
+    TabOrder = 1
+    object btnRefresh: TButton
+      Left = 20
+      Top = 12
+      Width = 180
+      Height = 36
+      Caption = '刷新待审核队列'
+      OnClick = btnRefreshClick
+      TabOrder = 0
+    end
+    object lblCounts: TLabel
+      Left = 216
+      Top = 19
+      Width = 620
+      Height = 24
+      Caption = '待审核 — · 已批准 — · 已驳回 —'
+      Font.Height = -17
+      Font.Style = [fsBold]
+      Font.Color = 1973790
+      ParentColor = False
+      ParentFont = False
+    end
+    object lstQueue: TListBox
+      Left = 20
+      Top = 64
+      Width = 400
+      Height = 552
+      Anchors = [akLeft, akTop, akBottom]
+      Font.Height = -16
+      ItemHeight = 0
+      ParentFont = False
+      TabOrder = 1
+      OnClick = lstQueueClick
+    end
+    object lblTitle2: TLabel
+      Left = 440
+      Top = 60
+      Width = 620
+      Height = 32
+      Caption = '（未选择提交）'
+      Font.Height = -22
+      Font.Style = [fsBold]
+      ParentColor = False
+      ParentFont = False
+    end
+    object lblMeta: TLabel
+      Left = 440
+      Top = 98
+      Width = 620
+      Height = 22
+      Caption = '提交编号 — · 来源 — · 作者 —'
+      Font.Height = -15
+      Font.Color = 7368816
+      ParentColor = False
+      ParentFont = False
+    end
+    object memPreview: TMemo
+      Left = 440
+      Top = 128
+      Width = 620
+      Height = 350
+      Anchors = [akLeft, akTop, akRight, akBottom]
+      Font.Height = -15
+      Font.Name = 'Consolas'
+      ParentFont = False
+      ReadOnly = True
+      ScrollBars = ssBoth
+      TabOrder = 2
+      WordWrap = False
+    end
+    object lblReviewer: TLabel
+      Left = 440
+      Top = 494
+      Width = 70
+      Height = 22
+      Caption = '审核人'
+      ParentColor = False
+    end
+    object edtReviewer: TEdit
+      Left = 452
+      Top = 490
+      Width = 236
+      Height = 32
+      TabOrder = 3
+      Text = 'pascal-reviewer'
+    end
+    object edtNote: TEdit
+      Left = 700
+      Top = 490
+      Width = 360
+      Height = 32
+      TabOrder = 4
+      Text = '人工复核通过，批准入库'
+    end
+    object btnApprove: TButton
+      Left = 440
+      Top = 536
+      Width = 200
+      Height = 44
+      Caption = '批准入库（approve）'
+      OnClick = btnApproveClick
+      TabOrder = 5
+    end
+    object btnReject: TButton
+      Left = 656
+      Top = 536
+      Width = 160
+      Height = 44
+      Caption = '驳回（reject）'
+      OnClick = btnRejectClick
+      TabOrder = 6
+    end
+    object lblStatus: TLabel
+      Left = 440
+      Top = 592
+      Width = 620
+      Height = 24
+      Caption = '就绪：刷新队列后选择一条提交'
+      Font.Height = -17
+      Font.Style = [fsBold]
+      Font.Color = 1973790
+      ParentColor = False
+      ParentFont = False
+    end
+    object memLog: TMemo
+      Left = 20
+      Top = 628
+      Width = 1040
+      Height = 36
+      Anchors = [akLeft, akRight, akBottom]
+      Font.Height = -13
+      Font.Name = 'Consolas'
+      ParentFont = False
+      ReadOnly = True
+      ScrollBars = ssBoth
+      TabOrder = 7
+      WordWrap = False
+    end
+  end
+  object tmrAuto: TTimer
+    Enabled = False
+    Interval = 400
+    OnTimer = tmrAutoTimer
+    Left = 1032
+    Top = 16
+  end
+end
