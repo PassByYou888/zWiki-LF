@@ -1,0 +1,96 @@
+# zWiki-LF API Reference
+
+zWiki-LF exposes the same wiki core through three faces: a **LingoFuse service** (App `Wiki`, endpoint `ipc:wiki`), a **local HTTP JSON API** under `/api/`, and a small **HTTP form UI** rendered by Flask. All three share one SQLite database (`pages`, `revisions`, `submissions`, `activity`) and one set of validation rules.
+
+## 1. LingoFuse wire protocol
+
+A call carries UTF-8 JSON text through LingoFuse string-bytes handles (the same convention as zCrawl-LF / zCaption-LF).
+
+Request:
+
+```json
+{"v":1, "seq":7, "data": {"slug":"首页"}}
+```
+
+Success response:
+
+```json
+{"ok":true, "v":1, "api":"wiki.get", "data":{"slug":"首页","current_rev":5,"content":"..."}, "meta":{"elapsed_ms":1.8,"ts":1766...,"api":"wiki.get"}}
+```
+
+Failure response:
+
+```json
+{"ok":false, "v":1, "api":"wiki.get", "error":{"code":"NOT_FOUND","message":"page not found: nope"}, "meta":{...}}
+```
+
+- `v` — protocol version (`1`).
+- `seq` — optional caller sequence number (not echoed back; for caller log correlation only).
+- `data` — parameter object; if omitted, the top-level object minus `v`/`seq` is used as `data`.
+- Error codes: `BAD_REQUEST`, `INVALID_ARGUMENT`, `NOT_FOUND`, `CONFLICT`, `FORBIDDEN`, `PAYLOAD_TOO_LARGE`, `INTERNAL`.
+- Content limits: title 300 chars, page content 512K chars, submission content 256K chars; one `wiki.ingest` call takes at most 200 items.
+
+Token checks: when `config/service.json` sets a non-empty `submit_token` or `admin_token`, write APIs require the same token in the `token` field of `data`. Empty tokens (default) leave the local endpoint open.
+
+## 2. LingoFuse API list
+
+Service and health:
+
+- `wiki.info` — name, version, `app`, `endpoint`, `web_url`, capability counters.
+- `wiki.health` — `status`, `db_ok`, `pages`, `revisions`, `pending`, `uptime_s`, active `callers`.
+- `wiki.ping` — `{pong:true, ts, note}`.
+- `wiki.bye` — client goodbye (does not count as error).
+- `wiki.shutdown` — stop the service (admin token when configured).
+
+Pages and revisions:
+
+- `wiki.get` — `{slug | title, history?}`; returns the page with `content`, `summary`, `category`, `tags`, `author`, `source`, `protected`, `current_rev`, `created_at`, `updated_at`, `backlinks`, optional `history`.
+- `wiki.list` — `{category?, tag?, limit?=50, offset?=0, sort?=updated}`; returns `{total, limit, offset, pages:[{slug,title,summary,category,tags,current_rev,updated_at,...}]}`.
+- `wiki.search` — `{q, limit?=20}`; LIKE search over title/content/tags/summary, title hits first, returns `{query,total,results:[{slug,title,snippet,current_rev,updated_at}]}`.
+- `wiki.put` — `{title, content, slug?, summary?, author?, tags?, category?, comment?, source?, force?}`; creates a page (rev 1) or appends a new revision (`current_rev + 1`). Identical content is a no-op (`changed:false`). Protected pages reject non-web sources unless `force:true`. Returns `{slug, rev, created, changed, title}`.
+- `wiki.delete` — `{slug | title, actor?}`; removes the page and all its revisions.
+- `wiki.history` — `{slug | title}`; returns `{slug, history:[{rev,title,summary,author,source,comment,created_at,size}]}` newest first.
+- `wiki.diff` — `{slug | title, from_rev?, to_rev?}`; unified diff (default `to_rev = current`, `from_rev = to_rev - 1`) with `added`, `removed`, `identical`, and revision meta.
+- `wiki.stats` — page/revision/submission counters, top categories/tags, latest activity.
+- `wiki.recent` — `{limit?=30, kind?}`; returns `{activities:[...]}` (kinds: `create`, `update`, `delete`, `submit`, `approve`, `reject`, `ingest`).
+
+External submission flow:
+
+- `wiki.submit` — `{title, content, source?, author?, summary?, category?, tags?, url?, dedupe_key?, target_slug?, attach_mode?, payload?}`. Puts the item into the review queue with status `pending`. When `dedupe_key` is empty and `url` is set, the key becomes `url:<lowercase url>`. A pending or approved submission with the same key returns `{duplicate:true, submission}` instead of creating a new row. `attach_mode` (`auto` append dated section to an existing page, `replace`, used when the target page exists at approval time).
+- `wiki.ingest` — `{items:[{title, content, url?, tags?, category?, author?, summary?, dedupe_key?, target_slug?, attach_mode?}], source?, author?, category?, tags?}`. Batch wrapper around `wiki.submit`; returns `{accepted, duplicate, rejected, accepted_ids, duplicate_ids, rejected_items}`.
+- `wiki.submissions` — `{status?=pending|approved|rejected|all, limit?=100}`; returns `{status, submissions:[...], counts:{pending,approved,rejected}}`.
+- `wiki.submission` — `{id}`; returns `{submission:{... with full content, payload, review fields}}`.
+- `wiki.review` — `{id, action:"approve"|"reject", reviewer?, note?}`. `approve` creates the page (or appends/replaces on the existing target page per `attach_mode`), records `result_slug` / `result_rev`; `reject` only marks the row. Reviewing a non-pending submission raises `CONFLICT`. Returns `{id, status, reviewer, slug?, rev?, created?}`.
+
+## 3. HTTP JSON API
+
+- `GET /api/health` — `{ok:true, data:{status, db_ok, pages, revisions, pending, uptime_s}}`.
+- `GET /api/stats` — same payload as `wiki.stats`.
+- `GET /api/pages?category=&tag=&limit=50&offset=0` — page listing.
+- `GET /api/page/<slug>` — one page with history (404 JSON when missing).
+- `GET /api/search?q=&limit=20` — search results.
+- `POST /api/preview` — `{content}` → `{ok:true, html}` (Markdown + `[[wikilink]]` rendering).
+- `POST /api/submit` — same fields as `wiki.submit`; when the body has `items:[...]` it runs the batch ingest path. Requires `submit_token` when configured (`X-Wiki-Token` header, `?token=`, or `token` in the JSON body).
+- `GET /api/submissions?status=pending&limit=100` — review queue listing.
+- `POST /api/review` — `{id, action:"approve"|"reject", reviewer?, note?}`; requires `admin_token` when configured.
+- `GET /api/export` — full dump of pages, revisions, submissions, activity (`admin_token` when configured).
+- `POST /api/import` — import a dump produced by `/api/export` (`admin_token` when configured).
+
+## 4. HTTP form UI routes
+
+- `GET /` — home: page directory by category, recent changes, pending queue counter.
+- `GET /wiki/<slug>` — rendered page with修订历史、反向链接、修订 diff 入口、编辑/历史/保护/删除按钮。
+- `GET /new`, `GET /edit/<slug>`, `POST /save` — editor with live Markdown preview (left textarea, right preview); `POST /save` creates a revision via the same validation as `wiki.put`.
+- `GET /history/<slug>`, `GET /diff/<slug>?from=&to=`, `POST /revert/<slug>/<rev>`, `POST /protect/<slug>`, `POST /delete/<slug>` — revision history, unified diff view, revert (creates a new revision with old content), protection toggle, delete.
+- `GET /search?q=` — highlighted search results.
+- `GET /recent?kind=` — activity stream (create/update/submit/approve/reject/...).
+- `GET /review?status=pending`, `GET /review/<id>`, `POST /review/<id>` — review queue, submission detail with rendered preview and raw Markdown, approve/reject.
+- `GET /feed.xml`, `GET /sitemap.xml`, `GET /robots.txt`, `GET /llms.txt` — machine-readable feeds generated from the live wiki.
+
+## 5. Errors and edge behaviour
+
+- Empty title or empty submission content → `INVALID_ARGUMENT`.
+- Missing page / revision / submission → `NOT_FOUND`.
+- Reviewing an already reviewed submission → `CONFLICT`; the HTTP layer maps it to 409.
+- Duplicate submission keys are never an error; callers get `duplicate:true` plus the existing record.
+- `wiki.get` and `wiki.search` accept Chinese titles and slugs interchangeably; pages are addressed by slug (derived from the title via lower-casing and replacing non-word runs with `-`), and title lookup falls back to a case-insensitive match.

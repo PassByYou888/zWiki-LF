@@ -1,0 +1,46 @@
+# zWiki-LF
+
+> Local wiki information system for the Z-series and Pascal: Flask web UI + SQLite pages with append-only revisions and diffs, plus a LingoFuse IPC service (App `Wiki`, endpoint `ipc:wiki`) that lets crawlers, remote scripts and Pascal clients submit content into a human review queue. Python 3.11+ backend, 7-unit Pascal client, 3 real Lazarus/FCL demos.
+
+## What it does
+
+- Pages: Markdown content, summary, category, tags, slug, protection flag; `[[wikilink]]` resolution with backlinks; LIKE search over title/body/tags/summary.
+- Revisions: every save appends `rN`; `wiki.history`, `wiki.diff` (unified diff between any two revisions), revert creates a new revision; identical saves are no-ops.
+- External submissions: `wiki.submit` (single) and `wiki.ingest` (batch, up to 200) enqueue into the `pending` review queue with dedupe by `dedupe_key` or URL; `wiki.review` approves (creates a page, or appends a dated section / replaces content of an existing page via `attach_mode`) or rejects.
+- Trusted editing: `wiki.put`, `wiki.delete`, web editor with live preview, `wiki_cli.py`.
+- Web UI: `/`, `/wiki/<slug>`, `/new`, `/edit/<slug>`, `/history/<slug>`, `/diff/<slug>`, `/search`, `/recent`, `/review`, `/review/<id>`, `/feed.xml`, `/sitemap.xml`, `/llms.txt`, `/robots.txt`; light/dark theme.
+- HTTP JSON API: `/api/health`, `/api/stats`, `/api/pages`, `/api/page/<slug>`, `/api/search`, `/api/preview`, `/api/submit`, `/api/submissions`, `/api/review`, `/api/export`, `/api/import`.
+
+## Key files
+
+- `wiki_lf_service.py`: service entry (LingoFuse App `Wiki` + optional Flask UI); `--selftest`, `--web-only`, `--no-web`, `--info`, `--health`.
+- `wiki_cli.py`: CLI over the same SQLite store (`list`, `get`, `search`, `put`, `submit`, `ingest`, `submissions`, `review`, `history`, `diff`, `stats`, `recent`, `export`, `import`, `serve`).
+- `src/zwikilf/`: `service.py`, `store.py`, `proto.py`, `markdown_view.py`, `lfbridge.py`, `web.py`, `config.py`.
+- `web/`: 12 Jinja templates, `static/wiki.css`, `static/wiki.js`.
+- `clients/pascal/Wiki.*.pas`: Pascal client (`Types`, `Json`, `Protocol`, `Client`, `Facade`, `Service.Manager`) + `WikiDemo.Kit.pas`.
+- `demos/pascal/`: LCL demos 1710 zWiki Studio, 1711 zWiki Submitter, 1712 zWiki Review, `build_demo.ps1`, `screenshots/`.
+- `tests/lf_client_smoke.py`: 17-check LingoFuse smoke test.
+- `scripts/start_service.ps1`, `scripts/stop_service.ps1`: start/stop helper for the service.
+- `docs/API.md`, `docs/PASCAL_CLIENT.md`, `docs/BUILD_AND_RUN.md`, `docs/WORKFLOW.md`.
+
+## LingoFuse API
+
+- Service: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.stats`, `wiki.recent`.
+- Pages: `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.history`, `wiki.diff`.
+- Review flow: `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`.
+
+## Requirements
+
+- Python 3.11–3.14 with `pip install -r requirements/runtime.txt` (Flask, Werkzeug, markdown-it-py).
+- LingoFuse runtime: `lingofuse` Python package (local install, optional for `--web-only`) and four DLLs copied into `deploy/` (not in Git).
+- Pascal: FPC 3.2.2 + Lazarus LCL + Z core units (not redistributed).
+
+## Verify
+
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=20/20`.
+- `python tests/lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=17/17`.
+- Pascal demos: `build_demo.ps1` → `BUILD_OK`; each `--auto` run ends with `DEMO_OK` and a PNG screenshot (see `demos/pascal/LEDGER.md`).
+
+## License
+
+MIT (see `LICENSE`); third-party notices in `THIRD_PARTY_NOTICES.md`.
