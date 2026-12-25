@@ -44,6 +44,12 @@ def main(argv=None) -> int:
     p.add_argument("--no-web", action="store_true")
     p.add_argument("--host", default=None)
     p.add_argument("--port", type=int, default=None)
+    p.add_argument("--demo", action="store_true", help="add built-in Chinese demo data on start")
+    p.add_argument("--demo-reset", action="store_true", help="use built-in Chinese demo data only on start")
+
+    p = sub.add_parser("demo", help="built-in Chinese demo data: status | load (append) | reset (use demo data)")
+    p.add_argument("action", nargs="?", default="status", choices=["status", "load", "append", "reset", "use"])
+    p.add_argument("--actor", default="cli-demo")
 
     p = sub.add_parser("list", help="list pages")
     p.add_argument("--category", default="")
@@ -142,6 +148,10 @@ def main(argv=None) -> int:
             argv2 += ["--host", args.host]
         if args.port:
             argv2 += ["--port", str(args.port)]
+        if args.demo:
+            argv2.append("--demo")
+        if args.demo_reset:
+            argv2.append("--demo-reset")
         return wiki_lf_service.main(argv2)
 
     from zwikilf.proto import ProtocolError
@@ -231,6 +241,12 @@ def main(argv=None) -> int:
             with open(args.file, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
             print(json.dumps(svc.import_data(data, actor=args.actor), ensure_ascii=False))
+        elif args.cmd == "demo":
+            if args.action == "status":
+                print(json.dumps(svc.demo_status(), ensure_ascii=False, indent=2))
+            else:
+                res = svc.load_demo(reset=args.action in ("reset", "use"), actor=args.actor)
+                print(json.dumps(res, ensure_ascii=False, indent=2))
     except ProtocolError as exc:
         print(json.dumps({"ok": False, "error": {"code": exc.code, "message": exc.message}}, ensure_ascii=False))
         return 1

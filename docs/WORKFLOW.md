@@ -76,3 +76,13 @@ python wiki_cli.py review 5 approve --reviewer reviewer --note "内容核实无�
 - `wiki_cli.py export dump.json` or `GET /api/export` (with `admin_token` when configured) dumps all pages and their revisions (`pages`, `revisions`, `format: zwiki-lf-export`, `version: 1`).
 - `wiki_cli.py import dump.json` or `POST /api/import` restores pages from such a dump: missing pages are created, existing pages receive the imported body as a new revision, identical pages are skipped (`created` / `updated` / `skipped` counters).
 - The SQLite file (`data/wiki.db`) is self-contained (pages, revisions, submissions, activity); copying it while the service is stopped is a valid full backup.
+
+## 6. Demo data workflow (v0.2)
+
+The built-in dataset (`src/zwikilf/demo_data.py`, fictional team "星云科技") exists so anyone can see a populated wiki in one click:
+
+- **加入演示数据 (append)** — `POST /demo action=append`, `wiki_cli.py demo load`, `wiki.demo {"action":"load"}`, `POST /api/demo {"action":"load"}` or `--demo`. Existing pages/submissions stay untouched; missing demo pages are created with their full edit history (首页 r2, 新员工入职指南 r2, 部署与发布手册 r3, 2026 年 Q4 项目里程碑 r2) and missing demo submissions are inserted and scripted-reviewed (2 approved → 《SQLite WAL 模式实践笔记》《开源 Wiki 选型对比（外部回传）》 created; 2 rejected). Running it again is a no-op (`pages_created=0`, `submissions_created=0`).
+- **使用演示数据 (reset)** — `POST /demo action=reset`, `wiki_cli.py demo reset`, `wiki.demo {"action":"reset"}`, `POST /api/demo {"action":"reset"}` or `--demo-reset`. Clears activity, submissions, revisions and pages first, then loads the demo dataset only. After reset the wiki contains 13 pages, 18 revisions and 2 pending submissions, and the wrong-page/unsaved cases are easy to demo (r1→r3 diff, approval flow, rejection trail).
+- **Status** — `GET /api/demo`, `wiki.demo {"action":"status"}`, `wiki_cli.py demo status`; `wiki.info` carries `demo`, `wiki.health` carries `demo_mode`.
+- **Persistence config** — `config/service.json` `"demo_on_start": "append" | "reset"` loads the dataset on service start.
+- **Mobile / server** — the service listens on `0.0.0.0:8790` and logs the LAN URL; phones on the same Wi-Fi open that URL to browse and search (responsive layout below 640px, `manifest.webmanifest` for add-to-home-screen). HTML forms have no login, so keep it on a trusted LAN.

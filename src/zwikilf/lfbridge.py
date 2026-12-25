@@ -210,6 +210,18 @@ class WikiLFService:
     def _handle_recent(self, p: Dict[str, Any]) -> Dict[str, Any]:
         return {"activities": self.svc.recent(limit=int(p.get("limit") or 30), kind=str(p.get("kind") or ""))}
 
+    def _handle_demo(self, p: Dict[str, Any]) -> Dict[str, Any]:
+        action = str(p.get("action") or "status").strip().lower()
+        if action in ("status", "info", ""):
+            return self.svc.demo_status()
+        self._require_admin(p)
+        if action in ("load", "append", "add", "join"):
+            return self.svc.load_demo(reset=False, actor=str(p.get("actor") or "lingofuse-demo"))
+        if action in ("reset", "use", "replace"):
+            return self.svc.load_demo(reset=True, actor=str(p.get("actor") or "lingofuse-demo"))
+        raise proto.ProtocolError(proto.E_INVALID_ARGUMENT,
+                                  "action must be status, load (append) or reset (use demo data)")
+
     def _bind(self, server: Any) -> None:
         routes = (
             (cfgmod.API_INFO, self._handle_info),
@@ -231,6 +243,7 @@ class WikiLFService:
             (cfgmod.API_DIFF, self._handle_diff),
             (cfgmod.API_STATS, self._handle_stats),
             (cfgmod.API_RECENT, self._handle_recent),
+            (cfgmod.API_DEMO, self._handle_demo),
         )
         side_input = _accepts_with_input(server.expose)
         if not side_input:

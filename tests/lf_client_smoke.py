@@ -51,6 +51,17 @@ def main() -> int:
     lst = client.json_call("wiki.list", {"limit": 10})
     check("list", lst.get("ok") and lst.get("data", {}).get("total", 0) >= 3, "total=%s" % lst.get("data", {}).get("total"))
 
+    demo = client.json_call("wiki.demo", {"action": "status"})
+    dd = demo.get("data", {})
+    check("demo_status", demo.get("ok") and dd.get("pages_total", 0) >= 10 and "mode" in dd,
+          "mode=%s present=%s/%s" % (dd.get("mode"), dd.get("pages_present"), dd.get("pages_total")))
+    demo_load = client.json_call("wiki.demo", {"action": "load", "actor": "smoke-bot"})
+    dl = demo_load.get("data", {})
+    check("demo_load", demo_load.get("ok") and dl.get("demo", {}).get("loaded") is True
+          and dl.get("demo", {}).get("mode") == "demo",
+          "pages_created=%s skipped=%s submissions_created=%s" % (
+              dl.get("pages_created"), dl.get("pages_skipped"), dl.get("submissions_created")))
+
     title = "冒烟测试页-" + tag
     put = client.json_call("wiki.put", {
         "title": title, "content": "# 冒烟\n\n第一版正文，引用 [[首页]]。", "author": "smoke-bot",

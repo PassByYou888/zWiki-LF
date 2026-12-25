@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import html as html_mod
+import json as json_mod
 import time
 from typing import Any, Dict, Optional
 from urllib.parse import quote
@@ -28,7 +29,7 @@ from .service import DEFAULT_CATEGORIES, WikiService
 STATUS_LABELS = {"pending": "待审核", "approved": "已批准", "rejected": "已驳回"}
 KIND_LABELS = {"create": "新建", "update": "编辑", "delete": "删除", "submit": "提交",
                "approve": "批准", "reject": "驳回", "revert": "回退", "ingest": "批量提交",
-               "import": "导入"}
+               "import": "导入", "demo": "演示数据"}
 
 
 def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Flask:
@@ -86,6 +87,9 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
                 "app": cfg.get("app") or "Wiki",
                 "endpoint": cfg.get("endpoint") or "ipc:wiki",
                 "web_url": "http://%s:%s/" % (cfg.get("host", "127.0.0.1"), cfg.get("port", 8790)),
+                "listen_host": cfg.get("host", "127.0.0.1"),
+                "port": cfg.get("port", 8790),
+                "lan_urls": cfgmod.lan_urls(cfg),
             },
             "categories": list(DEFAULT_CATEGORIES),
             "category_labels": {
@@ -96,6 +100,7 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
             "status_labels": STATUS_LABELS,
             "kind_labels": KIND_LABELS,
             "stats": svc.stats(),
+            "demo": svc.demo_status(),
             "current_path": request.path,
             "quote": quote,
         }
@@ -107,8 +112,45 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         listing = svc.list_pages(category=cat, limit=60)
         recent_changes = svc.recent(limit=12)
         pending = svc.list_submissions("pending", limit=5)
+        demo_notice = (request.args.get("demo") or "").strip()
         return render_template("index.html", listing=listing, active_category=cat,
-                               recent_changes=recent_changes, pending=pending)
+                               recent_changes=recent_changes, pending=pending,
+                               demo_notice=demo_notice)
+
+    # ----------------------------------------------------------- demo data
+    @app.post("/demo")
+    def demo_action():
+        action = (request.form.get("action") or "append").strip().lower()
+        author = (request.form.get("author") or "web-demo").strip()[:120]
+        try:
+            res = svc.load_demo(reset=(action == "reset"), actor=author)
+        except ProtocolError as exc:
+            return render_template("error.html", code=exc.code, message=exc.message), 400
+        flag = "reset" if res.get("reset") else ("appended" if res.get("pages_created") or res.get("submissions_created") else "unchanged")
+        return redirect(url_for("index") + "?demo=%s#demo-card" % flag)
+
+    @app.get("/api/demo")
+    def api_demo_get():
+        return jsonify({"ok": True, "data": svc.demo_status()})
+
+    @app.post("/api/demo")
+    def api_demo_post():
+        if not token_ok("admin_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid admin token"}}), 403
+        body = request.get_json(silent=True) or {}
+        action = str(body.get("action") or "status").strip().lower()
+        try:
+            if action in ("status", "info", ""):
+                return jsonify({"ok": True, "data": svc.demo_status()})
+            if action in ("load", "append", "add", "join"):
+                res = svc.load_demo(reset=False, actor=str(body.get("actor") or "api-demo"))
+            elif action in ("reset", "use", "replace"):
+                res = svc.load_demo(reset=True, actor=str(body.get("actor") or "api-demo"))
+            else:
+                raise ProtocolError("INVALID_ARGUMENT", "action must be status, load (append) or reset (use demo data)")
+            return jsonify({"ok": True, "data": res})
+        except ProtocolError as exc:
+            return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), 400
 
     def _strip_dup_title(content: str, title: str) -> str:
         """Drop a leading ``# Title`` when it repeats the page title shown above."""
@@ -411,9 +453,16 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         for p in pages:
             lines.append("- [%s](/wiki/%s): %s" % (p["title"], quote(p["slug"]), p["summary"] or ""))
         lines += ["", "## Interfaces", "",
-                  "- LingoFuse: App %s, endpoint %s (wiki.get/wiki.put/wiki.submit/wiki.ingest/wiki.review/wiki.search)" % (
+                  "- LingoFuse: App %s, endpoint %s (wiki.get/wiki.put/wiki.submit/wiki.ingest/wiki.review/wiki.search/wiki.demo)" % (
                       cfg.get("app") or "Wiki", cfg.get("endpoint") or "ipc:wiki"),
-                  "- HTTP API: /api/pages, /api/page/<slug>, /api/search, /api/submit, /api/submissions, /api/review"]
+                  "- HTTP API: /api/pages, /api/page/<slug>, /api/search, /api/submit, /api/submissions, /api/review, /api/demo",
+                  "- Mobile: responsive web UI; run with host 0.0.0.0 to browse and search from a phone on the same network."]
+        demo = svc.demo_status()
+        lines += ["", "## Demo data", "",
+                  "- Built-in Chinese demo dataset: %s (%d pages, %d external submissions)." % (
+                      demo["name"], demo["pages_total"], demo["submissions_total"]),
+                  "- Status: %s (%d/%d pages present). Enable with `wiki.demo` (action=load|reset) or `python wiki_lf_service.py --demo`." % (
+                      demo["mode"], demo["pages_present"], demo["pages_total"])]
         return Response("\n".join(lines) + "\n", mimetype="text/plain; charset=utf-8")
 
     @app.get("/sitemap.xml")
@@ -426,6 +475,24 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
                 html_mod.escape(quote(p["slug"])), html_mod.escape((p["updated_at"] or "").replace(" ", "T"))))
         body.append("</urlset>")
         return Response("\n".join(body), mimetype="application/xml; charset=utf-8")
+
+    @app.get("/manifest.webmanifest")
+    def web_manifest():
+        title = cfg.get("web_title") or "zWiki-LF"
+        data = {
+            "name": title,
+            "short_name": title,
+            "description": cfg.get("web_subtitle") or "zWiki-LF Wiki",
+            "lang": "zh-CN",
+            "start_url": "/",
+            "scope": "/",
+            "display": "standalone",
+            "background_color": "#f6f7f9",
+            "theme_color": "#1f6feb",
+            "icons": [{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}],
+        }
+        return Response(json_mod.dumps(data, ensure_ascii=False),
+                        mimetype="application/manifest+json; charset=utf-8")
 
     @app.get("/robots.txt")
     def robots_txt():
