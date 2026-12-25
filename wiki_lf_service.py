@@ -119,6 +119,37 @@ def _selftest(cfg) -> int:
     check("preview", "<h1>" in cl.post("/api/preview", json={"content": "# hi"}).get_json()["html"])
     check("feed", cl.get("/feed.xml").status_code == 200 and cl.get("/llms.txt").status_code == 200)
 
+    # ---- v0.2: built-in Chinese demo data + demo actions + mobile web
+    from zwikilf.demo_data import DEMO_PAGES, DEMO_SUBMISSIONS
+
+    d1 = svc.load_demo(reset=False, actor="tester")
+    st1 = svc.demo_status()
+    # the seeded home page may already exist, so demo pages are either created or skipped
+    check("demo append creates pages", d1["pages_created"] + d1["pages_skipped"] == len(DEMO_PAGES)
+          and d1["pages_created"] >= len(DEMO_PAGES) - 1 and st1["loaded"])
+    check("demo submissions", d1["submissions_created"] == len(DEMO_SUBMISSIONS)
+          and d1["submissions_reviewed"] == 4 and d1["submissions_duplicate"] >= 0)
+    d2 = svc.load_demo(reset=False, actor="tester")
+    check("demo append idempotent", d2["pages_created"] == 0 and d2["submissions_created"] == 0
+          and d2["pages_skipped"] == len(DEMO_PAGES))
+    check("demo approved page exists", svc.get_page("SQLite WAL 模式实践笔记")["current_rev"] == 1)
+    check("demo revisions", len(svc.history("部署与发布手册")) == 3)
+    check("demo diff", svc.diff("部署与发布手册", 1, 3)["added"] >= 3)
+    check("demo chinese search", any(r["slug"] == "新员工入职指南" for r in svc.search("导师制度")["results"]))
+    d3 = svc.load_demo(reset=True, actor="tester")
+    check("demo reset", d3["pages_created"] == len(DEMO_PAGES) and d3["pages_skipped"] == 0
+          and svc.demo_status()["mode"] == "demo" and svc.count_pages() == len(DEMO_PAGES) + 2)
+    check("demo pending queue", svc.list_submissions("pending")["counts"]["pending"] == 2)
+    check("api demo get", cl.get("/api/demo").get_json()["data"]["loaded"] is True)
+    check("api demo post", cl.post("/api/demo", json={"action": "reset"}).get_json()["data"]["demo"]["mode"] == "demo")
+    web_demo = cl.post("/demo", data={"action": "append"})
+    check("web demo post", web_demo.status_code in (301, 302, 303) and "demo=" in web_demo.headers.get("Location", ""))
+    home_html = cl.get("/").get_data(as_text=True)
+    check("web demo card", "加入演示数据" in home_html and "使用演示数据" in home_html)
+    check("web mobile viewport", 'name="viewport"' in home_html and "manifest.webmanifest" in home_html)
+    check("manifest", cl.get("/manifest.webmanifest").status_code == 200)
+    check("web search mobile ok", cl.get("/search?q=发布").status_code == 200)
+
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:
         print("%s %s" % ("PASS" if ok else "FAIL", name))
@@ -138,6 +169,10 @@ def main(argv=None) -> int:
     ap.add_argument("--info", action="store_true")
     ap.add_argument("--health", action="store_true")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--demo", action="store_true",
+                    help="add the built-in Chinese demo data on start (keeps existing pages)")
+    ap.add_argument("--demo-reset", action="store_true",
+                    help="reset the wiki to the built-in Chinese demo data on start (wipes current content)")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args(argv)
 
@@ -165,10 +200,22 @@ def main(argv=None) -> int:
     svc = WikiService(cfg)
     host = cfg.get("host", "127.0.0.1")
     port = int(cfg.get("port", 8790))
+    demo_mode = "reset" if args.demo_reset else ("append" if args.demo else str(cfg.get("demo_on_start") or "").strip().lower())
+    if demo_mode in ("reset", "use", "replace", "append", "load", "add", "join"):
+        dres = svc.load_demo(reset=demo_mode in ("reset", "use", "replace"), actor="service-start")
+        tee.log("[wiki.service] demo data (%s): pages_created=%d skipped=%d revisions=%d submissions=%d reviewed=%d -> mode=%s"
+                % (demo_mode, dres["pages_created"], dres["pages_skipped"], dres["revisions_added"],
+                   dres["submissions_created"], dres["submissions_reviewed"], dres["demo"]["mode"]))
     if not args.no_web:
         try:
             _start_web(cfg, svc, host, port)
             tee.log("[wiki.service] web UI on http://%s:%s/ (db=%s)" % (host, port, cfg["db_path"]))
+            if host in ("0.0.0.0", "::", ""):
+                tee.log("[wiki.service] local: http://127.0.0.1:%s/" % port)
+                for url in cfgmod.lan_urls(cfg):
+                    tee.log("[wiki.service] phone / LAN access: %s" % url)
+                tee.log("[wiki.service] 手机与电脑连同一 Wi-Fi，用浏览器打开上面的手机地址即可浏览与搜索"
+                        "（若无法访问，请在 Windows 防火墙放行 TCP %s 端口）" % port)
         except Exception as exc:  # noqa: BLE001
             tee.log("[wiki.service] web UI failed to start: %s: %s" % (type(exc).__name__, exc))
             if args.web_only:

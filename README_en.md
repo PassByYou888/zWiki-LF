@@ -1,29 +1,43 @@
 # zWiki-LF
 
-**A local wiki information system for the Z-series and the Pascal ecosystem: edit pages in the browser and get a diffable revision on every save; external tool streams (crawlers, remote scripts, other LingoFuse services, Pascal clients) submit items over LingoFuse into a review queue where a human approves or rejects them.**
+**A wiki information system for the Z-series and the Pascal ecosystem (server + phone-friendly): edit pages in the browser and get a diffable revision on every save; external tool streams (crawlers, remote scripts, other LingoFuse services, Pascal clients) submit items over LingoFuse into a review queue where a human approves or rejects them. A built-in Chinese demo dataset lets you see a full wiki in one click.**
 
-zWiki-LF is a standalone repository in the z series. The server is a long-running Python process (App `Wiki`, endpoint `ipc:wiki`) that embeds a local Flask web UI (default `http://127.0.0.1:8790/`) and an SQLite store, and exposes 19 LingoFuse APIs plus a set of HTTP JSON APIs: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`, `wiki.history`, `wiki.diff`, `wiki.stats`, `wiki.recent`.
+zWiki-LF is a standalone repository in the z series. The server is a long-running Python process (App `Wiki`, endpoint `ipc:wiki`) with an embedded Flask web UI and an SQLite store. It listens on `0.0.0.0:8790` by default: open `http://127.0.0.1:8790/` on this machine, or `http://<LAN-IP>:8790/` from a phone on the same Wi-Fi to browse and search. It exposes 20 LingoFuse APIs plus a set of HTTP JSON APIs: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`, `wiki.history`, `wiki.diff`, `wiki.stats`, `wiki.recent`, `wiki.demo`.
 
 The content editing system has three layers: **pages** (title, slug, Markdown body, summary, category, tags, protection flag), **revisions** (every save appends `rN`; history list, unified diff between any two revisions, revert as a new revision) and the **review queue** (external submissions enter as `pending`; approval creates a page or appends/replaces into an existing page per `attach_mode`; rejection only closes the row). Every write is recorded in the activity stream, visible on the web "recent changes" page, through `wiki.recent` and in the Pascal review workbench.
 
 The protocol is language-neutral: the server returns a uniform JSON envelope; the Pascal client consists of 7 `Wiki.*.pas` units and ships with 3 real Lazarus/LCL GUI demos: 1710 desktop studio, 1711 external submission desk and 1712 review workbench. Adding C++, Go, Rust, C# and other languages later only requires implementing the same JSON envelope.
 
+## New in v0.2: Chinese demo data + phone support
+
+**Built-in Chinese demo site "星云科技团队知识库"**: `src\zwikilf\demo_data.py` holds 11 Chinese pages (four of them — 首页, 新员工入职指南, 部署与发布手册, 2026 年 Q4 项目里程碑 — carry edit history, 16 demo revisions in total, so history and diff views have real changes) and 6 external submission samples (2 pending: a crawler-returned Python 3.14 feature summary and a remote inspection record; 2 approved, which auto-created the pages 《SQLite WAL 模式实践笔记》 and 《开源 Wiki 选型对比（外部回传）》; 2 rejected: spam and a duplicate copy). After loading: 13 pages, 18 revisions, 2 pending submissions.
+
+**Two ways to load it (one click each on the home page "演示数据" card)**:
+
+- **Add demo data**: keep existing pages/submissions and add only what is missing; safe to run twice. CLI: `python wiki_lf_service.py --demo` or `wiki_cli.py demo load`; LingoFuse: `wiki.demo` `{"action":"load"}`; HTTP: `POST /api/demo` `{"action":"load"}`.
+- **Use demo data (reset)**: wipe all pages, revisions and submissions, then load only the demo dataset — best for "clone and see it work". CLI: `python wiki_lf_service.py --demo-reset` or `wiki_cli.py demo reset`; LingoFuse: `wiki.demo` `{"action":"reset"}`; HTTP: `POST /api/demo` `{"action":"reset"}`.
+- **Status**: loaded counts and `mode` (off / partial / demo). CLI: `wiki_cli.py demo status`; LingoFuse: `wiki.demo` `{"action":"status"}`; HTTP: `GET /api/demo`.
+
+`config\service.json` also accepts `"demo_on_start": "append"` or `"reset"` to load demo data on service start.
+
+**Phone / server use**: default `host` is `0.0.0.0`; the startup log prints the local URL and the phone/LAN URL (e.g. `http://192.168.2.158:8790/`). The web UI adapts below 640px: horizontally scrollable top navigation, full-width search, 40px+ touch targets, horizontally scrollable tables and code blocks, 16px inputs so iOS does not zoom on focus; pages ship `manifest.webmanifest` and an icon so they can be added to the home screen. If a phone cannot connect, allow the TCP port in the Windows firewall. **Note**: web forms have no login; when listening on `0.0.0.0` use it only on a trusted LAN, and configure `submit_token` / `admin_token` or a reverse proxy with auth before exposing it publicly.
+
 ## Verification results for this version
 
 All numbers below come from real runs on a single Windows x64 machine on 2026-12-26:
 
-- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=20/20`, covering seed pages, submit, dedupe, approve-to-page, edit revision, history, diff, search, batch ingest, revert, delete and web routes (including `/feed.xml` and `/llms.txt`).
-- `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=17/17` over the real `ipc:wiki` endpoint: info, health, ping, get, list, search, put, history, diff, submit, submissions, submission, review, ingest, stats, recent, delete.
-- 11 real web UI screenshots (light and dark) were captured from the running local service: home, page, edit preview, review queue, review detail, history, diff, search, recent changes.
-- Pascal demo 1710 `--auto`: `pages total=6` → opened `首页` r4 → `saved: updated 首页 r5` → `DEMO_OK`, screenshot `True 1136x799`.
-- Pascal demo 1711 `--auto`: `submission #8 pending from zCrawl-LF` → `DEMO_OK`, screenshot `True 1056x819`.
-- Pascal demo 1712 `--auto --id=8 --action=approve`: `submission #8 approved -> 爬虫回传lingofuse-外部提交流实践-034054 r1`, `DEMO_OK`; `--id=4 --action=none` captured the pending detail screenshot `True 1096x799`.
-- FPC 3.2.2 + Lazarus `lazbuild` built projects 1710 / 1711 / 1712; `build_demo.ps1` printed `BUILD_OK`; each exe is about 2.9 MB.
-- `python -m compileall src wiki_lf_service.py wiki_cli.py` passed.
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=36/36`: the 20 v0.1 checks plus 16 demo-data checks (append, idempotency, reset, approved page creation, r1→r3 history and diff, Chinese search, pending count, `GET/POST /api/demo`, web `POST /demo` redirect, home demo card copy, mobile viewport and manifest).
+- `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=19/19` over the real `ipc:wiki` endpoint, adding `wiki.demo` status and load (`mode=demo present=11/11`).
+- Service started with `--demo-reset`: `pages_created=11 skipped=0 revisions=16 submissions=6 reviewed=4 -> mode=demo`; `/api/health` returns `demo_mode=demo pages=13 pending=2 revisions=18`.
+- LAN access verified: requesting `http://192.168.2.158:8790/api/health` from the machine succeeds (all Windows firewall profiles are off, no extra rule needed).
+- Phone viewport verified with Edge CDP device emulation (390×844 CSS px, 2× density, Android UA, touch on): home, article and search pages all report `innerWidth=390` and `scrollWidth=390` — no horizontal overflow.
+- 20 screenshots (13 desktop + 7 phone), all captured from the running v0.2 demo service: desktop light/dark home with the demo card, demo pages, a multi-revision page with history, r1→r3 diff, edit live preview, review queue, review detail, search, recent changes; phone home, demo card, article, search, review queue, diff and dark home.
+- The Pascal client library and the three Lazarus demos are unchanged in v0.2; the v0.1.0 run records remain valid: 1710 `DEMO_OK` (1136×799), 1711 `DEMO_OK` (1056×819), 1712 `DEMO_OK` (1096×799); FPC 3.2.2 + Lazarus `lazbuild` `BUILD_OK`; the LingoFuse protocol is backward compatible.
+- `python -m py_compile` passed for all Python sources.
 
 ## Requirements
 
-- Windows x64 (web UI, LingoFuse service and Pascal client were verified there; the Python core is standard library + Flask and portable).
+- Windows x64 (web UI, LingoFuse service and Pascal client were verified there; the Python core is standard library + Flask and portable to Linux/macOS).
 - Python 3.11–3.14, `pip install -r requirements\runtime.txt` (Flask, Werkzeug, markdown-it-py); verified on Python 3.14.
 - LingoFuse runtime: the `lingofuse` Python package (installed locally; not needed for `--web-only`); on the native side four DLLs (`LingoFuse64.dll`, `z_ipc_64.dll`, `mimalloc64.dll`, `mimalloc-redirect.dll`) go into `deploy\` and are never committed.
 - Pascal builds need Lazarus 2.x (FPC 3.2.2) and the Z core units (`Z.Core` etc., copied from the local core library into `demos\pascal\Temp\zcore` at build time, not redistributed).
@@ -35,19 +49,24 @@ All numbers below come from real runs on a single Windows x64 machine on 2026-12
    python -m pip install -r requirements\runtime.txt
    ```
    Copy the four LingoFuse DLLs into `deploy\` (skip this and use `--web-only` if you do not need LingoFuse).
-2. **Start the service** (web UI and `ipc:wiki` endpoint together by default):
+2. **Start the service** (web UI and `ipc:wiki` endpoint together by default, listening on `0.0.0.0:8790`):
    ```powershell
+   # Recommended: load the Chinese demo data and see a full wiki immediately (replaces current content)
+   python wiki_lf_service.py --demo-reset
+   # Or: keep existing content and only add the demo data
+   python wiki_lf_service.py --demo
+   # Plain start (no demo data)
    powershell -ExecutionPolicy Bypass -File scripts\start_service.ps1
-   # or in the foreground: python wiki_lf_service.py
    ```
-   On first start `data\wiki.db` is seeded with 5 pages and 1 sample pending submission. Local directories, port and tokens can be overridden in `config\service.local.json` (ignored by Git).
-3. **Open the web UI**: `http://127.0.0.1:8790/`; health check: `http://127.0.0.1:8790/api/health`.
-4. **Self test and smoke test**:
+   A plain first start seeds `data\wiki.db` with 3 pages. Local directories, port, bind address and tokens can be overridden in `config\service.local.json` (ignored by Git).
+3. **Open the web UI**: `http://127.0.0.1:8790/` locally; from a phone on the same Wi-Fi open the `http://<LAN-IP>:8790/` URL printed in the startup log; health check: `http://127.0.0.1:8790/api/health`.
+4. **Demo data actions**: use the two buttons on the home "演示数据" card, or `python wiki_cli.py demo status|load|reset`.
+5. **Self test and smoke test**:
    ```powershell
    python wiki_lf_service.py --selftest
    python tests\lf_client_smoke.py ipc:wiki
    ```
-5. **Command line** (`wiki_cli.py` works directly on the same SQLite file, no running service needed):
+6. **Command line** (`wiki_cli.py` works directly on the same SQLite file, no running service needed):
    ```powershell
    python wiki_cli.py list
    python wiki_cli.py get 首页
@@ -57,8 +76,9 @@ All numbers below come from real runs on a single Windows x64 machine on 2026-12
    python wiki_cli.py review 1 approve --reviewer reviewer --note "verified"
    python wiki_cli.py history 首页
    python wiki_cli.py diff 首页
+   python wiki_cli.py demo status
    ```
-6. **Build and run the Pascal demos** (sources in `demos\pascal\`):
+7. **Build and run the Pascal demos** (sources in `demos\pascal\`):
    ```powershell
    powershell -ExecutionPolicy Bypass -File demos\pascal\build_demo.ps1 -ZCoreDir <dir-with-Z-core-units>
    $env:WIKI_LF_ROOT = (Get-Location).Path
@@ -69,38 +89,41 @@ All numbers below come from real runs on a single Windows x64 machine on 2026-12
 ## Web UI features
 
 - **Pages**: the home page lists pages by category, recent changes and the pending count; the page view renders Markdown (tables, fenced code, `[[wikilink]]` internal links with missing-target styling), tags, author, source, revision number, backlinks and history.
+- **Demo data**: the home "演示数据" card shows the current status (not loaded / partial / loaded) plus "加入演示数据" and "使用演示数据（重置）" buttons and the phone access URL.
 - **Editing**: the editor shows Markdown source on the left and a live preview on the right (`/api/preview`), with summary, author, tags and category fields; saving appends a revision. History, unified diff between any two revisions, revert (as a new revision), protection toggle and delete are available from the page.
 - **External submissions**: `/review` lists pending submissions with id, title, source, author, time and counters; the detail page shows raw Markdown and rendered preview side by side with one-click approve or reject; approval jumps to the new page with `?approved=<id>`.
-- **Search and activity**: `/search` does a LIKE search over title, body, tags and summary with highlighted hits; `/recent` shows the create / update / delete / submit / approve / reject / ingest stream.
-- **Machine-readable endpoints**: `/feed.xml` (RSS), `/sitemap.xml`, `/robots.txt`, `/llms.txt` (live page index and interface summary).
+- **Search and activity**: `/search` does a LIKE search over title, body, tags and summary with highlighted hits; `/recent` shows the create / update / delete / submit / approve / reject / ingest / demo stream.
+- **Phone layout**: below 640px the UI switches to a phone layout (scrollable nav, single-column cards, taller buttons, stacked forms, scrollable tables/code); `/manifest.webmanifest` and `/static/icon.svg` allow adding to the home screen.
+- **Machine-readable endpoints**: `/feed.xml` (RSS), `/sitemap.xml`, `/robots.txt`, `/llms.txt` (live page index, interfaces and demo status).
 - **Theme**: a header toggle switches light/dark and stores the choice in `localStorage`; `?theme=dark` or `?theme=light` forces a theme for screenshots.
 
 ## Service API summary
 
 LingoFuse call: `app=Wiki`, endpoint `ipc:wiki`, parameters are a JSON object; responses are `{"ok":true,"v":1,"api":"...","data":{...},"meta":{...}}` or `{"ok":false,"v":1,"error":{"code":"...","message":"..."}}`.
 
-- `wiki.info` / `wiki.health` / `wiki.ping` / `wiki.stats` / `wiki.recent` — service info, health, statistics, activity stream.
+- `wiki.info` / `wiki.health` / `wiki.ping` / `wiki.stats` / `wiki.recent` — service info (with demo status), health (with `demo_mode`), statistics, activity stream.
 - `wiki.get` / `wiki.list` / `wiki.search` — read a page by title or slug, paginated listing, keyword search.
 - `wiki.put` / `wiki.delete` — trusted editing: create or append a revision (identical content is a no-op), delete a page.
 - `wiki.history` / `wiki.diff` — revision history, unified diff between any two revisions.
 - `wiki.submit` / `wiki.ingest` — external tool stream: single submission, batch submission (≤200 items, dedupe by `dedupe_key` / `url`, duplicates return the existing row).
 - `wiki.submissions` / `wiki.submission` — review queue listing and full detail (including content).
 - `wiki.review` — `approve` creates a page or merges into the target page (`attach_mode=auto|replace`), `reject` only marks the row; non-pending rows raise `CONFLICT`.
+- `wiki.demo` — `status` (default) reports demo data state; `load` appends missing demo data (idempotent); `reset` replaces all content with the demo dataset (admin token required if configured).
 - `wiki.bye` / `wiki.shutdown` — client goodbye and service exit.
 
 Error codes: `BAD_REQUEST`, `INVALID_ARGUMENT`, `NOT_FOUND`, `CONFLICT`, `FORBIDDEN`, `PAYLOAD_TOO_LARGE`, `INTERNAL`. Complete fields, HTTP APIs and form routes are in `docs\API.md`; workflow in `docs\WORKFLOW.md`; Pascal client in `docs\PASCAL_CLIENT.md`; build and run in `docs\BUILD_AND_RUN.md`.
 
 ## Repository layout
 
-- `wiki_lf_service.py` — service entry (LingoFuse App `Wiki` + optional Flask web UI); supports `--web-only`, `--no-web`, `--info`, `--health`, `--selftest`.
-- `wiki_cli.py` — command line client: `serve`, `list`, `get`, `search`, `put`, `submit`, `ingest`, `submissions`, `review`, `history`, `diff`, `stats`, `recent`, `export`, `import`.
-- `src\zwikilf\` — `config.py`, `proto.py`, `store.py` (SQLite schema), `markdown_view.py` (markdown-it-py + wikilink resolver), `service.py` (core logic), `lfbridge.py` (exposes 19 LingoFuse APIs), `web.py` (Flask app).
-- `web\` — 12 Jinja templates (`base`, `index`, `page`, `edit`, `history`, `diff`, `review`, `review_detail`, `search`, `recent`, `404`, `error`) and `static\wiki.css`, `static\wiki.js`.
+- `wiki_lf_service.py` — service entry (LingoFuse App `Wiki` + optional Flask web UI); supports `--web-only`, `--no-web`, `--info`, `--health`, `--selftest`, `--demo`, `--demo-reset`.
+- `wiki_cli.py` — command line client: `serve`, `list`, `get`, `search`, `put`, `submit`, `ingest`, `submissions`, `review`, `history`, `diff`, `stats`, `recent`, `export`, `import`, `demo`.
+- `src\zwikilf\` — `config.py` (incl. LAN address detection), `proto.py`, `store.py` (SQLite schema), `markdown_view.py` (markdown-it-py + wikilink resolver), `demo_data.py` (built-in Chinese demo dataset), `service.py` (core logic + demo loader), `lfbridge.py` (exposes 20 LingoFuse APIs), `web.py` (Flask app + manifest + `/api/demo`).
+- `web\` — 12 Jinja templates (`base`, `index`, `page`, `edit`, `history`, `diff`, `review`, `review_detail`, `search`, `recent`, `404`, `error`) and `static\wiki.css` (with phone responsive rules), `static\wiki.js`, `static\icon.svg`.
 - `clients\pascal\` — Pascal client library: `Wiki.Types`, `Wiki.Json`, `Wiki.Protocol`, `Wiki.Client`, `Wiki.Facade`, `Wiki.Service.Manager`, `WikiDemo.Kit`, `lingofuse_import.pas`, `lingofuse_helper.pas`.
 - `demos\pascal\` — three LCL demos (1710 / 1711 / 1712), `build_demo.ps1`, `README.md`, `LEDGER.md`, `screenshots\`.
-- `tests\lf_client_smoke.py` — 17-check LingoFuse smoke test.
+- `tests\lf_client_smoke.py` — 19-check LingoFuse smoke test.
 - `scripts\` — `start_service.ps1`, `stop_service.ps1`.
-- `screenshots\web\` — 11 web UI screenshots.
+- `screenshots\web\` — 20 web UI screenshots (13 desktop + 7 phone).
 - `config\`, `requirements\`, `deploy\` (local DLLs, ignored), `docs\`, `source-data\`, `LICENSES\`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `llms.txt`, `CHANGELOG.md`.
 
 ## Dependencies
@@ -108,60 +131,61 @@ Error codes: `BAD_REQUEST`, `INVALID_ARGUMENT`, `NOT_FOUND`, `CONFLICT`, `FORBID
 - Python runtime: Flask (BSD-3-Clause), Werkzeug (BSD-3-Clause), markdown-it-py (MIT) via `requirements\runtime.txt`; storage uses the standard library `sqlite3`; no model weights or GPU required.
 - LingoFuse: the Python side imports the `lingofuse` package installed locally (MIT, author Lao Zhang, not bundled); the native side uses the four DLLs in `deploy\` (not in Git); the Pascal side uses `clients\pascal\lingofuse_import.pas` and `lingofuse_helper.pas` (MIT, unmodified).
 - Pascal build dependencies: FPC 3.2.2, Lazarus LCL (three demos), Z core units (`Z.Core` etc., from the local core library, not redistributed).
-- Related projects: zCrawl-LF (service skeleton, Pascal client unit style and demo layout; its crawler output is what the "crawler回传" samples in this wiki imitate), zCaption-LF / zTTS (LingoFuse service patterns); upstream Flask (https://github.com/pallets/flask ) and markdown-it-py (https://github.com/executablebooks/markdown-it-py ).
+- Related projects: zCrawl-LF (service skeleton, Pascal client unit style and demo layout; its crawler output is what the "crawler回传" samples in this wiki imitate), zCaption-LF / zTTS (LingoFuse service patterns); upstream Flask (https://github.com/pallets/flask ) and markdown-it-py (https://github.com/executablebooks/markdown-it-py ). The demo site's people, policies and numbers are fictional.
 
 ## Technology systems
 
-- **S07 Cross-language RPC and distributed systems** — LingoFuse service (App `Wiki`, endpoint `ipc:wiki`), JSON envelope v1 protocol, 19 APIs, 7-unit Pascal client + 2 LingoFuse binding units, `TWIKIServiceManager` auto-start and attach management.
+- **S07 Cross-language RPC and distributed systems** — LingoFuse service (App `Wiki`, endpoint `ipc:wiki`), JSON envelope v1 protocol, 20 APIs, 7-unit Pascal client + 2 LingoFuse binding units, `TWIKIServiceManager` auto-start and attach management.
 - **Wiki content and revision governance** — SQLite tables for pages / revisions / submissions / activity, append-only revisions, unified diff, revert-as-new-revision, page protection, wikilink resolution and backlinks, LIKE search.
 - **External tool stream review** — `wiki.submit` / `wiki.ingest` / HTTP `/api/submit` enqueue, `dedupe_key` and URL dedupe, `wiki.review` approve-to-page or append/replace by `attach_mode`, rejection with reviewer trail.
+- **Demo data and mobile** — built-in Chinese demo dataset (11 pages + 6 submissions; append and reset modes; CLI / Web / LingoFuse / HTTP entry points), `0.0.0.0` server bind with LAN address detection, phone responsive layout and PWA manifest.
 - **Local web UI and discoverability** — Flask with 12 templates, markdown-it-py live preview, light/dark themes, RSS, sitemap, `llms.txt`, `robots.txt`.
 
 ## Code statistics
 
 Counts cover source files in the repository only (no binaries, build outputs, runtime data or third-party bindings). Physical lines; code lines exclude blank lines and pure comment lines.
 
-- 43 code files, 12,521 physical lines, 10,726 code lines.
-- Python: 11 files, 2,455 physical lines, 2,002 code lines (service entry, `wiki_cli.py`, `src\zwikilf\*`, `tests\lf_client_smoke.py`).
-- Pascal: 12 files, 8,352 physical lines, 7,076 code lines (7 client units, 2 LingoFuse binding units, 3 demo `.pas` units).
+- 45 code files, 13,530 physical lines, 10,919 code lines.
+- Python: 12 files, 3,285 physical lines, 2,894 code lines (service entry, `wiki_cli.py`, `src\zwikilf\*` incl. `demo_data.py`, `tests\lf_client_smoke.py`).
+- Pascal: 12 files, 8,352 physical lines, 7,070 code lines (7 client units, 2 LingoFuse binding units, 3 demo `.pas` units).
 - PowerShell: 3 files, 139 physical lines, 114 code lines (`scripts\start_service.ps1`, `scripts\stop_service.ps1`, `demos\pascal\build_demo.ps1`).
 - Lazarus forms: 3 files, 697 physical lines (3 `.lfm` files).
-- Web (HTML / JS / CSS): 14 files, 878 physical lines, 837 code lines.
+- Web (HTML / JS / CSS / SVG): 15 files, 1,057 physical lines, 841 code lines.
 
 ## Hypothetical AI regeneration cost estimate
 
 This is a hypothetical estimate, not an actual expense; the code was not necessarily generated entirely by AI. Conservative rule of thumb: reading at 20× input tokens and generation at 8× output tokens.
 
-- Engineering input about 12,521 × 20 = 250,420 tokens; output about 12,521 × 8 = 100,168 tokens; about 350,588 tokens in total.
-- Low-cost coding plan at about CNY 184 / 464k tokens: about CNY 139 (USD 19).
-- High-end frontier model at about CNY 395 / 464k tokens: about CNY 298 (USD 41).
-- Human review, seed content curation, real-service screenshot checks and several rounds of Pascal build verification are not included in these figures.
+- Engineering input about 13,530 × 20 = 270,600 tokens; output about 13,530 × 8 = 108,240 tokens; about 378,840 tokens in total.
+- Low-cost coding plan at about CNY 184 / 464k tokens: about CNY 150 (USD 21).
+- High-end frontier model at about CNY 395 / 464k tokens: about CNY 323 (USD 44).
+- Human review, demo content curation, real-service screenshot checks and Pascal build verification are not included in these figures.
 
 ## Demos and real screenshots
 
-Screenshots are in two groups: Lazarus/FPC GUI demos first, web UI second; all are original PNG captures of real running windows.
+Screenshots are in three groups: Lazarus/FPC GUI demos, desktop web UI (v0.2 demo data), and phone web UI (390×844 @2x, CDP device emulation); all are original PNG captures of real running views.
 
-**1710 zWiki Studio** — LCL GUI (`.lfm` + `.pas` pairs): page list with revision numbers and search on the left, Markdown editor, summary and "save as revision (wiki.put)" on the right; this run saved `首页` from r4 to r5 and refreshed the selected item to `首页 · r5`.
+**1710 zWiki Studio** — LCL GUI (`.lfm` + `.pas` pairs): page list with revision numbers and search on the left, Markdown editor, summary and "save as revision (wiki.put)" on the right.
 
 ![zWiki Studio demo 1710](demos/pascal/screenshots/1710_zWiki_Studio.png)
 
-**1711 zWiki Submitter** — LCL GUI: external submission desk (source tool, submitter, category, summary, title, original link, tags, dedupe key, editable body) with buttons "submit to review queue (wiki.submit)", "batch ingest two items (wiki.ingest)" and "view pending queue"; the run created submission #8 (pending).
+**1711 zWiki Submitter** — LCL GUI: external submission desk (source tool, submitter, category, summary, title, original link, tags, dedupe key, editable body) with buttons "submit to review queue (wiki.submit)", "batch ingest two items (wiki.ingest)" and "view pending queue".
 
 ![zWiki Submitter demo 1711](demos/pascal/screenshots/1711_zWiki_Submitter.png)
 
-**1712 zWiki Review** — LCL GUI: review workbench with the pending queue on the left and, on the right, submission #4 metadata and full Markdown body, reviewer / note fields and "approve" / "reject" buttons.
+**1712 zWiki Review** — LCL GUI: review workbench with the pending queue on the left and, on the right, submission metadata, full Markdown body, reviewer / note fields and "approve" / "reject" buttons.
 
 ![zWiki Review demo 1712](demos/pascal/screenshots/1712_zWiki_Review.png)
 
-**Web 01 home (light)** — header navigation (home / new page / search / review queue / recent changes / theme toggle), page directory grouped by category with revision numbers, recent changes and pending counter; body is the seeded `首页`.
+**Web 01 home (light)** — home with the v0.2 demo dataset loaded: stats (13 pages / 18 revisions / 2 pending / 2 approved / 29 activities), the "演示数据" card with add/reset buttons and the phone URL, then page directory, external submission stream and recent changes.
 
 ![zWiki-LF web home light](screenshots/web/web_01_home.png)
 
-**Web 02 home (dark)** — the same home page in dark theme, confirming text and card contrast.
+**Web 02 home (dark)** — the same home page in dark theme, including the demo card and phone hint.
 
 ![zWiki-LF web home dark](screenshots/web/web_02_home_dark.png)
 
-**Web 03 page rendering (light)** — Markdown rendering of the `LingoFuse 提交流指南` page: tables, fenced code and `[[wikilink]]` links.
+**Web 03 page rendering (light)** — the 《LingoFuse 外部提交流演示》 page: workflow, curl / Python examples and parameter table.
 
 ![zWiki-LF web page light](screenshots/web/web_03_page.png)
 
@@ -169,33 +193,69 @@ Screenshots are in two groups: Lazarus/FPC GUI demos first, web UI second; all a
 
 ![zWiki-LF web page dark](screenshots/web/web_04_page_dark.png)
 
-**Web 05 edit with live preview** — editor page with Markdown source on the left and live preview on the right, summary field and save button below.
+**Web 05 edit with live preview** — editing 《部署与发布手册》: Markdown source on the left, live preview on the right, currently r3 and saving would create r4.
 
 ![zWiki-LF web edit preview](screenshots/web/web_05_edit_preview.png)
 
-**Web 06 review queue** — pending submissions list (id, title, source, author, category, time) with approve / reject forms.
+**Web 06 review queue** — the two pending demo submissions (crawler-returned Python 3.14 summary, remote inspection record) with approve / reject forms.
 
 ![zWiki-LF web review queue](screenshots/web/web_06_review_queue.png)
 
-**Web 07 review detail** — one submission in detail: raw Markdown and rendered preview, reviewer, note and approve / reject buttons.
+**Web 07 review detail** — one pending submission in detail: summary, source URL, dedupe key, target slug, rendered preview and approve / reject buttons.
 
 ![zWiki-LF web review detail](screenshots/web/web_07_review_detail.png)
 
-**Web 08 revision history** — page revision list (revision, author, source, summary, time, size) with links to diff and revert.
+**Web 08 revision history** — revisions r1 / r2 / r3 of 《部署与发布手册》 with diff and revert actions.
 
 ![zWiki-LF web history](screenshots/web/web_08_history.png)
 
-**Web 09 revision diff** — unified diff between two revisions, green for added lines, red for removed lines, with added / removed counts.
+**Web 09 revision diff** — r1 → r3 unified diff of 《部署与发布手册》 showing the added release-freeze window and emergency release channel sections.
 
 ![zWiki-LF web diff](screenshots/web/web_09_diff.png)
 
-**Web 10 search** — keyword search hits over title, body, tags and summary with highlighted snippets.
+**Web 10 search** — Chinese keyword "爬虫" results with highlighted snippets, category, tags and revision number.
 
 ![zWiki-LF web search](screenshots/web/web_10_search.png)
 
-**Web 11 recent changes** — activity stream: create / update / submit / approve / reject / ingest events in reverse chronological order, filterable by kind.
+**Web 11 recent changes** — the demo activity stream: demo reset, approved page creation, rejections, crawler submissions in reverse chronological order.
 
 ![zWiki-LF web recent](screenshots/web/web_11_recent.png)
+
+**Web 12 demo page: 新员工入职指南** — demo article with tables, fenced code and `[[wikilink]]` links, author 人事小星, r2.
+
+![zWiki-LF demo page](screenshots/web/web_12_demo_page.png)
+
+**Web 13 multi-revision demo page: 部署与发布手册** — body with environment table, release commands, rollback plan and appended sections; r3 / r2 / r1 history at the bottom.
+
+![zWiki-LF demo page versions](screenshots/web/web_13_demo_page_versions.png)
+
+**Phone Web M01 home** — 390×844 viewport: brand + theme toggle on one row, full-width search, horizontally scrollable nav, 3-column stats, full-width demo buttons.
+
+![zWiki-LF mobile home](screenshots/web/web_m01_home_mobile.png)
+
+**Phone Web M02 demo card** — scrolling the phone home: large "加入演示数据" / "使用演示数据（重置）" buttons, CLI hints and the phone access URL.
+
+![zWiki-LF mobile demo card](screenshots/web/web_m02_demo_card_mobile.png)
+
+**Phone Web M03 article** — reading 《新员工入职指南》 on a phone: title, revision meta, edit / history buttons and body typography.
+
+![zWiki-LF mobile page](screenshots/web/web_m03_page_mobile.png)
+
+**Phone Web M04 search** — searching "发布" on a phone: 7 hits with highlighted snippets.
+
+![zWiki-LF mobile search](screenshots/web/web_m04_search_mobile.png)
+
+**Phone Web M05 review queue** — pending submissions on a phone with stacked detail link, reviewer, note and action fields.
+
+![zWiki-LF mobile review](screenshots/web/web_m05_review_mobile.png)
+
+**Phone Web M06 diff** — r1 → r3 diff on a phone with horizontally scrollable code lines.
+
+![zWiki-LF mobile diff](screenshots/web/web_m06_diff_mobile.png)
+
+**Phone Web M07 home (dark)** — phone home and demo card in dark theme.
+
+![zWiki-LF mobile home dark](screenshots/web/web_m07_home_dark_mobile.png)
 
 ## About the author
 

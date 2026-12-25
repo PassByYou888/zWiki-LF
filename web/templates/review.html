@@ -42,16 +42,16 @@
     {% if s.summary %}<div class="sub-excerpt">{{ s.summary }}</div>{% endif %}
     <div class="sub-excerpt">{% if s.url %}原链接：<a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }}</a>{% endif %}
       {% if s.dedupe_key %} · 去重键：<code>{{ s.dedupe_key }}</code>{% endif %}</div>
-    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+    <div class="review-actions">
       <a class="btn btn-sm" href="/review/{{ s.id }}">查看详情与预览</a>
       {% if s.status == 'pending' %}
-      <form method="post" action="/review/{{ s.id }}" class="form-inline" style="display:inline">
+      <form method="post" action="/review/{{ s.id }}" class="form-inline">
         <input type="hidden" name="action" value="approve">
         <input type="text" name="reviewer" placeholder="审核人" value="web-reviewer">
         <input type="text" name="note" placeholder="审核备注（可选）">
         <button class="btn btn-sm btn-ok" type="submit">批准入库</button>
       </form>
-      <form method="post" action="/review/{{ s.id }}" class="form-inline" style="display:inline">
+      <form method="post" action="/review/{{ s.id }}" class="form-inline">
         <input type="hidden" name="action" value="reject">
         <input type="text" name="reviewer" placeholder="审核人" value="web-reviewer">
         <input type="text" name="note" placeholder="驳回理由（可选）">

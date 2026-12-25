@@ -13,6 +13,46 @@
   </div>
 </section>
 
+{% if demo_notice == 'reset' %}
+<div class="notice notice-ok">已切换到演示数据：当前 Wiki 只保留内置中文演示内容（{{ demo.pages_total }} 篇演示页面 + {{ demo.submissions_total }} 条外部提交示例）。</div>
+{% elif demo_notice == 'appended' %}
+<div class="notice notice-ok">已加入演示数据：保留原有页面，并补充了缺少的演示页面与外部提交示例。</div>
+{% elif demo_notice == 'unchanged' %}
+<div class="notice">演示数据已存在，无需重复加入。</div>
+{% endif %}
+
+<section class="card demo-card" id="demo-card">
+  <div class="demo-head">
+    <h2 style="margin-top:0">演示数据
+      {% if demo.mode == 'demo' %}<span class="badge badge-ok">已载入演示数据</span>
+      {% elif demo.mode == 'partial' %}<span class="badge badge-warn">部分载入</span>
+      {% else %}<span class="badge">未载入</span>{% endif %}
+    </h2>
+    <p class="demo-desc">内置一套中文演示站点「星云科技团队知识库」：{{ demo.pages_total }} 篇文章（含多版本修订）、审核队列里的爬虫回传示例。当前已载入 <b>{{ demo.pages_present }}/{{ demo.pages_total }}</b> 个演示页面、<b>{{ demo.submissions_present }}/{{ demo.submissions_total }}</b> 条演示提交。点一下按钮，马上就能看到完整效果。</p>
+  </div>
+  <div class="demo-actions">
+    <form method="post" action="/demo">
+      <input type="hidden" name="action" value="append">
+      <button class="btn btn-primary" type="submit">加入演示数据</button>
+    </form>
+    <form method="post" action="/demo" onsubmit="return confirm('“使用演示数据”会清空当前 Wiki 的全部页面、修订与提交记录，并替换为内置演示数据。确定继续吗？');">
+      <input type="hidden" name="action" value="reset">
+      <button class="btn" type="submit">使用演示数据（重置）</button>
+    </form>
+  </div>
+  <p class="demo-hint"><b>加入演示数据</b>：保留现有页面，只补充缺少的演示内容；<b>使用演示数据</b>：清空并只保留演示内容，适合拿到就马上跑起来看效果。命令行同样支持：<code>python wiki_lf_service.py --demo</code>（加入）或 <code>--demo-reset</code>（使用演示数据）。</p>
+  <div class="lan-box">
+    <strong>手机访问</strong>
+    {% if site.listen_host in ('0.0.0.0', '::', '') %}
+    <span>手机与这台电脑连同一 Wi-Fi，浏览器打开：</span>
+    {% for u in site.lan_urls %}<code>{{ u }}</code>{% if not loop.last %} 或 {% endif %}{% endfor %}
+    <span class="muted">服务监听 {{ site.listen_host }}:{{ site.port }}，手机端可浏览与搜索；若打不开请在防火墙放行 TCP {{ site.port }}。</span>
+    {% else %}
+    <span>当前只监听 {{ site.listen_host }}:{{ site.port }}。将配置里的 <code>host</code> 改为 <code>0.0.0.0</code> 并重启，手机连同一 Wi-Fi 即可浏览与搜索。</span>
+    {% endif %}
+  </div>
+</section>
+
 <div class="grid grid-2">
   <section class="card">
     <h2 style="margin-top:0">页面目录 <span class="badge">{{ listing.total }}</span></h2>

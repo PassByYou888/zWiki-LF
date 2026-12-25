@@ -2,9 +2,16 @@
 <html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6feb">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="{{ site.title }}">
 <title>{% block title %}{{ site.title }}{% endblock %} · {{ site.title }}</title>
 <meta name="description" content="{{ site.subtitle }}">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{{ url_for('static', filename='wiki.css') }}?v={{ site.version }}">
 <link rel="alternate" type="application/rss+xml" title="{{ site.title }}" href="/feed.xml">
 </head>
@@ -25,10 +32,10 @@
       <a href="/new" class="btn btn-primary btn-sm">＋ 新建页面</a>
     </nav>
     <form class="topsearch" action="/search" method="get" role="search">
-      <input type="search" name="q" placeholder="搜索标题 / 正文 / 标签…" value="{{ q or '' }}" aria-label="搜索">
-      <button type="submit" title="搜索">⌕</button>
+      <input type="search" name="q" placeholder="搜索标题 / 正文 / 标签…" value="{{ q or '' }}" aria-label="搜索" enterkeyhint="search">
+      <button type="submit" title="搜索" aria-label="搜索">⌕</button>
     </form>
-    <button id="themeToggle" class="theme-toggle" type="button" title="切换浅色 / 深色">◐</button>
+    <button id="themeToggle" class="theme-toggle" type="button" title="切换浅色 / 深色" aria-label="切换浅色或深色主题">◐</button>
   </div>
 </header>
 
@@ -43,7 +50,8 @@
     </div>
     <div class="footer-meta">
       跨语言接口：LingoFuse App <code>{{ site.app }}</code> · 端点 <code>{{ site.endpoint }}</code> ·
-      HTTP API：<code>/api/submit</code> <code>/api/submissions</code> <code>/api/review</code>
+      HTTP API：<code>/api/submit</code> <code>/api/submissions</code> <code>/api/review</code> <code>/api/demo</code>
+      <br>支持手机浏览与搜索：监听 <code>{{ site.listen_host }}:{{ site.port }}</code>，手机与电脑连同一 Wi-Fi 打开 <code>http://&lt;本机局域网 IP&gt;:{{ site.port }}/</code>
     </div>
   </div>
 </footer>

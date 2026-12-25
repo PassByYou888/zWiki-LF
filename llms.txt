@@ -1,6 +1,6 @@
 # zWiki-LF
 
-> Local wiki information system for the Z-series and Pascal: Flask web UI + SQLite pages with append-only revisions and diffs, plus a LingoFuse IPC service (App `Wiki`, endpoint `ipc:wiki`) that lets crawlers, remote scripts and Pascal clients submit content into a human review queue. Python 3.11+ backend, 7-unit Pascal client, 3 real Lazarus/FCL demos.
+> Wiki information system for the Z-series and Pascal: Flask web UI + SQLite pages with append-only revisions and diffs, plus a LingoFuse IPC service (App `Wiki`, endpoint `ipc:wiki`) that lets crawlers, remote scripts and Pascal clients submit content into a human review queue. Ships a built-in Chinese demo dataset (one-click add / reset) and a phone-friendly responsive UI on a `0.0.0.0` server. Python 3.11+ backend, 7-unit Pascal client, 3 real Lazarus/LCL demos.
 
 ## What it does
 
@@ -8,24 +8,27 @@
 - Revisions: every save appends `rN`; `wiki.history`, `wiki.diff` (unified diff between any two revisions), revert creates a new revision; identical saves are no-ops.
 - External submissions: `wiki.submit` (single) and `wiki.ingest` (batch, up to 200) enqueue into the `pending` review queue with dedupe by `dedupe_key` or URL; `wiki.review` approves (creates a page, or appends a dated section / replaces content of an existing page via `attach_mode`) or rejects.
 - Trusted editing: `wiki.put`, `wiki.delete`, web editor with live preview, `wiki_cli.py`.
-- Web UI: `/`, `/wiki/<slug>`, `/new`, `/edit/<slug>`, `/history/<slug>`, `/diff/<slug>`, `/search`, `/recent`, `/review`, `/review/<id>`, `/feed.xml`, `/sitemap.xml`, `/llms.txt`, `/robots.txt`; light/dark theme.
-- HTTP JSON API: `/api/health`, `/api/stats`, `/api/pages`, `/api/page/<slug>`, `/api/search`, `/api/preview`, `/api/submit`, `/api/submissions`, `/api/review`, `/api/export`, `/api/import`.
+- Demo data: built-in Chinese dataset 「星云科技团队知识库」 — 11 pages (16 revisions, 4 pages with edit history) + 6 external submissions (2 pending, 2 approved → 2 extra pages, 2 rejected). Add (idempotent append) or reset (replace all content) from the home page card, CLI (`wiki_cli.py demo load|reset|status`), service flags (`--demo` / `--demo-reset`), LingoFuse (`wiki.demo`) or HTTP (`/api/demo`).
+- Web UI: `/`, `/wiki/<slug>`, `/new`, `/edit/<slug>`, `/history/<slug>`, `/diff/<slug>`, `/search`, `/recent`, `/review`, `/review/<id>`, `/feed.xml`, `/sitemap.xml`, `/llms.txt`, `/robots.txt`, `/manifest.webmanifest`; light/dark theme; responsive phone layout below 640px.
+- Server / phone: listens on `0.0.0.0:8790` by default and logs the LAN URL (e.g. `http://<LAN-IP>:8790/`); phones on the same Wi-Fi can browse, search, read history/diff and use the review queue; add-to-home-screen via manifest + `/static/icon.svg`.
+- HTTP JSON API: `/api/health`, `/api/stats`, `/api/pages`, `/api/page/<slug>`, `/api/search`, `/api/preview`, `/api/submit`, `/api/submissions`, `/api/review`, `/api/export`, `/api/import`, `/api/demo`.
 
 ## Key files
 
-- `wiki_lf_service.py`: service entry (LingoFuse App `Wiki` + optional Flask UI); `--selftest`, `--web-only`, `--no-web`, `--info`, `--health`.
-- `wiki_cli.py`: CLI over the same SQLite store (`list`, `get`, `search`, `put`, `submit`, `ingest`, `submissions`, `review`, `history`, `diff`, `stats`, `recent`, `export`, `import`, `serve`).
-- `src/zwikilf/`: `service.py`, `store.py`, `proto.py`, `markdown_view.py`, `lfbridge.py`, `web.py`, `config.py`.
-- `web/`: 12 Jinja templates, `static/wiki.css`, `static/wiki.js`.
+- `wiki_lf_service.py`: service entry (LingoFuse App `Wiki` + optional Flask UI); `--selftest`, `--web-only`, `--no-web`, `--info`, `--health`, `--demo`, `--demo-reset`.
+- `wiki_cli.py`: CLI over the same SQLite store (`list`, `get`, `search`, `put`, `submit`, `ingest`, `submissions`, `review`, `history`, `diff`, `stats`, `recent`, `export`, `import`, `serve`, `demo`).
+- `src/zwikilf/`: `service.py`, `store.py`, `proto.py`, `markdown_view.py`, `demo_data.py`, `lfbridge.py`, `web.py`, `config.py`.
+- `web/`: 12 Jinja templates, `static/wiki.css` (with phone rules), `static/wiki.js`, `static/icon.svg`.
 - `clients/pascal/Wiki.*.pas`: Pascal client (`Types`, `Json`, `Protocol`, `Client`, `Facade`, `Service.Manager`) + `WikiDemo.Kit.pas`.
 - `demos/pascal/`: LCL demos 1710 zWiki Studio, 1711 zWiki Submitter, 1712 zWiki Review, `build_demo.ps1`, `screenshots/`.
-- `tests/lf_client_smoke.py`: 17-check LingoFuse smoke test.
+- `tests/lf_client_smoke.py`: 19-check LingoFuse smoke test.
 - `scripts/start_service.ps1`, `scripts/stop_service.ps1`: start/stop helper for the service.
 - `docs/API.md`, `docs/PASCAL_CLIENT.md`, `docs/BUILD_AND_RUN.md`, `docs/WORKFLOW.md`.
+- `screenshots/web/`: 20 PNGs (13 desktop incl. demo data + 7 phone at 390×844 @2x).
 
 ## LingoFuse API
 
-- Service: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.stats`, `wiki.recent`.
+- Service: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.stats`, `wiki.recent`, `wiki.demo`.
 - Pages: `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.history`, `wiki.diff`.
 - Review flow: `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`.
 
@@ -37,8 +40,10 @@
 
 ## Verify
 
-- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=20/20`.
-- `python tests/lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=17/17`.
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=36/36`.
+- `python tests/lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=19/19`.
+- Demo start: `python wiki_lf_service.py --demo-reset` → `mode=demo`, 13 pages / 18 revisions / 2 pending.
+- Phone viewport (390×844 @2x, CDP emulation): home/page/search `innerWidth=390`, `scrollWidth=390`.
 - Pascal demos: `build_demo.ps1` → `BUILD_OK`; each `--auto` run ends with `DEMO_OK` and a PNG screenshot (see `demos/pascal/LEDGER.md`).
 
 ## License

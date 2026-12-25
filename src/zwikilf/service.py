@@ -17,6 +17,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from . import __version__, config as cfgmod
+from .demo_data import DEMO_NAME, DEMO_PAGES, DEMO_SUBMISSIONS, DEMO_VERSION
 from .markdown_view import extract_wikilinks, slugify, strip_markdown
 from .proto import (
     E_CONFLICT,
@@ -168,6 +169,7 @@ class WikiService:
             "db_path": self.cfg["db_path"],
             "apis": list(cfgmod.ALL_APIS),
             "stats": {k: st[k] for k in ("pages", "revisions", "pending", "approved", "rejected")},
+            "demo": self.demo_status(),
             "clients": 0,
         }
 
@@ -187,6 +189,7 @@ class WikiService:
             "pages": st["pages"],
             "revisions": st["revisions"],
             "pending": st["pending"],
+            "demo_mode": self.demo_status()["mode"],
             "uptime_s": round(time.time() - self.started_at, 1),
         }
 
@@ -643,3 +646,127 @@ class WikiService:
             else:
                 skipped += 1
         return {"created": created, "updated": updated, "skipped": skipped}
+
+    # ------------------------------------------------------------ demo data
+    def demo_status(self) -> Dict[str, Any]:
+        """Report whether the built-in Chinese demo dataset is currently loaded."""
+        demo_slugs = [slugify(p["title"]) for p in DEMO_PAGES]
+        present = 0
+        if demo_slugs:
+            marks = ",".join("?" * len(demo_slugs))
+            row = self.store.query_one(
+                "SELECT COUNT(*) AS n FROM pages WHERE slug IN (%s)" % marks, tuple(demo_slugs))
+            present = int((row or {}).get("n") or 0)
+        demo_keys = [s["dedupe_key"] for s in DEMO_SUBMISSIONS if s.get("dedupe_key")]
+        sub_present = 0
+        if demo_keys:
+            marks = ",".join("?" * len(demo_keys))
+            row = self.store.query_one(
+                "SELECT COUNT(*) AS n FROM submissions WHERE dedupe_key IN (%s)" % marks, tuple(demo_keys))
+            sub_present = int((row or {}).get("n") or 0)
+        pages_total = len(DEMO_PAGES)
+        if present == 0:
+            mode = "off"
+        elif present >= pages_total:
+            mode = "demo"
+        else:
+            mode = "partial"
+        return {
+            "name": DEMO_NAME,
+            "version": DEMO_VERSION,
+            "pages_total": pages_total,
+            "pages_present": present,
+            "submissions_total": len(DEMO_SUBMISSIONS),
+            "submissions_present": sub_present,
+            "loaded": present >= pages_total,
+            "mode": mode,
+        }
+
+    def load_demo(self, reset: bool = False, actor: str = "demo-loader") -> Dict[str, Any]:
+        """Load the built-in Chinese demo dataset.
+
+        ``reset=True``  ("使用演示数据"): wipe all wiki content first, then load the demo.
+        ``reset=False`` ("加入演示数据"): keep existing content and only add what is missing.
+        Both modes are idempotent for pages/submissions that already exist.
+        """
+        if reset:
+            for table in ("activity", "submissions", "revisions", "pages"):
+                self.store.execute("DELETE FROM %s" % table)
+            try:
+                self.store.execute("DELETE FROM sqlite_sequence")
+            except Exception:  # noqa: BLE001
+                pass
+
+        pages_created = pages_skipped = revisions_added = 0
+        for spec in DEMO_PAGES:
+            title = spec["title"]
+            slug = slugify(title)
+            existing = self.store.query_one("SELECT id FROM pages WHERE slug=?", (slug,))
+            if existing is not None:
+                pages_skipped += 1
+                continue
+            content = spec["content"]
+            res = self.save_page(
+                title=title, content=content, summary=spec.get("summary") or "",
+                author=spec.get("author") or "演示数据", tags=spec.get("tags") or "",
+                category=spec.get("category") or "general",
+                comment="演示数据 · 初始版本", source="demo", slug=slug, force=True)
+            pages_created += 1
+            revisions_added += 1
+            for ed in spec.get("edits") or []:
+                if isinstance(ed.get("content"), str):
+                    content = ed["content"]
+                elif ed.get("append"):
+                    content = content.rstrip() + "\n\n" + ed["append"].strip() + "\n"
+                else:
+                    continue
+                self.save_page(
+                    title=title, content=content, summary=ed.get("summary") or spec.get("summary") or "",
+                    author=ed.get("author") or spec.get("author") or "演示数据",
+                    tags=spec.get("tags") or "", category=spec.get("category") or "general",
+                    comment=ed.get("comment") or "演示数据 · 修订", source="demo",
+                    slug=slug, force=True)
+                revisions_added += 1
+
+        subs_created = subs_duplicate = subs_reviewed = 0
+        for s in DEMO_SUBMISSIONS:
+            existing_sub = None
+            if s.get("dedupe_key"):
+                existing_sub = self.store.query_one(
+                    "SELECT id FROM submissions WHERE dedupe_key=? ORDER BY id DESC LIMIT 1",
+                    (s["dedupe_key"],))
+            if existing_sub is not None:
+                subs_duplicate += 1
+                continue
+            r = self.submit(
+                title=s["title"], content=s["content"], source=s.get("source") or "demo-crawler",
+                author=s.get("author") or "演示爬虫", summary=s.get("summary") or "",
+                category=s.get("category") or "general", tags=s.get("tags") or "",
+                url=s.get("url") or "", dedupe_key=s.get("dedupe_key") or "",
+                target_slug=s.get("target_slug") or "", attach_mode=s.get("attach_mode") or "auto")
+            if r.get("duplicate"):
+                subs_duplicate += 1
+                continue
+            subs_created += 1
+            review = s.get("review")
+            if isinstance(review, dict) and review.get("action") in ("approve", "reject"):
+                self.review(int(r["submission"]["id"]), review["action"],
+                            reviewer=review.get("reviewer") or "演示审核员",
+                            note=review.get("note") or "")
+                subs_reviewed += 1
+
+        self._log("demo", actor, "demo", "", DEMO_NAME,
+                  "reset=1" if reset else "reset=0")
+        return {
+            "name": DEMO_NAME,
+            "version": DEMO_VERSION,
+            "reset": bool(reset),
+            "pages_created": pages_created,
+            "pages_skipped": pages_skipped,
+            "revisions_added": revisions_added,
+            "submissions_created": subs_created,
+            "submissions_duplicate": subs_duplicate,
+            "submissions_reviewed": subs_reviewed,
+            "demo": self.demo_status(),
+            "stats": self.stats(),
+        }

@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.2.0 — 2026-12-26
+
+Chinese demo dataset, one-click demo actions, and phone/server support.
+
+### Added
+
+- Built-in Chinese demo dataset `src/zwikilf/demo_data.py` (fictional team "星云科技团队知识库"): 11 pages (4 with edit history, 16 demo revisions) and 6 external submissions (2 pending, 2 approved that auto-create the pages 《SQLite WAL 模式实践笔记》 and 《开源 Wiki 选型对比（外部回传）》, 2 rejected). Loaded state: 13 pages, 18 revisions, 2 pending.
+- Demo actions in `WikiService.load_demo(reset=False|True)` and `demo_status()`: append mode ("加入演示数据", idempotent, keeps existing pages) and reset mode ("使用演示数据", wipes and loads only demo content).
+- Home page 「演示数据」 card with status badge, "加入演示数据" / "使用演示数据（重置）" buttons, CLI hints and the phone access URL; `POST /demo` form route with `?demo=` notice.
+- HTTP `GET/POST /api/demo`; LingoFuse API `wiki.demo` (`status` / `load` / `reset`) — now 20 APIs, exposed from `lfbridge.py`; `wiki.info` carries `demo`, `wiki.health` carries `demo_mode`.
+- CLI `wiki_cli.py demo status|load|reset`; service flags `--demo` and `--demo-reset`; config key `demo_on_start`.
+- Phone/server mode: default `host` changed to `0.0.0.0`, startup log prints local + LAN URLs, `config.lan_ipv4_list()` / `lan_urls()` helpers.
+- Responsive phone layout (`max-width: 640px`): scrollable top nav, full-width search, touch-sized buttons, stacked forms, horizontally scrollable tables / code blocks / diffs, 16px inputs, compact review actions; PWA manifest `/manifest.webmanifest` and SVG icon `/static/icon.svg`; theme/color meta tags.
+- Tests: `--selftest` extended from 20 to 36 checks (demo data, API, web card, manifest); `tests/lf_client_smoke.py` extended from 17 to 19 checks (`wiki.demo` status + load).
+- Screenshots refreshed for the v0.2 demo data (13 desktop) and 7 phone screenshots captured via Edge CDP emulation at 390×844 @2x; README / README_en / docs updated.
+
+### Fixed
+
+- Top-bar "新建页面" button text contrast (nav link color no longer overrides the primary button) and dark-mode primary button text color.
+- Mobile review queue forms now stack cleanly (inline `display:inline` overrides removed).
+
+### Notes
+
+- `host` = `0.0.0.0` makes the web UI reachable from the LAN; HTML forms have no login, so use only on a trusted network or configure tokens / a reverse proxy.
+- Pascal client library and demos unchanged; protocol backward compatible.
+
 ## v0.1.0 — 2026-12-26
 
 First public release of zWiki-LF (Wiki information system over LingoFuse).

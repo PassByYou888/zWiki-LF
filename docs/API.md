@@ -36,8 +36,8 @@ Token checks: when `config/service.json` sets a non-empty `submit_token` or `adm
 
 Service and health:
 
-- `wiki.info` — name, version, `app`, `endpoint`, `web_url`, capability counters.
-- `wiki.health` — `status`, `db_ok`, `pages`, `revisions`, `pending`, `uptime_s`, active `callers`.
+- `wiki.info` — name, version, `app`, `endpoint`, `web_url`, capability counters, and `demo` (built-in demo dataset status).
+- `wiki.health` — `status`, `db_ok`, `pages`, `revisions`, `pending`, `demo_mode` (`off` / `partial` / `demo`), `uptime_s`, active `callers`.
 - `wiki.ping` — `{pong:true, ts, note}`.
 - `wiki.bye` — client goodbye (does not count as error).
 - `wiki.shutdown` — stop the service (admin token when configured).
@@ -52,7 +52,7 @@ Pages and revisions:
 - `wiki.history` — `{slug | title}`; returns `{slug, history:[{rev,title,summary,author,source,comment,created_at,size}]}` newest first.
 - `wiki.diff` — `{slug | title, from_rev?, to_rev?}`; unified diff (default `to_rev = current`, `from_rev = to_rev - 1`) with `added`, `removed`, `identical`, and revision meta.
 - `wiki.stats` — page/revision/submission counters, top categories/tags, latest activity.
-- `wiki.recent` — `{limit?=30, kind?}`; returns `{activities:[...]}` (kinds: `create`, `update`, `delete`, `submit`, `approve`, `reject`, `ingest`).
+- `wiki.recent` — `{limit?=30, kind?}`; returns `{activities:[...]}` (kinds: `create`, `update`, `delete`, `submit`, `approve`, `reject`, `ingest`, `demo`).
 
 External submission flow:
 
@@ -62,9 +62,17 @@ External submission flow:
 - `wiki.submission` — `{id}`; returns `{submission:{... with full content, payload, review fields}}`.
 - `wiki.review` — `{id, action:"approve"|"reject", reviewer?, note?}`. `approve` creates the page (or appends/replaces on the existing target page per `attach_mode`), records `result_slug` / `result_rev`; `reject` only marks the row. Reviewing a non-pending submission raises `CONFLICT`. Returns `{id, status, reviewer, slug?, rev?, created?}`.
 
+Built-in demo data (v0.2):
+
+- `wiki.demo` — `{action?: "status"|"load"|"reset", actor?}`.
+  - `status` (default) — returns `{name, version, pages_total, pages_present, submissions_total, submissions_present, loaded, mode}` where `mode` is `off` / `partial` / `demo`.
+  - `load` — append mode ("加入演示数据"): keeps existing pages/submissions and creates only the missing demo pages (plus their revisions) and demo submissions, then runs the scripted reviews (2 approved → pages created, 2 rejected). Idempotent: a second call creates nothing (`pages_skipped` = 11, `submissions_duplicate` = 6). Returns counters plus `demo` and `stats`.
+  - `reset` — replace mode ("使用演示数据"): wipes `activity`, `submissions`, `revisions`, `pages` and reloads the demo dataset only. Requires `admin_token` when configured. Returns the same shape with `reset:true`.
+  - Demo dataset: 11 curated Chinese pages (4 of them with edit history, 16 revisions), 6 submissions (2 pending, 2 approved, 2 rejected); after load there are 13 pages, 18 revisions and 2 pending submissions.
+
 ## 3. HTTP JSON API
 
-- `GET /api/health` — `{ok:true, data:{status, db_ok, pages, revisions, pending, uptime_s}}`.
+- `GET /api/health` — `{ok:true, data:{status, db_ok, pages, revisions, pending, demo_mode, uptime_s}}`.
 - `GET /api/stats` — same payload as `wiki.stats`.
 - `GET /api/pages?category=&tag=&limit=50&offset=0` — page listing.
 - `GET /api/page/<slug>` — one page with history (404 JSON when missing).
@@ -75,10 +83,14 @@ External submission flow:
 - `POST /api/review` — `{id, action:"approve"|"reject", reviewer?, note?}`; requires `admin_token` when configured.
 - `GET /api/export` — full dump of pages, revisions, submissions, activity (`admin_token` when configured).
 - `POST /api/import` — import a dump produced by `/api/export` (`admin_token` when configured).
+- `GET /api/demo` — `{ok:true, data:{...demo status...}}` (same payload as `wiki.demo` `status`).
+- `POST /api/demo` — `{action:"status"|"load"|"reset", actor?}`; `load` appends missing demo data, `reset` replaces all content with the demo dataset. Requires `admin_token` when configured (`X-Wiki-Token` / `X-Wiki-Admin` header, `?token=`, or `token` in the body).
+- `GET /manifest.webmanifest` — PWA manifest (`name`, `short_name`, `start_url`, `display:standalone`, theme colors, SVG icon `/static/icon.svg`).
 
 ## 4. HTTP form UI routes
 
-- `GET /` — home: page directory by category, recent changes, pending queue counter.
+- `GET /` — home: page directory by category, recent changes, pending queue counter, and the 「演示数据」 card (status + add/reset buttons + phone access URL).
+- `POST /demo` — form action `action=append` ("加入演示数据") or `action=reset` ("使用演示数据（重置）"); redirects to `/?demo=appended|reset|unchanged`.
 - `GET /wiki/<slug>` — rendered page with修订历史、反向链接、修订 diff 入口、编辑/历史/保护/删除按钮。
 - `GET /new`, `GET /edit/<slug>`, `POST /save` — editor with live Markdown preview (left textarea, right preview); `POST /save` creates a revision via the same validation as `wiki.put`.
 - `GET /history/<slug>`, `GET /diff/<slug>?from=&to=`, `POST /revert/<slug>/<rev>`, `POST /protect/<slug>`, `POST /delete/<slug>` — revision history, unified diff view, revert (creates a new revision with old content), protection toggle, delete.
@@ -94,3 +106,5 @@ External submission flow:
 - Reviewing an already reviewed submission → `CONFLICT`; the HTTP layer maps it to 409.
 - Duplicate submission keys are never an error; callers get `duplicate:true` plus the existing record.
 - `wiki.get` and `wiki.search` accept Chinese titles and slugs interchangeably; pages are addressed by slug (derived from the title via lower-casing and replacing non-word runs with `-`), and title lookup falls back to a case-insensitive match.
+- Demo data: `load` is idempotent and never overwrites an existing page or an already recorded demo submission (checked by `dedupe_key` across all statuses, so rejected demo samples are not re-submitted); `reset` is destructive by design (it clears all pages, revisions, submissions and activity before loading).
+- Mobile / server mode: the service binds `0.0.0.0` by default so phones on the same network can browse and search; the web UI has no login, so configure `submit_token` / `admin_token` or restrict the network before exposing it beyond a trusted LAN.
