@@ -1,0 +1,645 @@
+# -*- coding: utf-8 -*-
+"""WikiService - the single business core behind the web UI and LingoFuse API.
+
+Every mutation records a revision (full snapshot) and an activity entry.
+External tool flows (crawlers, remote systems, other agents) submit through
+``submit()`` / ``ingest()`` and land in the review queue; a reviewer approves
+or rejects them through the web UI, ``wiki.review`` or HTTP ``/api/review``.
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import re
+import time
+from typing import Any, Dict, List, Optional
+
+from . import __version__, config as cfgmod
+from .markdown_view import extract_wikilinks, slugify, strip_markdown
+from .proto import (
+    E_CONFLICT,
+    E_FORBIDDEN,
+    E_INVALID_ARGUMENT,
+    E_NOT_FOUND,
+    E_PAYLOAD_TOO_LARGE,
+    ProtocolError,
+)
+from .store import WikiStore
+
+MAX_TITLE = 300
+MAX_CONTENT = 512 * 1024
+MAX_SUBMISSION_CONTENT = 256 * 1024
+DEFAULT_CATEGORIES = ("general", "pascal", "lingofuse", "python", "ai", "devops", "docs", "research")
+
+
+def now_iso() -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _norm_tags(tags: Any) -> str:
+    if tags is None:
+        return ""
+    if isinstance(tags, (list, tuple)):
+        parts = [str(t).strip() for t in tags]
+    else:
+        parts = [p.strip() for p in re.split(r"[,，;；|]", str(tags))]
+    seen: List[str] = []
+    for p in parts:
+        if p and p not in seen:
+            seen.append(p)
+    return ", ".join(seen[:20])
+
+
+class WikiService:
+    def __init__(self, cfg: Dict[str, Any]) -> None:
+        self.cfg = cfg
+        self.started_at = time.time()
+        self.store = WikiStore(cfg["db_path"])
+        self._seed_if_empty()
+
+    # ------------------------------------------------------------ plumbing
+    def _log(self, kind: str, actor: str = "", source: str = "", slug: str = "",
+             title: str = "", detail: str = "") -> None:
+        try:
+            self.store.execute(
+                "INSERT INTO activity(ts, kind, actor, source, slug, title, detail) VALUES(?,?,?,?,?,?,?)",
+                (now_iso(), kind, actor or "", source or "", slug or "", title or "", detail or ""),
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _seed_if_empty(self) -> None:
+        n = self.count_pages()
+        if n > 0:
+            return
+        home_title = "首页"
+        content = (
+            "# 欢迎使用 zWiki-LF\n\n"
+            "这是 Z 系 Wiki 信息系统的默认首页。\n\n"
+            "- 直接在网页上 **新建 / 编辑 / 回退** 页面，每次保存都会生成一条可对比的修订记录。\n"
+            "- 其他工具流（爬虫、脚本、远程系统、Pascal 客户端）通过 LingoFuse 的 `wiki.submit` 或 HTTP `/api/submit` 提交内容，进入 **审核队列**，批准后自动入库。\n"
+            "- 站内链接使用 `[[页面标题]]` 语法，例如 [[使用指南]]、[[外部提交流]]。\n\n"
+            "```text\n"
+            "LingoFuse  App: Wiki   端点: ipc:wiki\n"
+            "wiki.get / wiki.put / wiki.submit / wiki.ingest / wiki.review / wiki.search\n"
+            "```\n"
+        )
+        for title, body, cat, tags in (
+            (home_title, content, "general", "首页, 入门"),
+            ("使用指南", self._guide_content(), "docs", "指南, 编辑"),
+            ("外部提交流", self._flow_content(), "docs", "LingoFuse, 提交流, 爬虫"),
+        ):
+            self.save_page(title=title, content=body, summary="默认初始化页面", author="system",
+                           category=cat, tags=tags, comment="seed", source="system")
+
+    @staticmethod
+    def _guide_content() -> str:
+        return (
+            "# 使用指南\n\n"
+            "## 一、网页编辑\n\n"
+            "1. 点右上角 **新建页面**，填写标题与正文（Markdown）。\n"
+            "2. 编辑页右侧实时预览；保存时填写修改摘要与作者名。\n"
+            "3. 每次保存生成一条修订（r1, r2, ...），可在 **历史** 中查看差异并回退。\n\n"
+            "## 二、站内链接\n\n"
+            "用 `[[页面标题]]` 引用其它页面，用 `[[页面标题|显示文字]]` 自定义文字。\n"
+            "不存在的页面会显示为红色链接，点击即可创建。\n\n"
+            "## 三、分类与标签\n\n"
+            "页面可设置分类与逗号分隔的标签，用于首页筛选与搜索。\n\n"
+            "## 四、保护页面\n\n"
+            "受保护页面拒绝来自外部提交流的直接写入，只能由网页编辑修改或经审核队列批准。\n\n"
+            "回到 [[首页]]。\n"
+        )
+
+    @staticmethod
+    def _flow_content() -> str:
+        return (
+            "# 外部提交流（LingoFuse 范式）\n\n"
+            "外部工具不必直接改网页：只要实现 LingoFuse 客户端，调用 App `Wiki`（端点 `ipc:wiki`）的提交接口即可。\n\n"
+            "## 提交流 API\n\n"
+            "- `wiki.submit`：提交单条内容（标题 + 正文 + 来源 + 作者 + 标签 + 原链接），返回 `submission_id`，状态 `pending`。\n"
+            "- `wiki.ingest`：批量提交（爬虫一次回传多条），返回 accepted / duplicate / rejected 计数。\n"
+            "- `wiki.submissions`：查看队列（pending / approved / rejected）。\n"
+            "- `wiki.review`：审核（approve / reject），批准后自动建页或追加到已有页面。\n\n"
+            "## 去重与溯源\n\n"
+            "- `dedupe_key`：同一来源对同一内容的稳定标识，重复提交返回已存在的记录。\n"
+            "- `source` / `author` / `url` 会随页面修订保存，审核入站的修订带 `submission` 来源标记。\n\n"
+            "## 等价 HTTP 接口\n\n"
+            "`POST /api/submit`、`GET /api/submissions`、`POST /api/review`，字段与 LingoFuse 接口一致，方便远程或非 LingoFuse 系统接入。\n"
+        )
+
+    # --------------------------------------------------------------- stats
+    def count_pages(self) -> int:
+        r = self.store.query_one("SELECT COUNT(*) AS n FROM pages")
+        return int(r["n"]) if r else 0
+
+    def stats(self) -> Dict[str, Any]:
+        p = self.store.query_one("SELECT COUNT(*) AS n FROM pages") or {"n": 0}
+        r = self.store.query_one("SELECT COUNT(*) AS n FROM revisions") or {"n": 0}
+        s = self.store.query_one(
+            "SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,"
+            " SUM(CASE WHEN status='approved' THEN 1 ELSE 0 END) AS approved,"
+            " SUM(CASE WHEN status='rejected' THEN 1 ELSE 0 END) AS rejected FROM submissions"
+        ) or {}
+        a = self.store.query_one("SELECT COUNT(*) AS n FROM activity") or {"n": 0}
+        cats = self.store.query(
+            "SELECT category, COUNT(*) AS n FROM pages GROUP BY category ORDER BY n DESC")
+        return {
+            "pages": int(p["n"]),
+            "revisions": int(r["n"]),
+            "pending": int(s.get("pending") or 0),
+            "approved": int(s.get("approved") or 0),
+            "rejected": int(s.get("rejected") or 0),
+            "activity": int(a["n"]),
+            "categories": cats,
+            "version": __version__,
+        }
+
+    def info(self) -> Dict[str, Any]:
+        st = self.stats()
+        return {
+            "service": cfgmod.SERVICE_NAME,
+            "version": self.cfg.get("version") or __version__,
+            "app": self.cfg.get("app") or cfgmod.SERVICE_APP_NAME,
+            "endpoint": self.cfg.get("endpoint") or cfgmod.DEFAULT_ENDPOINT,
+            "backend": "Flask + SQLite",
+            "web_url": "http://%s:%s/" % (self.cfg.get("host", "127.0.0.1"), self.cfg.get("port", 8790)),
+            "db_path": self.cfg["db_path"],
+            "apis": list(cfgmod.ALL_APIS),
+            "stats": {k: st[k] for k in ("pages", "revisions", "pending", "approved", "rejected")},
+            "clients": 0,
+        }
+
+    def health(self) -> Dict[str, Any]:
+        st = self.stats()
+        c = self.store.conn()
+        try:
+            c.execute("SELECT 1")
+            db_ok = True
+        except Exception:  # noqa: BLE001
+            db_ok = False
+        finally:
+            c.close()
+        return {
+            "status": "ok" if db_ok else "degraded",
+            "db_ok": db_ok,
+            "pages": st["pages"],
+            "revisions": st["revisions"],
+            "pending": st["pending"],
+            "uptime_s": round(time.time() - self.started_at, 1),
+        }
+
+    # --------------------------------------------------------------- pages
+    def _find_page(self, slug_or_title: str) -> Optional[Dict[str, Any]]:
+        key = (slug_or_title or "").strip()
+        if not key:
+            return None
+        p = self.store.query_one("SELECT * FROM pages WHERE slug = ?", (key,))
+        if p:
+            return p
+        p = self.store.query_one("SELECT * FROM pages WHERE slug = ?", (slugify(key),))
+        if p:
+            return p
+        p = self.store.query_one("SELECT * FROM pages WHERE lower(title) = lower(?)", (key,))
+        return p
+
+    def resolve_title(self, title: str) -> Optional[str]:
+        p = self._find_page(title)
+        return p["slug"] if p else None
+
+    def get_page(self, slug_or_title: str, with_history: bool = False) -> Dict[str, Any]:
+        p = self._find_page(slug_or_title)
+        if not p:
+            raise ProtocolError(E_NOT_FOUND, "page not found: %s" % slug_or_title)
+        out = dict(p)
+        out["tags"] = [t.strip() for t in (p["tags"] or "").split(",") if t.strip()]
+        out["excerpt"] = strip_markdown(p["content"], 240)
+        out["wikilinks"] = extract_wikilinks(p["content"])
+        out["backlinks"] = self.backlinks(p["slug"])
+        if with_history:
+            out["history"] = self.history(p["slug"])
+        return out
+
+    def list_pages(self, category: str = "", tag: str = "", limit: int = 50,
+                   offset: int = 0, sort: str = "updated") -> Dict[str, Any]:
+        limit = max(1, min(int(limit or 50), 500))
+        offset = max(0, int(offset or 0))
+        where = []
+        params: List[Any] = []
+        if category:
+            where.append("category = ?")
+            params.append(category)
+        if tag:
+            where.append("(',' || tags || ',') LIKE ?")
+            params.append("%, " + tag + ",%")
+        w = (" WHERE " + " AND ".join(where)) if where else ""
+        order = "updated_at DESC, id DESC" if sort != "title" else "title COLLATE NOCASE ASC"
+        rows = self.store.query(
+            "SELECT slug, title, summary, category, tags, author, source, protected,"
+            " created_at, updated_at, current_rev FROM pages" + w + " ORDER BY " + order +
+            " LIMIT ? OFFSET ?", tuple(params) + (limit, offset))
+        total = self.store.query_one("SELECT COUNT(*) AS n FROM pages" + w, tuple(params))
+        for r in rows:
+            r["tags"] = [t.strip() for t in (r["tags"] or "").split(",") if t.strip()]
+        return {"pages": rows, "total": int(total["n"]) if total else 0, "limit": limit, "offset": offset}
+
+    def save_page(self, title: str, content: str, summary: str = "", author: str = "",
+                  tags: Any = "", category: str = "general", comment: str = "",
+                  source: str = "web", slug: str = "", protected: Optional[bool] = None,
+                  force: bool = False) -> Dict[str, Any]:
+        title = (title or "").strip()
+        if not title:
+            raise ProtocolError(E_INVALID_ARGUMENT, "title is required")
+        if len(title) > MAX_TITLE:
+            raise ProtocolError(E_INVALID_ARGUMENT, "title too long (max %d)" % MAX_TITLE)
+        content = content if isinstance(content, str) else ("" if content is None else str(content))
+        if len(content) > MAX_CONTENT:
+            raise ProtocolError(E_PAYLOAD_TOO_LARGE, "content too large (max %d chars)" % MAX_CONTENT)
+        category = (category or "general").strip() or "general"
+        tags_s = _norm_tags(tags)
+        summary = (summary or "").strip()[:500]
+        author = (author or "anonymous").strip()[:120]
+        comment = (comment or "").strip()[:300]
+        source = (source or "web").strip()[:40]
+        slug = (slug or "").strip() or slugify(title)
+
+        existing = self.store.query_one("SELECT * FROM pages WHERE slug = ?", (slug,))
+        if existing is None:
+            existing = self.store.query_one("SELECT * FROM pages WHERE lower(title) = lower(?)", (title,))
+        if existing is not None:
+            slug = existing["slug"]
+            if source in ("lingofuse", "api", "cli", "submission") and existing["protected"] and not force:
+                raise ProtocolError(E_FORBIDDEN, "page is protected: %s" % slug)
+            same = (existing["title"] == title and existing["content"] == content
+                    and existing["summary"] == summary and existing["category"] == category
+                    and existing["tags"] == tags_s)
+            if same and protected is None:
+                return {"slug": slug, "rev": existing["current_rev"], "created": False,
+                        "changed": False, "title": existing["title"]}
+            rev = int(existing["current_rev"]) + 1
+            prot = existing["protected"] if protected is None else (1 if protected else 0)
+            ts = now_iso()
+            c = self.store.transaction()
+            try:
+                c.execute(
+                    "UPDATE pages SET title=?, content=?, summary=?, category=?, tags=?, author=?,"
+                    " source=?, protected=?, updated_at=?, current_rev=? WHERE id=?",
+                    (title, content, summary, category, tags_s, author, source, prot, ts, rev, existing["id"]))
+                c.execute(
+                    "INSERT INTO revisions(page_id, slug, rev, title, content, summary, category, tags,"
+                    " author, source, comment, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (existing["id"], slug, rev, title, content, summary, category, tags_s, author,
+                     source, comment, ts))
+                c.commit()
+            finally:
+                c.close()
+            self._log("update", author, source, slug, title, comment or summary)
+            return {"slug": slug, "rev": rev, "created": False, "changed": True, "title": title}
+
+        ts = now_iso()
+        prot = 1 if protected else 0
+        c = self.store.transaction()
+        try:
+            cur = c.execute(
+                "INSERT INTO pages(slug, title, content, summary, category, tags, author, source,"
+                " protected, created_at, updated_at, current_rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)",
+                (slug, title, content, summary, category, tags_s, author, source, prot, ts, ts))
+            page_id = cur.lastrowid
+            c.execute(
+                "INSERT INTO revisions(page_id, slug, rev, title, content, summary, category, tags,"
+                " author, source, comment, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (page_id, slug, 1, title, content, summary, category, tags_s, author, source,
+                 comment or "create", ts))
+            c.commit()
+        finally:
+            c.close()
+        self._log("create", author, source, slug, title, comment or summary)
+        return {"slug": slug, "rev": 1, "created": True, "changed": True, "title": title}
+
+    def delete_page(self, slug: str, actor: str = "admin", source: str = "web") -> Dict[str, Any]:
+        p = self._find_page(slug)
+        if not p:
+            raise ProtocolError(E_NOT_FOUND, "page not found: %s" % slug)
+        c = self.store.transaction()
+        try:
+            c.execute("DELETE FROM revisions WHERE page_id=?", (p["id"],))
+            c.execute("DELETE FROM pages WHERE id=?", (p["id"],))
+            c.commit()
+        finally:
+            c.close()
+        self._log("delete", actor, source, p["slug"], p["title"], "page deleted")
+        return {"slug": p["slug"], "deleted": True}
+
+    def revert_page(self, slug: str, rev: int, actor: str = "admin", source: str = "web") -> Dict[str, Any]:
+        p = self._find_page(slug)
+        if not p:
+            raise ProtocolError(E_NOT_FOUND, "page not found: %s" % slug)
+        r = self.store.query_one("SELECT * FROM revisions WHERE page_id=? AND rev=?", (p["id"], int(rev)))
+        if not r:
+            raise ProtocolError(E_NOT_FOUND, "revision not found: r%s" % rev)
+        return self.save_page(title=r["title"], content=r["content"], summary=r["summary"],
+                              author=actor, tags=r["tags"], category=r["category"],
+                              comment="revert to r%d" % int(rev), source=source,
+                              slug=p["slug"], protected=bool(p["protected"]), force=True)
+
+    def history(self, slug: str) -> List[Dict[str, Any]]:
+        p = self._find_page(slug)
+        if not p:
+            raise ProtocolError(E_NOT_FOUND, "page not found: %s" % slug)
+        rows = self.store.query(
+            "SELECT rev, title, summary, author, source, comment, created_at, length(content) AS size"
+            " FROM revisions WHERE page_id=? ORDER BY rev DESC", (p["id"],))
+        return rows
+
+    def get_revision(self, slug: str, rev: int) -> Dict[str, Any]:
+        p = self._find_page(slug)
+        if not p:
+            raise ProtocolError(E_NOT_FOUND, "page not found: %s" % slug)
+        r = self.store.query_one("SELECT * FROM revisions WHERE page_id=? AND rev=?", (p["id"], int(rev)))
+        if not r:
+            raise ProtocolError(E_NOT_FOUND, "revision not found: r%s" % rev)
+        return dict(r)
+
+    def diff(self, slug: str, from_rev: Optional[int] = None, to_rev: Optional[int] = None) -> Dict[str, Any]:
+        p = self._find_page(slug)
+        if not p:
+            raise ProtocolError(E_NOT_FOUND, "page not found: %s" % slug)
+        to_rev = int(to_rev) if to_rev else int(p["current_rev"])
+        if from_rev is None:
+            from_rev = max(1, to_rev - 1)
+        a = self.get_revision(p["slug"], int(from_rev))
+        b = self.get_revision(p["slug"], to_rev)
+        lines_a = (a["content"] or "").splitlines()
+        lines_b = (b["content"] or "").splitlines()
+        diff_lines = list(difflib.unified_diff(
+            lines_a, lines_b, fromfile="r%d" % a["rev"], tofile="r%d" % b["rev"], lineterm=""))
+        stat = {"added": 0, "removed": 0}
+        for ln in diff_lines:
+            if ln.startswith("+++") or ln.startswith("---"):
+                continue
+            if ln.startswith("+"):
+                stat["added"] += 1
+            elif ln.startswith("-"):
+                stat["removed"] += 1
+        return {
+            "slug": p["slug"], "title": b["title"],
+            "from_rev": int(a["rev"]), "to_rev": int(b["rev"]),
+            "from_meta": {"author": a["author"], "created_at": a["created_at"], "comment": a["comment"]},
+            "to_meta": {"author": b["author"], "created_at": b["created_at"], "comment": b["comment"]},
+            "diff": "\n".join(diff_lines) if diff_lines else "(no changes)",
+            "identical": not diff_lines,
+            "added": stat["added"], "removed": stat["removed"],
+        }
+
+    def backlinks(self, slug: str) -> List[Dict[str, Any]]:
+        p = self._find_page(slug)
+        if not p:
+            return []
+        target = p["title"]
+        rows = self.store.query("SELECT slug, title, content FROM pages WHERE id <> ? AND content LIKE '%[[%'", (p["id"],))
+        out = []
+        for r in rows:
+            links = extract_wikilinks(r["content"])
+            if any(slugify(t) == p["slug"] or t.lower() == target.lower() for t in links):
+                out.append({"slug": r["slug"], "title": r["title"]})
+        return out
+
+    # -------------------------------------------------------------- search
+    def search(self, q: str, limit: int = 20) -> Dict[str, Any]:
+        q = (q or "").strip()
+        limit = max(1, min(int(limit or 20), 100))
+        if not q:
+            return {"query": q, "results": [], "total": 0}
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        rows = self.store.query(
+            "SELECT slug, title, content, summary, category, tags, author, updated_at, current_rev"
+            " FROM pages WHERE title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\'"
+            " OR tags LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\'"
+            " ORDER BY (CASE WHEN title LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END), updated_at DESC LIMIT ?",
+            (like, like, like, like, like, limit))
+        results = []
+        ql = q.lower()
+        for r in rows:
+            plain = strip_markdown(r["content"], 0)
+            idx = plain.lower().find(ql)
+            if idx < 0:
+                snippet = plain[:120] + ("…" if len(plain) > 120 else "")
+            else:
+                start = max(0, idx - 40)
+                snippet = ("…" if start else "") + plain[start:start + 140] + "…"
+            results.append({
+                "slug": r["slug"], "title": r["title"], "snippet": snippet,
+                "category": r["category"], "tags": [t.strip() for t in (r["tags"] or "").split(",") if t.strip()],
+                "updated_at": r["updated_at"], "current_rev": r["current_rev"],
+            })
+        return {"query": q, "results": results, "total": len(results)}
+
+    # --------------------------------------------------------- submissions
+    def submit(self, title: str, content: str, source: str = "lingofuse", author: str = "",
+               summary: str = "", category: str = "general", tags: Any = "",
+               url: str = "", dedupe_key: str = "", target_slug: str = "",
+               attach_mode: str = "auto", payload: Optional[Dict[str, Any]] = None,
+               kind: str = "page") -> Dict[str, Any]:
+        title = (title or "").strip()
+        content = content if isinstance(content, str) else ("" if content is None else str(content))
+        if not title:
+            raise ProtocolError(E_INVALID_ARGUMENT, "title is required")
+        if len(title) > MAX_TITLE:
+            raise ProtocolError(E_INVALID_ARGUMENT, "title too long (max %d)" % MAX_TITLE)
+        if not content.strip():
+            raise ProtocolError(E_INVALID_ARGUMENT, "content is required")
+        if len(content) > MAX_SUBMISSION_CONTENT:
+            raise ProtocolError(E_PAYLOAD_TOO_LARGE, "content too large for submission (max %d chars)" % MAX_SUBMISSION_CONTENT)
+        source = (source or "lingofuse").strip()[:80]
+        author = (author or "external-tool").strip()[:120]
+        slug = (target_slug or "").strip() or slugify(title)
+        dedupe_key = (dedupe_key or "").strip()[:300]
+        url = (url or "").strip()[:800]
+        if not dedupe_key and url:
+            dedupe_key = "url:" + url.lower()
+        if dedupe_key:
+            existing = self.store.query_one(
+                "SELECT * FROM submissions WHERE dedupe_key = ? AND status IN ('pending','approved')"
+                " ORDER BY id DESC LIMIT 1", (dedupe_key,))
+            if existing:
+                return {"duplicate": True, "submission": self._sub_row(existing)}
+        payload = payload if isinstance(payload, dict) else {}
+        sid = self.store.execute(
+            "INSERT INTO submissions(kind, source, author, title, target_slug, content, summary,"
+            " category, tags, url, dedupe_key, attach_mode, payload, status, created_at)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)",
+            (kind or "page", source, author, title, slug, content, (summary or "").strip()[:500],
+             (category or "general").strip() or "general", _norm_tags(tags), url, dedupe_key,
+             attach_mode or "auto", json.dumps(payload, ensure_ascii=False), now_iso()))
+        self._log("submit", author, source, slug, title, url or dedupe_key)
+        return {"duplicate": False, "submission": self.get_submission(sid)}
+
+    @staticmethod
+    def _sub_row(r: Dict[str, Any]) -> Dict[str, Any]:
+        out = dict(r)
+        out["tags"] = [t.strip() for t in (r.get("tags") or "").split(",") if t.strip()]
+        try:
+            out["payload"] = json.loads(r.get("payload") or "{}")
+        except Exception:  # noqa: BLE001
+            out["payload"] = {}
+        return out
+
+    def get_submission(self, sid: int) -> Dict[str, Any]:
+        r = self.store.query_one("SELECT * FROM submissions WHERE id = ?", (int(sid),))
+        if not r:
+            raise ProtocolError(E_NOT_FOUND, "submission not found: %s" % sid)
+        return self._sub_row(r)
+
+    def list_submissions(self, status: str = "pending", limit: int = 100) -> Dict[str, Any]:
+        limit = max(1, min(int(limit or 100), 500))
+        if status and status != "all":
+            rows = self.store.query(
+                "SELECT id, kind, source, author, title, target_slug, summary, category, tags, url,"
+                " dedupe_key, status, created_at, reviewed_at, reviewer, review_note, result_slug,"
+                " result_rev FROM submissions WHERE status = ? ORDER BY id DESC LIMIT ?", (status, limit))
+        else:
+            rows = self.store.query(
+                "SELECT id, kind, source, author, title, target_slug, summary, category, tags, url,"
+                " dedupe_key, status, created_at, reviewed_at, reviewer, review_note, result_slug,"
+                " result_rev FROM submissions ORDER BY id DESC LIMIT ?", (limit,))
+        for r in rows:
+            r["tags"] = [t.strip() for t in (r["tags"] or "").split(",") if t.strip()]
+        counts = self.store.query_one(
+            "SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,"
+            " SUM(CASE WHEN status='approved' THEN 1 ELSE 0 END) AS approved,"
+            " SUM(CASE WHEN status='rejected' THEN 1 ELSE 0 END) AS rejected FROM submissions") or {}
+        return {
+            "status": status, "submissions": rows,
+            "counts": {"pending": int(counts.get("pending") or 0),
+                       "approved": int(counts.get("approved") or 0),
+                       "rejected": int(counts.get("rejected") or 0)},
+        }
+
+    def review(self, submission_id: int, action: str, reviewer: str = "admin",
+               note: str = "") -> Dict[str, Any]:
+        action = (action or "").strip().lower()
+        if action not in ("approve", "reject"):
+            raise ProtocolError(E_INVALID_ARGUMENT, "action must be approve or reject")
+        sub = self.get_submission(submission_id)
+        if sub["status"] != "pending":
+            raise ProtocolError(E_CONFLICT, "submission %s is already %s" % (submission_id, sub["status"]))
+        reviewer = (reviewer or "admin").strip()[:120]
+        note = (note or "").strip()[:500]
+        if action == "reject":
+            self.store.execute(
+                "UPDATE submissions SET status='rejected', reviewed_at=?, reviewer=?, review_note=?"
+                " WHERE id=?", (now_iso(), reviewer, note, sub["id"]))
+            self._log("reject", reviewer, "review", sub["target_slug"], sub["title"], note)
+            return {"id": sub["id"], "status": "rejected", "reviewer": reviewer}
+        # approve -> create or attach to a page
+        slug = sub["target_slug"] or slugify(sub["title"])
+        existing = self.store.query_one("SELECT * FROM pages WHERE slug = ?", (slug,))
+        if existing is None:
+            existing = self.store.query_one("SELECT * FROM pages WHERE lower(title)=lower(?)", (sub["title"],))
+        if existing is not None:
+            mode = (sub.get("attach_mode") or "auto").lower()
+            if mode == "replace":
+                content = sub["content"]
+            else:  # auto / append -> append a dated section to keep existing content
+                block = "\n\n---\n\n## 外部提交补充（%s · %s）\n\n%s\n" % (
+                    sub["source"], now_iso()[:10], sub["content"].strip())
+                content = (existing["content"] or "").rstrip() + block
+            res = self.save_page(
+                title=existing["title"], content=content,
+                summary=sub["summary"] or existing["summary"], author=sub["author"] or "external-tool",
+                tags=(existing["tags"] + ", " + sub["tags"]) if sub["tags"] else existing["tags"],
+                category=existing["category"] or sub["category"],
+                comment="approved submission #%d (%s)" % (sub["id"], sub["source"]),
+                source="submission", slug=existing["slug"], force=True)
+        else:
+            res = self.save_page(
+                title=sub["title"], content=sub["content"], summary=sub["summary"],
+                author=sub["author"] or "external-tool", tags=sub["tags"],
+                category=sub["category"] or "general",
+                comment="approved submission #%d (%s)" % (sub["id"], sub["source"]),
+                source="submission", slug=slug, force=True)
+        self.store.execute(
+            "UPDATE submissions SET status='approved', reviewed_at=?, reviewer=?, review_note=?,"
+            " result_slug=?, result_rev=? WHERE id=?",
+            (now_iso(), reviewer, note, res["slug"], res["rev"], sub["id"]))
+        self._log("approve", reviewer, "review", res["slug"], res["title"], note)
+        return {"id": sub["id"], "status": "approved", "reviewer": reviewer,
+                "slug": res["slug"], "rev": res["rev"], "created": res["created"]}
+
+    def ingest(self, items: List[Dict[str, Any]], source: str = "crawler",
+               author: str = "", default_category: str = "general",
+               default_tags: Any = "") -> Dict[str, Any]:
+        if not isinstance(items, list):
+            raise ProtocolError(E_INVALID_ARGUMENT, "items must be a list")
+        if len(items) > 200:
+            raise ProtocolError(E_PAYLOAD_TOO_LARGE, "too many items in one ingest call (max 200)")
+        accepted, duplicates, rejected = [], [], []
+        for i, it in enumerate(items):
+            if not isinstance(it, dict):
+                rejected.append({"index": i, "reason": "item is not an object"})
+                continue
+            try:
+                r = self.submit(
+                    title=it.get("title") or it.get("name") or "",
+                    content=it.get("content") or it.get("body") or it.get("text") or "",
+                    source=it.get("source") or source or "crawler",
+                    author=it.get("author") or author or "crawler",
+                    summary=it.get("summary") or "",
+                    category=it.get("category") or default_category,
+                    tags=it.get("tags") or default_tags,
+                    url=it.get("url") or it.get("link") or "",
+                    dedupe_key=it.get("dedupe_key") or "",
+                    target_slug=it.get("target_slug") or "",
+                    attach_mode=it.get("attach_mode") or "auto",
+                    payload={"ingest_index": i},
+                )
+                sid = r["submission"]["id"]
+                if r["duplicate"]:
+                    duplicates.append(sid)
+                else:
+                    accepted.append(sid)
+            except ProtocolError as exc:
+                rejected.append({"index": i, "reason": exc.message})
+        self._log("ingest", author or "crawler", source, "", "",
+                  "accepted=%d duplicate=%d rejected=%d" % (len(accepted), len(duplicates), len(rejected)))
+        return {"accepted": len(accepted), "duplicate": len(duplicates), "rejected": len(rejected),
+                "accepted_ids": accepted, "duplicate_ids": duplicates, "rejected_items": rejected}
+
+    # ------------------------------------------------------------- activity
+    def recent(self, limit: int = 30, kind: str = "") -> List[Dict[str, Any]]:
+        limit = max(1, min(int(limit or 30), 200))
+        if kind:
+            return self.store.query(
+                "SELECT * FROM activity WHERE kind=? ORDER BY id DESC LIMIT ?", (kind, limit))
+        return self.store.query("SELECT * FROM activity ORDER BY id DESC LIMIT ?", (limit,))
+
+    # ---------------------------------------------------------- import/export
+    def export_all(self) -> Dict[str, Any]:
+        pages = self.store.query("SELECT * FROM pages ORDER BY id")
+        revs = self.store.query("SELECT * FROM revisions ORDER BY page_id, rev")
+        return {"format": "zwiki-lf-export", "version": 1, "exported_at": now_iso(),
+                "pages": pages, "revisions": revs}
+
+    def import_data(self, data: Dict[str, Any], actor: str = "import") -> Dict[str, Any]:
+        pages = data.get("pages") if isinstance(data, dict) else None
+        if not isinstance(pages, list):
+            raise ProtocolError(E_INVALID_ARGUMENT, "export data must contain a 'pages' list")
+        created = updated = skipped = 0
+        for p in pages:
+            if not isinstance(p, dict) or not p.get("title"):
+                skipped += 1
+                continue
+            existing = self.store.query_one("SELECT id, slug FROM pages WHERE slug=?", (p.get("slug") or slugify(p["title"]),))
+            r = self.save_page(title=p["title"], content=p.get("content") or "",
+                               summary=p.get("summary") or "", author=p.get("author") or actor,
+                               tags=p.get("tags") or "", category=p.get("category") or "general",
+                               comment="import", source="import", slug=p.get("slug") or "",
+                               force=True)
+            if r["created"]:
+                created += 1
+            elif r["changed"]:
+                updated += 1
+            else:
+                skipped += 1
+        return {"created": created, "updated": updated, "skipped": skipped}

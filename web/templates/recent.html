@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}最近更改{% endblock %}
+{% block content %}
+<div class="card">
+  <h1 style="margin-top:0">最近更改</h1>
+  <div class="filter-row">
+    <a href="/recent" class="{{ 'active' if not active_kind else '' }}">全部</a>
+    <a href="/recent?kind=create" class="{{ 'active' if active_kind == 'create' else '' }}">新建</a>
+    <a href="/recent?kind=update" class="{{ 'active' if active_kind == 'update' else '' }}">编辑</a>
+    <a href="/recent?kind=submit" class="{{ 'active' if active_kind == 'submit' else '' }}">外部提交</a>
+    <a href="/recent?kind=approve" class="{{ 'active' if active_kind == 'approve' else '' }}">批准</a>
+    <a href="/recent?kind=reject" class="{{ 'active' if active_kind == 'reject' else '' }}">驳回</a>
+    <a href="/recent?kind=ingest" class="{{ 'active' if active_kind == 'ingest' else '' }}">批量提交</a>
+  </div>
+  {% if items %}
+  <table class="data">
+    <thead><tr><th>时间</th><th>动作</th><th>页面 / 条目</th><th>来源</th><th>操作者</th><th>说明</th></tr></thead>
+    <tbody>
+      {% for a in items %}
+      <tr>
+        <td style="white-space:nowrap">{{ a.ts }}</td>
+        <td><span class="badge">{{ kind_labels.get(a.kind, a.kind) }}</span></td>
+        <td>{% if a.slug %}<a href="/wiki/{{ a.slug|urlencode }}">{{ a.title or a.slug }}</a>{% else %}{{ a.title or '—' }}{% endif %}</td>
+        <td>{{ a.source }}</td>
+        <td>{{ a.actor }}</td>
+        <td>{{ a.detail or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty">暂无记录。</div>
+  {% endif %}
+</div>
+{% endblock %}

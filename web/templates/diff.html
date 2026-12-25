@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}对比：{{ page.title }} r{{ d.from_rev }} → r{{ d.to_rev }}{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="article-head">
+    <div>
+      <h1 style="font-size:24px">{{ page.title }} · 修订对比</h1>
+      <div class="meta-line">
+        <span>r{{ d.from_rev }}（{{ d.from_meta.author }} · {{ d.from_meta.created_at }}）</span>
+        <span>→ r{{ d.to_rev }}（{{ d.to_meta.author }} · {{ d.to_meta.created_at }}）</span>
+        <span class="badge badge-ok">+{{ d.added }}</span>
+        <span class="badge badge-danger">-{{ d.removed }}</span>
+      </div>
+    </div>
+    <div class="actions" style="margin:0">
+      <a class="btn" href="/history/{{ page.slug|urlencode }}">修订历史</a>
+      <a class="btn" href="/wiki/{{ page.slug|urlencode }}">返回页面</a>
+    </div>
+  </div>
+  {% if d.identical %}
+  <div class="notice">两个修订完全一致。</div>
+  {% else %}
+  <div class="diff-box">
+    {% for ln in diff_lines %}<div class="diff-line {{ ln.cls }}">{{ ln.text }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

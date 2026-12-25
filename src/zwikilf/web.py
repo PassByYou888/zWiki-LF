@@ -1,0 +1,446 @@
+# -*- coding: utf-8 -*-
+"""Flask web UI + HTTP JSON API for zWiki-LF."""
+
+from __future__ import annotations
+
+import html as html_mod
+import time
+from typing import Any, Dict, Optional
+from urllib.parse import quote
+
+from flask import (
+    Flask,
+    Response,
+    abort,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
+from markupsafe import Markup, escape
+
+from . import __version__, config as cfgmod
+from .markdown_view import render_markdown, slugify
+from .proto import ProtocolError
+from .service import DEFAULT_CATEGORIES, WikiService
+
+STATUS_LABELS = {"pending": "待审核", "approved": "已批准", "rejected": "已驳回"}
+KIND_LABELS = {"create": "新建", "update": "编辑", "delete": "删除", "submit": "提交",
+               "approve": "批准", "reject": "驳回", "revert": "回退", "ingest": "批量提交",
+               "import": "导入"}
+
+
+def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Flask:
+    cfg = dict(cfg)
+    svc = service or WikiService(cfg)
+    root = cfg.get("root") or cfgmod.find_root()
+    app = Flask(__name__,
+                template_folder=__import__("os").path.join(root, "web", "templates"),
+                static_folder=__import__("os").path.join(root, "web", "static"))
+    app.config["JSON_AS_ASCII"] = False
+    app.json.ensure_ascii = False
+    app.config["SERVICE"] = svc
+    app.config["CFG"] = cfg
+
+    def token_ok(expected_key: str) -> bool:
+        expected = (cfg.get(expected_key) or "").strip()
+        if not expected:
+            return True
+        supplied = (request.headers.get("X-Wiki-Token") or request.headers.get("X-Wiki-Admin")
+                    or request.args.get("token") or request.form.get("token") or "")
+        if not supplied:
+            try:
+                body = request.get_json(silent=True) or {}
+                supplied = str(body.get("token") or "")
+            except Exception:  # noqa: BLE001
+                supplied = ""
+        return supplied == expected
+
+    def render(text: str) -> str:
+        return render_markdown(text, resolver=svc.resolve_title)
+
+    def highlight(text: str, q: str) -> Markup:
+        if not q:
+            return escape(text or "")
+        low = (text or "").lower()
+        ql = q.lower()
+        out, pos = [], 0
+        while True:
+            idx = low.find(ql, pos)
+            if idx < 0:
+                out.append(escape(text[pos:]))
+                break
+            out.append(escape(text[pos:idx]))
+            out.append(Markup("<mark>%s</mark>") % escape(text[idx:idx + len(q)]))
+            pos = idx + len(q)
+        return Markup("".join(out))
+
+    @app.context_processor
+    def inject_globals() -> Dict[str, Any]:
+        return {
+            "site": {
+                "title": cfg.get("web_title") or "zWiki-LF",
+                "subtitle": cfg.get("web_subtitle") or "",
+                "version": __version__,
+                "app": cfg.get("app") or "Wiki",
+                "endpoint": cfg.get("endpoint") or "ipc:wiki",
+                "web_url": "http://%s:%s/" % (cfg.get("host", "127.0.0.1"), cfg.get("port", 8790)),
+            },
+            "categories": list(DEFAULT_CATEGORIES),
+            "category_labels": {
+                "general": "综合", "pascal": "Pascal", "lingofuse": "LingoFuse",
+                "python": "Python", "ai": "AI", "devops": "DevOps", "docs": "文档",
+                "research": "研究",
+            },
+            "status_labels": STATUS_LABELS,
+            "kind_labels": KIND_LABELS,
+            "stats": svc.stats(),
+            "current_path": request.path,
+            "quote": quote,
+        }
+
+    # ------------------------------------------------------------- pages
+    @app.get("/")
+    def index():
+        cat = (request.args.get("category") or "").strip()
+        listing = svc.list_pages(category=cat, limit=60)
+        recent_changes = svc.recent(limit=12)
+        pending = svc.list_submissions("pending", limit=5)
+        return render_template("index.html", listing=listing, active_category=cat,
+                               recent_changes=recent_changes, pending=pending)
+
+    def _strip_dup_title(content: str, title: str) -> str:
+        """Drop a leading ``# Title`` when it repeats the page title shown above."""
+        lines = (content or "").split("\n")
+        for i, ln in enumerate(lines):
+            if not ln.strip():
+                continue
+            m = __import__("re").match(r"^\s*#\s+(.+?)\s*#*\s*$", ln)
+            if m and m.group(1).strip().lower() == (title or "").strip().lower():
+                return "\n".join(lines[i + 1:]).lstrip("\n")
+            break
+        return content
+
+    @app.get("/wiki/<path:slug>")
+    def page_view(slug: str):
+        try:
+            page = svc.get_page(slug, with_history=True)
+        except ProtocolError:
+            return render_template("404.html", slug=slug), 404
+        html = render(_strip_dup_title(page["content"], page["title"]))
+        return render_template("page.html", page=page, content_html=Markup(html))
+
+    @app.get("/new")
+    def page_new():
+        title = (request.args.get("title") or "").strip()
+        return render_template("edit.html", page=None, title=title, content="",
+                               summary="", author="", category="general", tags="",
+                               is_new=True)
+
+    @app.get("/edit/<path:slug>")
+    def page_edit(slug: str):
+        try:
+            page = svc.get_page(slug)
+        except ProtocolError:
+            return render_template("404.html", slug=slug), 404
+        return render_template("edit.html", page=page, title=page["title"], content=page["content"],
+                               summary="", author="", category=page["category"],
+                               tags=", ".join(page["tags"]), is_new=False)
+
+    @app.post("/save")
+    def page_save():
+        form = request.form
+        title = (form.get("title") or "").strip()
+        is_new = (form.get("is_new") or "") == "1"
+        slug = (form.get("slug") or "").strip() if not is_new else ""
+        try:
+            res = svc.save_page(
+                title=title, content=form.get("content") or "",
+                summary=form.get("summary") or "", author=form.get("author") or "anonymous",
+                tags=form.get("tags") or "", category=form.get("category") or "general",
+                comment=form.get("comment") or ("新建页面" if is_new else "网页编辑"),
+                source="web", slug=slug, force=True)
+        except ProtocolError as exc:
+            return render_template("error.html", code=exc.code, message=exc.message), 400
+        return redirect(url_for("page_view", slug=res["slug"]) + "?saved=1")
+
+    @app.post("/revert/<path:slug>/<int:rev>")
+    def page_revert(slug: str, rev: int):
+        try:
+            res = svc.revert_page(slug, rev, actor=(request.form.get("author") or "web-editor"), source="web")
+        except ProtocolError as exc:
+            return render_template("error.html", code=exc.code, message=exc.message), 400
+        return redirect(url_for("page_view", slug=res["slug"]) + "?reverted=1")
+
+    @app.post("/protect/<path:slug>")
+    def page_protect(slug: str):
+        try:
+            page = svc.get_page(slug)
+            flag = (request.form.get("protected") or "") == "1"
+            svc.save_page(title=page["title"], content=page["content"], summary=page["summary"],
+                          author=request.form.get("author") or "web-editor", tags=page["tags"],
+                          category=page["category"],
+                          comment="开启保护" if flag else "解除保护", source="web",
+                          slug=page["slug"], protected=flag, force=True)
+        except ProtocolError as exc:
+            return render_template("error.html", code=exc.code, message=exc.message), 400
+        return redirect(url_for("page_view", slug=slug))
+
+    @app.post("/delete/<path:slug>")
+    def page_delete(slug: str):
+        try:
+            svc.delete_page(slug, actor=request.form.get("author") or "web-editor", source="web")
+        except ProtocolError as exc:
+            return render_template("error.html", code=exc.code, message=exc.message), 400
+        return redirect(url_for("index"))
+
+    # ------------------------------------------------------- history/diff
+    @app.get("/history/<path:slug>")
+    def page_history(slug: str):
+        try:
+            page = svc.get_page(slug)
+            hist = svc.history(slug)
+        except ProtocolError:
+            return render_template("404.html", slug=slug), 404
+        return render_template("history.html", page=page, history=hist)
+
+    @app.get("/diff/<path:slug>")
+    def page_diff(slug: str):
+        try:
+            page = svc.get_page(slug)
+            from_rev = request.args.get("from", type=int)
+            to_rev = request.args.get("to", type=int)
+            d = svc.diff(slug, from_rev, to_rev)
+        except ProtocolError as exc:
+            if exc.code == "NOT_FOUND" and not svc._find_page(slug):
+                return render_template("404.html", slug=slug), 404
+            return render_template("error.html", code=exc.code, message=exc.message), 400
+        diff_lines = []
+        for ln in d["diff"].splitlines():
+            if ln.startswith("+++") or ln.startswith("---"):
+                cls = "diff-meta"
+            elif ln.startswith("@@"):
+                cls = "diff-hunk"
+            elif ln.startswith("+"):
+                cls = "diff-add"
+            elif ln.startswith("-"):
+                cls = "diff-del"
+            else:
+                cls = "diff-ctx"
+            diff_lines.append({"text": ln, "cls": cls})
+        return render_template("diff.html", page=page, d=d, diff_lines=diff_lines)
+
+    # -------------------------------------------------------------- search
+    @app.get("/search")
+    def search():
+        q = (request.args.get("q") or "").strip()
+        res = svc.search(q, limit=50)
+        for r in res["results"]:
+            r["snippet_html"] = highlight(r["snippet"], q)
+        return render_template("search.html", q=q, res=res)
+
+    @app.get("/recent")
+    def recent():
+        kind = (request.args.get("kind") or "").strip()
+        items = svc.recent(limit=80, kind=kind)
+        return render_template("recent.html", items=items, active_kind=kind)
+
+    # -------------------------------------------------------------- review
+    @app.get("/review")
+    def review():
+        status = (request.args.get("status") or "pending").strip()
+        listing = svc.list_submissions(status, limit=100)
+        return render_template("review.html", listing=listing, active_status=status)
+
+    @app.get("/review/<int:sid>")
+    def review_detail(sid: int):
+        try:
+            sub = svc.get_submission(sid)
+        except ProtocolError:
+            return render_template("404.html", slug="submission #%d" % sid), 404
+        preview = render(sub["content"])
+        return render_template("review_detail.html", sub=sub, preview_html=Markup(preview))
+
+    @app.post("/review/<int:sid>")
+    def review_action(sid: int):
+        action = request.form.get("action") or ""
+        reviewer = request.form.get("reviewer") or "web-reviewer"
+        note = request.form.get("note") or ""
+        try:
+            res = svc.review(sid, action, reviewer=reviewer, note=note)
+        except ProtocolError as exc:
+            return render_template("error.html", code=exc.code, message=exc.message), 400
+        if res.get("status") == "approved" and res.get("slug"):
+            return redirect(url_for("page_view", slug=res["slug"]) + "?approved=%d" % sid)
+        return redirect(url_for("review"))
+
+    # ------------------------------------------------------------ HTTP API
+    @app.get("/api/health")
+    def api_health():
+        return jsonify({"ok": True, "data": svc.health()})
+
+    @app.get("/api/stats")
+    def api_stats():
+        return jsonify({"ok": True, "data": svc.stats()})
+
+    @app.get("/api/pages")
+    def api_pages():
+        data = svc.list_pages(category=request.args.get("category") or "",
+                              tag=request.args.get("tag") or "",
+                              limit=request.args.get("limit", 50, type=int) or 50,
+                              offset=request.args.get("offset", 0, type=int) or 0)
+        return jsonify({"ok": True, "data": data})
+
+    @app.get("/api/page/<path:slug>")
+    def api_page(slug: str):
+        try:
+            return jsonify({"ok": True, "data": svc.get_page(slug, with_history=True)})
+        except ProtocolError as exc:
+            return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), 404
+
+    @app.get("/api/search")
+    def api_search():
+        q = request.args.get("q") or ""
+        return jsonify({"ok": True, "data": svc.search(q, limit=request.args.get("limit", 20, type=int) or 20)})
+
+    @app.post("/api/preview")
+    def api_preview():
+        body = request.get_json(silent=True) or {}
+        html = render(str(body.get("content") or ""))
+        stats = svc.search("", 1)
+        _ = stats
+        return jsonify({"ok": True, "html": html})
+
+    def _sub_payload(body: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "title": body.get("title") or "",
+            "content": body.get("content") or body.get("body") or body.get("text") or "",
+            "source": body.get("source") or "http-api",
+            "author": body.get("author") or "external-tool",
+            "summary": body.get("summary") or "",
+            "category": body.get("category") or "general",
+            "tags": body.get("tags") or "",
+            "url": body.get("url") or body.get("link") or "",
+            "dedupe_key": body.get("dedupe_key") or "",
+            "target_slug": body.get("target_slug") or "",
+            "attach_mode": body.get("attach_mode") or "auto",
+            "payload": body.get("payload") if isinstance(body.get("payload"), dict) else {},
+        }
+
+    @app.post("/api/submit")
+    def api_submit():
+        if not token_ok("submit_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid submit token"}}), 403
+        body = request.get_json(silent=True) or {}
+        try:
+            items = body.get("items")
+            if isinstance(items, list):
+                res = svc.ingest(items, source=body.get("source") or "http-api",
+                                 author=body.get("author") or "", default_category=body.get("category") or "general",
+                                 default_tags=body.get("tags") or "")
+                return jsonify({"ok": True, "data": res})
+            res = svc.submit(**_sub_payload(body))
+            return jsonify({"ok": True, "data": res})
+        except ProtocolError as exc:
+            status = 409 if exc.code == "CONFLICT" else (403 if exc.code == "FORBIDDEN" else 400)
+            return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), status
+
+    @app.get("/api/submissions")
+    def api_submissions():
+        status = request.args.get("status") or "pending"
+        return jsonify({"ok": True, "data": svc.list_submissions(status, limit=request.args.get("limit", 100, type=int) or 100)})
+
+    @app.post("/api/review")
+    def api_review():
+        if not token_ok("admin_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid admin token"}}), 403
+        body = request.get_json(silent=True) or {}
+        try:
+            res = svc.review(int(body.get("id") or 0), str(body.get("action") or ""),
+                             reviewer=str(body.get("reviewer") or "api-reviewer"),
+                             note=str(body.get("note") or ""))
+            return jsonify({"ok": True, "data": res})
+        except (ProtocolError, ValueError) as exc:
+            if isinstance(exc, ProtocolError):
+                code, msg, status = exc.code, exc.message, (409 if exc.code == "CONFLICT" else 400)
+            else:
+                code, msg, status = "INVALID_ARGUMENT", str(exc), 400
+            return jsonify({"ok": False, "error": {"code": code, "message": msg}}), status
+
+    @app.get("/api/export")
+    def api_export():
+        if not token_ok("admin_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid admin token"}}), 403
+        return jsonify({"ok": True, "data": svc.export_all()})
+
+    @app.post("/api/import")
+    def api_import():
+        if not token_ok("admin_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid admin token"}}), 403
+        body = request.get_json(silent=True) or {}
+        try:
+            return jsonify({"ok": True, "data": svc.import_data(body, actor=str(body.get("actor") or "import"))})
+        except ProtocolError as exc:
+            return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), 400
+
+    # ------------------------------------------------------ feed / llms.txt
+    @app.get("/feed.xml")
+    def feed_xml():
+        pages = svc.list_pages(limit=30)["pages"]
+        base = (cfg.get("web_title") or "zWiki-LF")
+        items = []
+        for p in pages:
+            link = "/wiki/" + quote(p["slug"])
+            items.append(
+                "<item><title>%s</title><link>%s</link><guid>%s</guid><pubDate>%s</pubDate>"
+                "<description>%s</description></item>" % (
+                    html_mod.escape(p["title"]), html_mod.escape(link), html_mod.escape(link),
+                    html_mod.escape(p["updated_at"]), html_mod.escape(p["summary"] or "")))
+        xml = ('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>'
+               "<title>%s</title><link>/</link><description>%s</description>%s</channel></rss>" % (
+                   html_mod.escape(base), html_mod.escape(cfg.get("web_subtitle") or ""), "".join(items)))
+        return Response(xml, mimetype="application/rss+xml; charset=utf-8")
+
+    @app.get("/llms.txt")
+    def llms_txt():
+        pages = svc.list_pages(limit=100)["pages"]
+        lines = ["# %s" % (cfg.get("web_title") or "zWiki-LF"), "",
+                 "> %s" % (cfg.get("web_subtitle") or "Z-series Wiki information system"),
+                 "", "## Pages", ""]
+        for p in pages:
+            lines.append("- [%s](/wiki/%s): %s" % (p["title"], quote(p["slug"]), p["summary"] or ""))
+        lines += ["", "## Interfaces", "",
+                  "- LingoFuse: App %s, endpoint %s (wiki.get/wiki.put/wiki.submit/wiki.ingest/wiki.review/wiki.search)" % (
+                      cfg.get("app") or "Wiki", cfg.get("endpoint") or "ipc:wiki"),
+                  "- HTTP API: /api/pages, /api/page/<slug>, /api/search, /api/submit, /api/submissions, /api/review"]
+        return Response("\n".join(lines) + "\n", mimetype="text/plain; charset=utf-8")
+
+    @app.get("/sitemap.xml")
+    def sitemap_xml():
+        pages = svc.list_pages(limit=500)["pages"]
+        body = ['<?xml version="1.0" encoding="UTF-8"?>',
+                '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+        for p in pages:
+            body.append("<url><loc>/wiki/%s</loc><lastmod>%s</lastmod></url>" % (
+                html_mod.escape(quote(p["slug"])), html_mod.escape((p["updated_at"] or "").replace(" ", "T"))))
+        body.append("</urlset>")
+        return Response("\n".join(body), mimetype="application/xml; charset=utf-8")
+
+    @app.get("/robots.txt")
+    def robots_txt():
+        return Response("User-agent: *\nAllow: /\nDisallow: /review\nDisallow: /api/\n",
+                        mimetype="text/plain; charset=utf-8")
+
+    @app.errorhandler(404)
+    def not_found(_e):
+        return render_template("404.html", slug=""), 404
+
+    return app
+
+
+def run_web(cfg: Dict[str, Any], host: Optional[str] = None, port: Optional[int] = None,
+            debug: bool = False) -> None:
+    app = create_app(cfg)
+    app.run(host=host or cfg.get("host", "127.0.0.1"), port=int(port or cfg.get("port", 8790)),
+            debug=debug, threaded=True, use_reloader=False)

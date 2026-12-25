@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}搜索：{{ q }}{% endblock %}
+{% block content %}
+<div class="card">
+  <h1 style="margin-top:0">搜索</h1>
+  <form action="/search" method="get" style="display:flex;gap:8px;margin-bottom:18px">
+    <input type="search" name="q" value="{{ q }}" placeholder="标题 / 正文 / 标签…" style="flex:1;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:15px">
+    <button class="btn btn-primary" type="submit">搜索</button>
+  </form>
+  {% if q %}
+  <p style="color:var(--text-soft)">“{{ q }}” 找到 {{ res.total }} 条结果。</p>
+  {% for r in res.results %}
+  <div class="sub-card">
+    <h3><a href="/wiki/{{ r.slug|urlencode }}">{{ r.title }}</a></h3>
+    <div class="sub-meta">
+      <span class="badge badge-accent">{{ category_labels.get(r.category, r.category) }}</span>
+      {% for t in r.tags %}<span class="badge">#{{ t }}</span>{% endfor %}
+      <span>r{{ r.current_rev }} · {{ r.updated_at }}</span>
+    </div>
+    <div class="sub-excerpt">{{ r.snippet_html }}</div>
+  </div>
+  {% else %}
+  <div class="empty">没有匹配的页面。</div>
+  {% endfor %}
+  {% else %}
+  <div class="empty">输入关键词开始搜索。</div>
+  {% endif %}
+</div>
+{% endblock %}

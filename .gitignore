@@ -1,0 +1,47 @@
+# runtime data / logs
+data/
+logs/
+spool/
+db/
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.pid
+
+# local machine overrides
+config/service.local.json
+
+# native runtime DLLs are copied locally, never committed
+deploy/*.dll
+deploy/*.so
+Binary/
+
+# python caches
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+envs/
+
+# pascal build artifacts
+Temp/
+*.exe
+*.dll
+*.o
+*.ppu
+*.a
+*.dcu
+*.ppl
+*.or
+*.compiled
+*.lps
+backup/
+lib/
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ page.title }}{% endblock %}
+{% block content %}
+{% if request.args.get('saved') %}<div class="notice notice-ok">已保存：新修订 r{{ page.current_rev }} 已生成。</div>{% endif %}
+{% if request.args.get('reverted') %}<div class="notice notice-ok">已回退并生成新修订 r{{ page.current_rev }}。</div>{% endif %}
+{% if request.args.get('approved') %}<div class="notice notice-ok">外部提交 #{{ request.args.get('approved') }} 已批准并入库。</div>{% endif %}
+<article class="card">
+  <div class="article-head">
+    <div>
+      <h1>{{ page.title }}</h1>
+      <div class="meta-line">
+        <span>修订 <b>r{{ page.current_rev }}</b></span>
+        <span>更新于 {{ page.updated_at }}</span>
+        <span>作者 {{ page.author or '—' }}</span>
+        <span>来源 <span class="badge">{{ page.source }}</span></span>
+        <span class="badge badge-accent">{{ category_labels.get(page.category, page.category) }}</span>
+        {% if page.protected %}<span class="badge badge-warn">受保护（拒绝外部直接写入）</span>{% endif %}
+        {% if page.tags %}<span class="tag-list">{% for t in page.tags %}<span class="badge">#{{ t }}</span>{% endfor %}</span>{% endif %}
+      </div>
+    </div>
+    <div class="actions" style="margin:0">
+      <a class="btn btn-primary" href="/edit/{{ page.slug|urlencode }}">编辑</a>
+      <a class="btn" href="/history/{{ page.slug|urlencode }}">历史 ({{ page.history|length }})</a>
+    </div>
+  </div>
+
+  <div class="article-body">{{ content_html }}</div>
+
+  <hr>
+  <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center">
+    <div style="font-size:13px;color:var(--text-soft)">
+      {% if page.backlinks %}被引用：{% for b in page.backlinks %}<a href="/wiki/{{ b.slug|urlencode }}">{{ b.title }}</a>{% if not loop.last %}、{% endif %}{% endfor %}
+      {% else %}暂无反向链接{% endif %}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <form method="post" action="/protect/{{ page.slug|urlencode }}" style="display:inline">
+        <input type="hidden" name="protected" value="{{ '0' if page.protected else '1' }}">
+        <button class="btn btn-sm" type="submit">{{ '解除保护' if page.protected else '保护页面' }}</button>
+      </form>
+      <form method="post" action="/delete/{{ page.slug|urlencode }}" style="display:inline" data-confirm="确定删除页面《{{ page.title }}》及其全部修订？">
+        <button class="btn btn-sm btn-danger" type="submit">删除页面</button>
+      </form>
+    </div>
+  </div>
+</article>
+
+<section class="card" style="margin-top:18px">
+  <h2 style="margin-top:0">修订历史</h2>
+  <table class="data">
+    <thead><tr><th>版本</th><th>时间</th><th>作者</th><th>来源</th><th>说明</th><th>操作</th></tr></thead>
+    <tbody>
+      {% for h in page.history %}
+      <tr>
+        <td><b>r{{ h.rev }}</b>{% if loop.first %} <span class="badge badge-accent">当前</span>{% endif %}</td>
+        <td>{{ h.created_at }}</td>
+        <td>{{ h.author }}</td>
+        <td><span class="badge">{{ h.source }}</span></td>
+        <td>{{ h.comment or h.summary or '—' }}</td>
+        <td style="white-space:nowrap">
+          {% if not loop.last %}<a class="btn btn-sm" href="/diff/{{ page.slug|urlencode }}?from={{ page.history[loop.index].rev }}&to={{ h.rev }}">对比上一版</a>{% endif %}
+          {% if not loop.first %}
+          <form method="post" action="/revert/{{ page.slug|urlencode }}/{{ h.rev }}" style="display:inline" data-confirm="回退到 r{{ h.rev }}？将生成一个新修订。">
+            <button class="btn btn-sm" type="submit">回退</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

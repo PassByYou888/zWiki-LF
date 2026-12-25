@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}历史：{{ page.title }}{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="article-head">
+    <div>
+      <h1 style="font-size:24px">{{ page.title }} · 修订历史</h1>
+      <div class="meta-line"><span>当前 r{{ page.current_rev }}</span><span>{{ page.updated_at }}</span></div>
+    </div>
+    <div class="actions" style="margin:0">
+      <a class="btn" href="/wiki/{{ page.slug|urlencode }}">返回页面</a>
+      <a class="btn btn-primary" href="/edit/{{ page.slug|urlencode }}">编辑</a>
+    </div>
+  </div>
+  <table class="data">
+    <thead><tr><th>版本</th><th>时间</th><th>作者</th><th>来源</th><th>说明</th><th>大小</th><th>操作</th></tr></thead>
+    <tbody>
+      {% for h in history %}
+      <tr>
+        <td><b>r{{ h.rev }}</b>{% if h.rev == page.current_rev %} <span class="badge badge-accent">当前</span>{% endif %}</td>
+        <td>{{ h.created_at }}</td>
+        <td>{{ h.author }}</td>
+        <td><span class="badge">{{ h.source }}</span></td>
+        <td>{{ h.comment or h.summary or '—' }}</td>
+        <td>{{ h.size }} 字节</td>
+        <td style="white-space:nowrap">
+          {% if not loop.last %}
+          <a class="btn btn-sm" href="/diff/{{ page.slug|urlencode }}?from={{ history[loop.index].rev }}&to={{ h.rev }}">对比上一版</a>
+          {% endif %}
+          <form method="post" action="/revert/{{ page.slug|urlencode }}/{{ h.rev }}" style="display:inline" data-confirm="回退到 r{{ h.rev }}？将生成一个新修订。">
+            <button class="btn btn-sm" type="submit">回退到此版</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

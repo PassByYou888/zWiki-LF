@@ -1,0 +1,12 @@
+{
+  "app": "Wiki",
+  "endpoint": "ipc:wiki",
+  "version": "0.1.0",
+  "host": "127.0.0.1",
+  "port": 8790,
+  "web_title": "zWiki-LF",
+  "web_subtitle": "Z 系 Wiki 信息系统 · 可编辑 · 可回溯 · 支持 LingoFuse 外部提交流",
+  "submit_token": "",
+  "admin_token": "",
+  "allow_direct_put": true
+}

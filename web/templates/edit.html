@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ '新建页面' if is_new else '编辑：' ~ page.title }}{% endblock %}
+{% block content %}
+<div class="card">
+  <h1 style="margin-top:0">{{ '新建页面' if is_new else '编辑：' ~ page.title }}</h1>
+  <p style="color:var(--text-soft);font-size:14px;margin-top:-6px">
+    Markdown 正文，右侧实时预览。站内链接用 <code>[[页面标题]]</code> 或 <code>[[页面标题|显示文字]]</code>。
+    {% if not is_new and page.current_rev %}当前为 r{{ page.current_rev }}，保存后生成 r{{ page.current_rev + 1 }}。{% endif %}
+  </p>
+  <form method="post" action="/save">
+    <input type="hidden" name="is_new" value="{{ '1' if is_new else '0' }}">
+    {% if not is_new %}<input type="hidden" name="slug" value="{{ page.slug }}">{% endif %}
+    <div class="field">
+      <label for="titleInput">页面标题 *</label>
+      <input id="titleInput" type="text" name="title" value="{{ title }}" required maxlength="300" placeholder="例如：LingoFuse 提交流说明">
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="categorySelect">分类</label>
+        <select id="categorySelect" name="category">
+          {% for c in categories %}
+          <option value="{{ c }}" {{ 'selected' if category == c else '' }}>{{ category_labels.get(c, c) }}（{{ c }}）</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="tagsInput">标签（逗号分隔）</label>
+        <input id="tagsInput" type="text" name="tags" value="{{ tags }}" placeholder="例如：指南, LingoFuse">
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="authorInput">作者</label>
+        <input id="authorInput" type="text" name="author" value="{{ author }}" placeholder="你的名字">
+      </div>
+      <div class="field">
+        <label for="summaryInput">修改摘要</label>
+        <input id="summaryInput" type="text" name="summary" value="{{ summary }}" placeholder="一句话说明这次改动">
+      </div>
+    </div>
+    <div class="editor-grid">
+      <div>
+        <div class="field">
+          <label for="editorText">正文（Markdown）*</label>
+          <textarea id="editorText" name="content" required spellcheck="false" placeholder="# 标题&#10;&#10;正文…">{{ content }}</textarea>
+        </div>
+        <div class="editor-tools">
+          <button class="btn btn-primary" type="submit">{{ '创建页面' if is_new else '保存修改' }}</button>
+          {% if not is_new %}<a class="btn" href="/wiki/{{ page.slug|urlencode }}">取消</a>{% else %}<a class="btn" href="/">取消</a>{% endif %}
+          <span style="color:var(--text-soft);font-size:12.5px">Ctrl/⌘+Enter 也可提示：先点保存按钮提交</span>
+        </div>
+      </div>
+      <div>
+        <div class="field"><label>实时预览</label>
+          <div id="previewPane" class="preview-pane"></div>
+        </div>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}

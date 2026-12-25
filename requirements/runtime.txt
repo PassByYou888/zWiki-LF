@@ -1,0 +1,5 @@
+Flask>=3.0
+markdown-it-py>=3.0
+Werkzeug>=3.0
+# LingoFuse Python binding (MIT) is installed from the local LingoFuse distribution
+# (`pip install lingofuse` from that bundle); it is optional for web-only runs.

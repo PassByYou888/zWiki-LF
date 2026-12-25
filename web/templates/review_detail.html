@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}提交 #{{ sub.id }}：{{ sub.title }}{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="article-head">
+    <div>
+      <h1 style="margin:0 0 6px">{{ sub.title }}</h1>
+      <div class="meta-line">
+        <span>提交 <b>#{{ sub.id }}</b></span>
+        <span class="badge {{ 'badge-warn' if sub.status == 'pending' else ('badge-ok' if sub.status == 'approved' else 'badge-danger') }}">{{ status_labels.get(sub.status, sub.status) }}</span>
+        <span>来源 {{ sub.source }}</span>
+        <span>作者 {{ sub.author }}</span>
+        <span>分类 {{ category_labels.get(sub.category, sub.category) }}</span>
+        <span>提交于 {{ sub.created_at }}</span>
+        {% if sub.reviewed_at %}<span>审核于 {{ sub.reviewed_at }}（{{ sub.reviewer }}）</span>{% endif %}
+      </div>
+    </div>
+    <div class="actions" style="margin:0">
+      <a class="btn" href="/review">返回审核队列</a>
+      {% if sub.result_slug %}<a class="btn btn-primary" href="/wiki/{{ sub.result_slug|urlencode }}">查看入库页面</a>{% endif %}
+    </div>
+  </div>
+
+  {% if sub.summary %}<div class="notice">摘要：{{ sub.summary }}</div>{% endif %}
+  <div class="sub-meta">
+    {% if sub.url %}<span>原链接：<a href="{{ sub.url }}" target="_blank" rel="noopener">{{ sub.url }}</a></span>{% endif %}
+    {% if sub.dedupe_key %}<span>去重键：<code>{{ sub.dedupe_key }}</code></span>{% endif %}
+    <span>目标 slug：<code>{{ sub.target_slug }}</code></span>
+    <span>入库方式：<code>{{ sub.attach_mode }}</code></span>
+    {% for t in sub.tags %}<span class="badge">#{{ t }}</span>{% endfor %}
+  </div>
+
+  {% if sub.status == 'pending' %}
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 18px">
+    <form method="post" action="/review/{{ sub.id }}" class="form-inline">
+      <input type="hidden" name="action" value="approve">
+      <input type="text" name="reviewer" value="web-reviewer" placeholder="审核人">
+      <input type="text" name="note" placeholder="审核备注（可选）">
+      <button class="btn btn-ok" type="submit">批准入库</button>
+    </form>
+    <form method="post" action="/review/{{ sub.id }}" class="form-inline">
+      <input type="hidden" name="action" value="reject">
+      <input type="text" name="reviewer" value="web-reviewer" placeholder="审核人">
+      <input type="text" name="note" placeholder="驳回理由（可选）">
+      <button class="btn btn-danger" type="submit">驳回</button>
+    </form>
+  </div>
+  {% elif sub.review_note %}
+  <div class="notice">审核备注：{{ sub.review_note }}</div>
+  {% endif %}
+
+  <h2>渲染预览</h2>
+  <div class="article-body" style="border:1px solid var(--border);border-radius:8px;padding:14px 20px">{{ preview_html }}</div>
+
+  <details>
+    <summary>查看原始 Markdown 正文（{{ sub.content|length }} 字符）</summary>
+    <pre><code>{{ sub.content }}</code></pre>
+  </details>
+</div>
+{% endblock %}
