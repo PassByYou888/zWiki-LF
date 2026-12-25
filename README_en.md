@@ -2,13 +2,23 @@
 
 **A wiki information system for the Z-series and the Pascal ecosystem (server + phone-friendly): edit pages in the browser and get a diffable revision on every save; external tool streams (crawlers, remote scripts, other LingoFuse services, Pascal clients) submit items over LingoFuse into a review queue where a human approves or rejects them. A built-in Chinese demo dataset lets you see a full wiki in one click.**
 
-zWiki-LF is a standalone repository in the z series. The server is a long-running Python process (App `Wiki`, endpoint `ipc:wiki`) with an embedded Flask web UI and an SQLite store. It listens on `0.0.0.0:8790` by default: open `http://127.0.0.1:8790/` on this machine, or `http://<LAN-IP>:8790/` from a phone on the same Wi-Fi to browse and search. It exposes 20 LingoFuse APIs plus a set of HTTP JSON APIs: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`, `wiki.history`, `wiki.diff`, `wiki.stats`, `wiki.recent`, `wiki.demo`.
+zWiki-LF is a standalone repository in the z series. The server is a long-running Python process (App `Wiki`, endpoint `ipc:wiki`) with an embedded Flask web UI and an SQLite store. It listens on `0.0.0.0:8790` by default: open `http://127.0.0.1:8790/` on this machine, or `http://<LAN-IP>:8790/` from a phone on the same Wi-Fi to browse and search. It exposes 24 LingoFuse APIs plus a set of HTTP JSON APIs: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`, `wiki.history`, `wiki.diff`, `wiki.stats`, `wiki.recent`, `wiki.demo`, `wiki.rag_status`, `wiki.rag_sync`, `wiki.rag_search`, `wiki.rag_ask`.
 
 The content editing system has three layers: **pages** (title, slug, Markdown body, summary, category, tags, protection flag), **revisions** (every save appends `rN`; history list, unified diff between any two revisions, revert as a new revision) and the **review queue** (external submissions enter as `pending`; approval creates a page or appends/replaces into an existing page per `attach_mode`; rejection only closes the row). Every write is recorded in the activity stream, visible on the web "recent changes" page, through `wiki.recent` and in the Pascal review workbench.
 
 The protocol is language-neutral: the server returns a uniform JSON envelope; the Pascal client consists of 7 `Wiki.*.pas` units and ships with 3 real Lazarus/LCL GUI demos: 1710 desktop studio, 1711 external submission desk and 1712 review workbench. Adding C++, Go, Rust, C# and other languages later only requires implementing the same JSON envelope.
 
-## New in v0.2: Chinese demo data + phone support
+## New in v0.3: cooperation with Z-AgentHub RAG / Weaver
+
+zWiki-LF and Z-AgentHub's RAG subsystem are two services that **run independently or cooperate when configured together**: Wiki owns structured pages, revisions and review; RAG owns document conversion, chunking, hybrid retrieval and Q&A. Point each at the other and the loop works both ways; leave the peer address empty and each keeps working standalone.
+
+- **RAG → Wiki**: Z-AgentHub Weaver reads `/api/health`, `/api/stats`, `/api/pages`, `/api/page/<slug>`, `/api/search` to pull and live-search Wiki pages (hash-based incremental sync, source `wiki:<slug>`), and writes RAG documents/answers back through `/api/weaver/wiki/submit` → Wiki `/api/submit` into the review queue, where approval creates or merges the page.
+- **Wiki → RAG**: new `src/zwikilf/ragbridge.py` (stdlib HTTP client only). Set `rag.base_url` to the Z-AgentHub Hub and `rag.token` to its bearer token (or `env:NAME`) in `config/service.json`: the home page 「Z-AgentHub RAG 协同」 card shows connected status plus RAG document/chunk counters; new LingoFuse APIs `wiki.rag_status`, `wiki.rag_sync`, `wiki.rag_search`, `wiki.rag_ask` (20 → 24 APIs), HTTP `GET /api/rag`, `POST /api/rag/sync|search|ask`, and CLI `wiki_cli.py rag status|sync|search|ask`.
+- **Optional auto push**: with `rag.auto_push: true`, each created/updated page is best-effort pushed into RAG with the same `source=wiki:<slug>` (same-source replacement, no duplicates vs Weaver). An offline RAG costs at most 2 seconds and only adds a `rag_push` activity entry; it never fails or blocks a Wiki save.
+- **One-command joint check**: `python scripts\demo_rag_cooperation.py --wiki http://127.0.0.1:8790 --hub http://127.0.0.1:19200 --hub-token <token>` runs 10 bidirectional checks. Full setup and interfaces are in `docs\INTEGRATION_RAG.md`. Real two-service run passed `10/10`: after clearing RAG, a full Weaver sync pulled all 13 pages (`ingested=13 unchanged=0 failed=0`), RAG search hit `wiki:`-sourced documents, Weaver wrote back into the review queue, and Wiki called RAG status/search/single-page push successfully.
+- **Compatibility and tests**: `--selftest` grew from 36 to 54 checks (local mock Hub covering status/sync/search/ask/single-page push/auto push/offline isolation/auth mapping/HTTP API/home card and upstream 500 → `INTERNAL` mapping). The Pascal client and 1710–1712 demos need no changes.
+
+## v0.2 features: Chinese demo data + phone support
 
 **Built-in Chinese demo site "星云科技团队知识库"**: `src\zwikilf\demo_data.py` holds 11 Chinese pages (four of them — 首页, 新员工入职指南, 部署与发布手册, 2026 年 Q4 项目里程碑 — carry edit history, 16 demo revisions in total, so history and diff views have real changes) and 6 external submission samples (2 pending: a crawler-returned Python 3.14 feature summary and a remote inspection record; 2 approved, which auto-created the pages 《SQLite WAL 模式实践笔记》 and 《开源 Wiki 选型对比（外部回传）》; 2 rejected: spam and a duplicate copy). After loading: 13 pages, 18 revisions, 2 pending submissions.
 
@@ -26,14 +36,14 @@ The protocol is language-neutral: the server returns a uniform JSON envelope; th
 
 All numbers below come from real runs on a single Windows x64 machine on 2026-12-26:
 
-- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=36/36`: the 20 v0.1 checks plus 16 demo-data checks (append, idempotency, reset, approved page creation, r1→r3 history and diff, Chinese search, pending count, `GET/POST /api/demo`, web `POST /demo` redirect, home demo card copy, mobile viewport and manifest).
-- `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=19/19` over the real `ipc:wiki` endpoint, adding `wiki.demo` status and load (`mode=demo present=11/11`).
-- Service started with `--demo-reset`: `pages_created=11 skipped=0 revisions=16 submissions=6 reviewed=4 -> mode=demo`; `/api/health` returns `demo_mode=demo pages=13 pending=2 revisions=18`.
-- LAN access verified: requesting `http://192.168.2.158:8790/api/health` from the machine succeeds (all Windows firewall profiles are off, no extra rule needed).
-- Phone viewport verified with Edge CDP device emulation (390×844 CSS px, 2× density, Android UA, touch on): home, article and search pages all report `innerWidth=390` and `scrollWidth=390` — no horizontal overflow.
-- 20 screenshots (13 desktop + 7 phone), all captured from the running v0.2 demo service: desktop light/dark home with the demo card, demo pages, a multi-revision page with history, r1→r3 diff, edit live preview, review queue, review detail, search, recent changes; phone home, demo card, article, search, review queue, diff and dark home.
-- The Pascal client library and the three Lazarus demos are unchanged in v0.2; the v0.1.0 run records remain valid: 1710 `DEMO_OK` (1136×799), 1711 `DEMO_OK` (1056×819), 1712 `DEMO_OK` (1096×799); FPC 3.2.2 + Lazarus `lazbuild` `BUILD_OK`; the LingoFuse protocol is backward compatible.
-- `python -m py_compile` passed for all Python sources.
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=54/54`: the 36 v0.2 checks plus 18 RAG cooperation checks (standalone detection, connection status, Weaver sync, search, ask, single-page push, auto push, offline isolation, auth error mapping, upstream 500 → `INTERNAL`, `/api/rag*`, home card, empty-query validation).
+- `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21` (v0.2's 19 checks + `wiki.rag_status` standalone detection + `wiki.rag_search` returning `INVALID_ARGUMENT` when RAG is not configured; v0.3 leaves old API behaviour unchanged and the Pascal protocol compatible).
+- **Real two-service cooperation (v0.3)**: with zWiki-LF and Z-AgentHub Hub running side by side from separate configs, `scripts\demo_rag_cooperation.py` → `RAG COOPERATION DEMO OK passed=10/10`; after clearing RAG a full Weaver sync reported `total=13 ingested=13 unchanged=0 failed=0`, `13` documents / `63` chunks, RAG search hit `wiki:` sources, Weaver wrote back into the review queue. On a real LingoFuse endpoint, `wiki.rag_status`, `wiki.rag_sync` (no token → `FORBIDDEN`; with token single-page push → `unchanged`) and `wiki.rag_search` all passed. With no Q&A model backend running, `wiki.rag_ask` returns a structured `INTERNAL` error (no crash, other APIs unaffected); the ask path passes against the mock Hub. Details in section 7 of `docs\INTEGRATION_RAG.md`.
+- v0.2 records kept: `--demo-reset` start gave `pages_created=11 skipped=0 revisions=16 submissions=6 reviewed=4 -> mode=demo`; `/api/health` returned `demo_mode=demo pages=13 pending=2 revisions=18`; Edge CDP phone emulation (390×844 @2x) reported no horizontal overflow on home/article/search; 20 v0.2 screenshots live in `screenshots\web\`.
+- v0.3 screenshots: 6 real Edge CDP captures (desktop connected light/dark, RAG write-back review queue and detail, standalone card, phone connected home); the phone viewport reported `innerWidth=390`, `scrollWidth=390` with no horizontal overflow; all saved in `screenshots\web\`.
+- The Pascal client library and the three Lazarus demos are unchanged in v0.2/v0.3; the v0.1.0 run records remain valid: 1710 `DEMO_OK` (1136×799), 1711 `DEMO_OK` (1056×819), 1712 `DEMO_OK` (1096×799); FPC 3.2.2 + Lazarus `lazbuild` `BUILD_OK`.
+- `python -m py_compile` passed for all Python sources (re-run for v0.3).
+- Real Z-AgentHub RAG / Weaver joint-run results are recorded in section 7 of `docs\INTEGRATION_RAG.md`.
 
 ## Requirements
 
@@ -61,12 +71,13 @@ All numbers below come from real runs on a single Windows x64 machine on 2026-12
    A plain first start seeds `data\wiki.db` with 3 pages. Local directories, port, bind address and tokens can be overridden in `config\service.local.json` (ignored by Git).
 3. **Open the web UI**: `http://127.0.0.1:8790/` locally; from a phone on the same Wi-Fi open the `http://<LAN-IP>:8790/` URL printed in the startup log; health check: `http://127.0.0.1:8790/api/health`.
 4. **Demo data actions**: use the two buttons on the home "演示数据" card, or `python wiki_cli.py demo status|load|reset`.
-5. **Self test and smoke test**:
+5. **(Optional) cooperate with Z-AgentHub RAG**: keep zWiki-LF running, enable `rag.enabled` in Z-AgentHub and set `rag.weaver.wiki_base_url` to `http://127.0.0.1:8790`; set `rag.base_url` to the Z-AgentHub Hub and `rag.token` to its bearer token in `config\service.local.json`, restart, confirm the home 「Z-AgentHub RAG 协同」 card shows 「已连接」, then run `python scripts\demo_rag_cooperation.py --hub-token <token>` for the 10-point bidirectional loop. With `rag.base_url` empty the Wiki runs standalone. See `docs\INTEGRATION_RAG.md`.
+6. **Self test and smoke test**:
    ```powershell
    python wiki_lf_service.py --selftest
    python tests\lf_client_smoke.py ipc:wiki
    ```
-6. **Command line** (`wiki_cli.py` works directly on the same SQLite file, no running service needed):
+7. **Command line** (`wiki_cli.py` works directly on the same SQLite file, no running service needed):
    ```powershell
    python wiki_cli.py list
    python wiki_cli.py get 首页
@@ -77,8 +88,9 @@ All numbers below come from real runs on a single Windows x64 machine on 2026-12
    python wiki_cli.py history 首页
    python wiki_cli.py diff 首页
    python wiki_cli.py demo status
+   python wiki_cli.py rag status
    ```
-7. **Build and run the Pascal demos** (sources in `demos\pascal\`):
+8. **Build and run the Pascal demos** (sources in `demos\pascal\`):
    ```powershell
    powershell -ExecutionPolicy Bypass -File demos\pascal\build_demo.ps1 -ZCoreDir <dir-with-Z-core-units>
    $env:WIKI_LF_ROOT = (Get-Location).Path
@@ -90,6 +102,7 @@ All numbers below come from real runs on a single Windows x64 machine on 2026-12
 
 - **Pages**: the home page lists pages by category, recent changes and the pending count; the page view renders Markdown (tables, fenced code, `[[wikilink]]` internal links with missing-target styling), tags, author, source, revision number, backlinks and history.
 - **Demo data**: the home "演示数据" card shows the current status (not loaded / partial / loaded) plus "加入演示数据" and "使用演示数据（重置）" buttons and the phone access URL.
+- **RAG cooperation status**: the home 「Z-AgentHub RAG 协同」 card shows standalone / connected / unavailable (Wiki still standalone), RAG document and chunk counters, embedding mode, bidirectional workflow notes and whether auto push is enabled.
 - **Editing**: the editor shows Markdown source on the left and a live preview on the right (`/api/preview`), with summary, author, tags and category fields; saving appends a revision. History, unified diff between any two revisions, revert (as a new revision), protection toggle and delete are available from the page.
 - **External submissions**: `/review` lists pending submissions with id, title, source, author, time and counters; the detail page shows raw Markdown and rendered preview side by side with one-click approve or reject; approval jumps to the new page with `?approved=<id>`.
 - **Search and activity**: `/search` does a LIKE search over title, body, tags and summary with highlighted hits; `/recent` shows the create / update / delete / submit / approve / reject / ingest / demo stream.
@@ -109,21 +122,22 @@ LingoFuse call: `app=Wiki`, endpoint `ipc:wiki`, parameters are a JSON object; r
 - `wiki.submissions` / `wiki.submission` — review queue listing and full detail (including content).
 - `wiki.review` — `approve` creates a page or merges into the target page (`attach_mode=auto|replace`), `reject` only marks the row; non-pending rows raise `CONFLICT`.
 - `wiki.demo` — `status` (default) reports demo data state; `load` appends missing demo data (idempotent); `reset` replaces all content with the demo dataset (admin token required if configured).
+- `wiki.rag_status` / `wiki.rag_sync` / `wiki.rag_search` / `wiki.rag_ask` — optional Z-AgentHub RAG cooperation: connection status, Weaver sync or single-page push, RAG search and RAG ask (requires `rag.base_url` and token; `rag_sync` requires `admin_token`).
 - `wiki.bye` / `wiki.shutdown` — client goodbye and service exit.
 
-Error codes: `BAD_REQUEST`, `INVALID_ARGUMENT`, `NOT_FOUND`, `CONFLICT`, `FORBIDDEN`, `PAYLOAD_TOO_LARGE`, `INTERNAL`. Complete fields, HTTP APIs and form routes are in `docs\API.md`; workflow in `docs\WORKFLOW.md`; Pascal client in `docs\PASCAL_CLIENT.md`; build and run in `docs\BUILD_AND_RUN.md`.
+Error codes: `BAD_REQUEST`, `INVALID_ARGUMENT`, `NOT_FOUND`, `CONFLICT`, `FORBIDDEN`, `PAYLOAD_TOO_LARGE`, `INTERNAL`. Complete fields, HTTP APIs and form routes are in `docs\API.md`; workflow in `docs\WORKFLOW.md`; RAG cooperation in `docs\INTEGRATION_RAG.md`; Pascal client in `docs\PASCAL_CLIENT.md`; build and run in `docs\BUILD_AND_RUN.md`.
 
 ## Repository layout
 
 - `wiki_lf_service.py` — service entry (LingoFuse App `Wiki` + optional Flask web UI); supports `--web-only`, `--no-web`, `--info`, `--health`, `--selftest`, `--demo`, `--demo-reset`.
-- `wiki_cli.py` — command line client: `serve`, `list`, `get`, `search`, `put`, `submit`, `ingest`, `submissions`, `review`, `history`, `diff`, `stats`, `recent`, `export`, `import`, `demo`.
-- `src\zwikilf\` — `config.py` (incl. LAN address detection), `proto.py`, `store.py` (SQLite schema), `markdown_view.py` (markdown-it-py + wikilink resolver), `demo_data.py` (built-in Chinese demo dataset), `service.py` (core logic + demo loader), `lfbridge.py` (exposes 20 LingoFuse APIs), `web.py` (Flask app + manifest + `/api/demo`).
+- `wiki_cli.py` — command line client: `serve`, `list`, `get`, `search`, `put`, `submit`, `ingest`, `submissions`, `review`, `history`, `diff`, `stats`, `recent`, `export`, `import`, `demo`, `rag`.
+- `src\zwikilf\` — `config.py` (LAN detection + `rag` settings), `proto.py`, `store.py` (SQLite schema), `markdown_view.py` (markdown-it-py + wikilink resolver), `demo_data.py` (built-in Chinese demo dataset), `ragbridge.py` (optional Z-AgentHub RAG/Weaver client), `service.py` (core logic + demo loader + RAG hooks), `lfbridge.py` (exposes 24 LingoFuse APIs), `web.py` (Flask app + manifest + `/api/demo` + `/api/rag*`).
 - `web\` — 12 Jinja templates (`base`, `index`, `page`, `edit`, `history`, `diff`, `review`, `review_detail`, `search`, `recent`, `404`, `error`) and `static\wiki.css` (with phone responsive rules), `static\wiki.js`, `static\icon.svg`.
 - `clients\pascal\` — Pascal client library: `Wiki.Types`, `Wiki.Json`, `Wiki.Protocol`, `Wiki.Client`, `Wiki.Facade`, `Wiki.Service.Manager`, `WikiDemo.Kit`, `lingofuse_import.pas`, `lingofuse_helper.pas`.
 - `demos\pascal\` — three LCL demos (1710 / 1711 / 1712), `build_demo.ps1`, `README.md`, `LEDGER.md`, `screenshots\`.
-- `tests\lf_client_smoke.py` — 19-check LingoFuse smoke test.
-- `scripts\` — `start_service.ps1`, `stop_service.ps1`.
-- `screenshots\web\` — 20 web UI screenshots (13 desktop + 7 phone).
+- `tests\lf_client_smoke.py` — 21-check LingoFuse smoke test.
+- `scripts\` — `start_service.ps1`, `stop_service.ps1`, `demo_rag_cooperation.py` (bidirectional HTTP cooperation demo).
+- `screenshots\web\` — web UI screenshots (13 desktop + 7 phone from v0.2, plus 5 desktop + 1 phone RAG cooperation captures from v0.3; 26 in total, below).
 - `config\`, `requirements\`, `deploy\` (local DLLs, ignored), `docs\`, `source-data\`, `LICENSES\`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `llms.txt`, `CHANGELOG.md`.
 
 ## Dependencies
@@ -135,30 +149,31 @@ Error codes: `BAD_REQUEST`, `INVALID_ARGUMENT`, `NOT_FOUND`, `CONFLICT`, `FORBID
 
 ## Technology systems
 
-- **S07 Cross-language RPC and distributed systems** — LingoFuse service (App `Wiki`, endpoint `ipc:wiki`), JSON envelope v1 protocol, 20 APIs, 7-unit Pascal client + 2 LingoFuse binding units, `TWIKIServiceManager` auto-start and attach management.
+- **S07 Cross-language RPC and distributed systems** — LingoFuse service (App `Wiki`, endpoint `ipc:wiki`), JSON envelope v1 protocol, 24 APIs, 7-unit Pascal client + 2 LingoFuse binding units, `TWIKIServiceManager` auto-start and attach management.
 - **Wiki content and revision governance** — SQLite tables for pages / revisions / submissions / activity, append-only revisions, unified diff, revert-as-new-revision, page protection, wikilink resolution and backlinks, LIKE search.
 - **External tool stream review** — `wiki.submit` / `wiki.ingest` / HTTP `/api/submit` enqueue, `dedupe_key` and URL dedupe, `wiki.review` approve-to-page or append/replace by `attach_mode`, rejection with reviewer trail.
 - **Demo data and mobile** — built-in Chinese demo dataset (11 pages + 6 submissions; append and reset modes; CLI / Web / LingoFuse / HTTP entry points), `0.0.0.0` server bind with LAN address detection, phone responsive layout and PWA manifest.
+- **Z-AgentHub RAG cooperation** — optional two-way bridge: Weaver pulls/searches Wiki pages and writes RAG docs back into the review queue over public HTTP APIs; Wiki calls RAG status/sync/search/ask via `ragbridge.py`, supports best-effort auto push, stays fully isolated when RAG is offline; `scripts\demo_rag_cooperation.py` checks the loop.
 - **Local web UI and discoverability** — Flask with 12 templates, markdown-it-py live preview, light/dark themes, RSS, sitemap, `llms.txt`, `robots.txt`.
 
 ## Code statistics
 
 Counts cover source files in the repository only (no binaries, build outputs, runtime data or third-party bindings). Physical lines; code lines exclude blank lines and pure comment lines.
 
-- 45 code files, 13,530 physical lines, 10,919 code lines.
-- Python: 12 files, 3,285 physical lines, 2,894 code lines (service entry, `wiki_cli.py`, `src\zwikilf\*` incl. `demo_data.py`, `tests\lf_client_smoke.py`).
+- 47 code files, 14,537 physical lines, 11,835 code lines.
+- Python: 14 files, 4,269 physical lines, 3,788 code lines (service entry, `wiki_cli.py`, `src\zwikilf\*` incl. `demo_data.py` and `ragbridge.py`, `tests\lf_client_smoke.py`, `scripts\demo_rag_cooperation.py`).
 - Pascal: 12 files, 8,352 physical lines, 7,070 code lines (7 client units, 2 LingoFuse binding units, 3 demo `.pas` units).
 - PowerShell: 3 files, 139 physical lines, 114 code lines (`scripts\start_service.ps1`, `scripts\stop_service.ps1`, `demos\pascal\build_demo.ps1`).
 - Lazarus forms: 3 files, 697 physical lines (3 `.lfm` files).
-- Web (HTML / JS / CSS / SVG): 15 files, 1,057 physical lines, 841 code lines.
+- Web (HTML / JS / CSS / SVG): 15 files, 1,080 physical lines, 863 code lines.
 
 ## Hypothetical AI regeneration cost estimate
 
 This is a hypothetical estimate, not an actual expense; the code was not necessarily generated entirely by AI. Conservative rule of thumb: reading at 20× input tokens and generation at 8× output tokens.
 
-- Engineering input about 13,530 × 20 = 270,600 tokens; output about 13,530 × 8 = 108,240 tokens; about 378,840 tokens in total.
-- Low-cost coding plan at about CNY 184 / 464k tokens: about CNY 150 (USD 21).
-- High-end frontier model at about CNY 395 / 464k tokens: about CNY 323 (USD 44).
+- Engineering input about 14,537 × 20 = 290,740 tokens; output about 14,537 × 8 = 116,296 tokens; about 407,036 tokens in total.
+- Low-cost coding plan at about CNY 184 / 464k tokens: about CNY 161 (USD 22).
+- High-end frontier model at about CNY 395 / 464k tokens: about CNY 347 (USD 48).
 - Human review, demo content curation, real-service screenshot checks and Pascal build verification are not included in these figures.
 
 ## Demos and real screenshots
@@ -256,6 +271,30 @@ Screenshots are in three groups: Lazarus/FPC GUI demos, desktop web UI (v0.2 dem
 **Phone Web M07 home (dark)** — phone home and demo card in dark theme.
 
 ![zWiki-LF mobile home dark](screenshots/web/web_m07_home_dark_mobile.png)
+
+**v0.3 RAG cooperation (light)** — the new "Z-AgentHub RAG 协同" home card showing connected status, RAG index `13 docs · 63 chunks · hash`, the two-way description and auto push enabled; the recent activity panel shows RAG sync and Weaver write-back entries.
+
+![zWiki-LF v0.3 RAG connected home light](screenshots/web/web_14_rag_home_connected.png)
+
+**v0.3 RAG cooperation (dark)** — the same home page in dark theme; cards, RAG index and review queue remain readable.
+
+![zWiki-LF v0.3 RAG connected home dark](screenshots/web/web_15_rag_home_connected_dark.png)
+
+**v0.3 RAG write-back review queue** — two Chinese submissions written back by Z-AgentHub Weaver via `/api/weaver/wiki/submit` (the 「退换货政策」 demo page and 「Z-AgentHub RAG 回写：发布前检查清单」) sitting in the pending queue next to the demo submissions.
+
+![zWiki-LF v0.3 RAG review queue](screenshots/web/web_16_rag_review_queue.png)
+
+**v0.3 RAG write-back review detail** — summary, source `z-agenthub-weaver`, tags and rendered preview of the written-back item, ready for human approval or rejection.
+
+![zWiki-LF v0.3 RAG review detail](screenshots/web/web_17_rag_review_detail.png)
+
+**v0.3 standalone mode** — with `rag.base_url` empty, the home card shows "独立运行" and explains how to run together with Z-AgentHub RAG / Weaver; editing, search and review keep working normally.
+
+![zWiki-LF v0.3 RAG standalone home](screenshots/web/web_18_rag_home_standalone.png)
+
+**v0.3 phone RAG cooperation home** — 390×844 @2x phone viewport: the demo-data card and the connected "Z-AgentHub RAG 协同" card stack vertically with no horizontal overflow; browsing and search continue on the phone.
+
+![zWiki-LF v0.3 RAG connected mobile](screenshots/web/web_m08_rag_home_connected.png)
 
 ## About the author
 

@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.3.0 — 2026-12-26
+
+Optional cooperation with the Z-AgentHub RAG / Weaver subsystem; both services still run fully standalone.
+
+### Added
+
+- `src/zwikilf/ragbridge.py` — zero-dependency (stdlib `urllib`) client for the Z-AgentHub HTTP API: `status()` (Weaver/RAG counters), `sync()` (Weaver Wiki → RAG incremental/full sync), `search()`, `ask()`, `ingest_text()`, and `push_page()` which renders a Wiki page with the same `source=wiki:<slug>`, metadata block and tag list as Z-AgentHub Weaver so the same page never duplicates in RAG.
+- `config.py` — `DEFAULT_RAG` + `rag_settings()` (`base_url`, `token` with `env:NAME` resolution, `timeout_s`, `auto_push`, `wiki_url`, `category`); 4 new LingoFuse API constants (`wiki.rag_status`, `wiki.rag_sync`, `wiki.rag_search`, `wiki.rag_ask`) — total 20 → 24.
+- `service.py` — cached `rag_status()` (5 s TTL, 2 s probe cap), `rag_sync()` / `rag_search()` / `rag_ask()` with protocol error mapping, `rag` block in `wiki.info`, `rag_configured` in `wiki.health`, and best-effort `_auto_push_rag()` after page create/update when `rag.auto_push` is true (2 s cap, failures logged as `rag_push` activity and attached as `rag:{pushed:false,error}` without failing the write).
+- `lfbridge.py` — handlers/routes for the 4 new APIs; `wiki.rag_sync` requires `admin_token`.
+- `web.py` + templates — `GET /api/rag` (optional `probe`/`force`), `POST /api/rag/sync` (`admin_token`), `POST /api/rag/search`, `POST /api/rag/ask`; home page 「Z-AgentHub RAG 协同」 card (独立运行 / 已连接 / 未连接 · Wiki 仍可独立运行, RAG document/chunk counters, embedding mode, auto-push state); footer and dynamic `/llms.txt` updated; activity kind `rag_push`.
+- `wiki_cli.py rag status|sync|search|ask` (`--slug`, `--full`, `--category`, `--top-k`); `config/service.json` bumps to 0.3.0 with empty `rag` block (standalone default).
+- `scripts/demo_rag_cooperation.py` — 10-point joint HTTP loop between a running zWiki-LF and Z-AgentHub Hub (health, Weaver connection, sync, RAG search for `wiki:` docs, RAG → Wiki review submission, queue check, cleanup, Wiki → RAG status/search/push).
+- `docs/INTEGRATION_RAG.md` + updates to `docs/API.md`, `docs/WORKFLOW.md`, `docs/BUILD_AND_RUN.md`, `README.md`, `README_en.md`, `llms.txt`.
+- Tests: `--selftest` 36 → 54 checks, including a local mock Z-AgentHub Hub covering standalone status, connected status parsing, sync payload/auth, search, ask, single-page push, auto push, offline isolation, 401 → `FORBIDDEN` mapping, upstream 500 → `INTERNAL`, `/api/rag*` status/sync forbidden/sync/search/ask/empty-query, web card, and standalone default; `tests/lf_client_smoke.py` 19 → 21 checks (`wiki.rag_status` standalone, unconfigured `wiki.rag_search`).
+- Screenshots: 6 real Edge CDP captures for v0.3 (`web_14`–`web_18`, `web_m08`) covering connected light/dark home, RAG write-back review queue/detail, standalone card and phone layout.
+
+### Verified
+
+- Real two-service run on 2026-12-26 (zWiki-LF on 8790, Z-AgentHub Hub on 19200, isolated configs): `scripts/demo_rag_cooperation.py` → `RAG COOPERATION DEMO OK passed=10/10`. After clearing RAG, Weaver full sync `total=13 ingested=13 unchanged=0 failed=0`; RAG search hit `wiki:新员工入职指南`; Weaver wrote a Chinese document back to the review queue (cleaned up after check); Wiki reported `docs=13 chunks=63 auto_push=true`; Wiki pushed one page (`doc_id=doc_8b2c8ddf2165`).
+- With `auto_push=true`, a `--demo-reset` start pushed all 13 pages automatically (13 docs / 63 chunks) and a following Weaver sync reported `unchanged=13`, proving same-source dedupe.
+- Real LingoFuse endpoint check: `wiki.rag_status` connected; `wiki.rag_sync` without admin token → `FORBIDDEN`; with token single-page push (`slug=首页`) → `mode=page`, `doc_id=doc_2ae1ec326b83`, `status=unchanged`; `wiki.rag_search` → 3 hits. `wiki.rag_ask` returned a structured `INTERNAL` error while no Q&A model backend was running (ask path passes against the mock Hub).
+- Fixed during joint testing: generic upstream 5xx mapping referenced an unimported `E_INTERNAL` constant; fixed and covered by a new selftest check.
+
+### Notes
+
+- Existing HTTP/LingoFuse/Pascal interfaces are unchanged; Pascal clients and 1710–1712 demos need no changes.
+- With `rag.base_url` empty the Wiki performs no outbound RAG calls; with RAG offline the Wiki remains fully usable.
+- `rag.token` should come from `config/service.local.json` or `env:Z_AGENTHUB_TOKEN`; never commit real tokens.
+- Joint test was run against Z-AgentHub's current RAG / Weaver endpoints; `wiki.rag_ask` needs Z-AgentHub's Q&A model backend to be running.
+
 ## v0.2.0 — 2026-12-26
 
 Chinese demo dataset, one-click demo actions, and phone/server support.

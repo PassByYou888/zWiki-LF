@@ -2,13 +2,23 @@
 
 **面向 Z 系与 Pascal 生态的 Wiki 信息系统（服务器 + 手机可浏览）：浏览器里编辑内容、每次保存生成可对比的修订记录；外部工具流（爬虫、远程脚本、其它 LingoFuse 服务、Pascal 客户端）通过 LingoFuse 提交条目进入审核队列，由人工批准入库或驳回。内置一套中文演示数据，点一下按钮就能马上跑起来看效果。**
 
-zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`App Wiki`，端点 `ipc:wiki`），内置 Flask Web UI 与 SQLite 存储，默认监听 `0.0.0.0:8790`：本机打开 `http://127.0.0.1:8790/`，同一 Wi-Fi 下的手机打开 `http://<本机局域网 IP>:8790/` 即可浏览与搜索。对外暴露 20 个 LingoFuse API 与一组 HTTP JSON API：`wiki.info`、`wiki.health`、`wiki.ping`、`wiki.bye`、`wiki.shutdown`、`wiki.get`、`wiki.list`、`wiki.search`、`wiki.put`、`wiki.delete`、`wiki.submit`、`wiki.ingest`、`wiki.submissions`、`wiki.submission`、`wiki.review`、`wiki.history`、`wiki.diff`、`wiki.stats`、`wiki.recent`、`wiki.demo`。
+zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`App Wiki`，端点 `ipc:wiki`），内置 Flask Web UI 与 SQLite 存储，默认监听 `0.0.0.0:8790`：本机打开 `http://127.0.0.1:8790/`，同一 Wi-Fi 下的手机打开 `http://<本机局域网 IP>:8790/` 即可浏览与搜索。对外暴露 24 个 LingoFuse API 与一组 HTTP JSON API：`wiki.info`、`wiki.health`、`wiki.ping`、`wiki.bye`、`wiki.shutdown`、`wiki.get`、`wiki.list`、`wiki.search`、`wiki.put`、`wiki.delete`、`wiki.submit`、`wiki.ingest`、`wiki.submissions`、`wiki.submission`、`wiki.review`、`wiki.history`、`wiki.diff`、`wiki.stats`、`wiki.recent`、`wiki.demo`、`wiki.rag_status`、`wiki.rag_sync`、`wiki.rag_search`、`wiki.rag_ask`。
 
 内容的编辑改造体系由三层组成：**页面**（标题、slug、Markdown 正文、摘要、分类、标签、保护标记）、**修订**（每次保存追加一条 `rN`，支持历史列表、任意两版 unified diff、回退生成新修订）与**审核队列**（外部提交先进入 `pending`，批准后新建页面或按 `attach_mode` 追加/替换到既有页面，驳回只改状态不动页面）。所有写操作记录在活动流，可在 Web 的「最近更改」、`wiki.recent` 与 Pascal 审核工作台中回溯。
 
 协议与语言无关：服务端返回统一 JSON envelope，Pascal 客户端由 7 个 `Wiki.*.pas` 单元组成，并附带 3 个真实运行的 Lazarus/LCL 图形 Demo：1710 桌面工作台、1711 外部工具流提交台、1712 审核工作台。后续接入 C++、Go、Rust、C# 等语言时，只需实现同一套 JSON envelope 即可。
 
-## v0.2 新增：中文演示数据 + 手机端
+## v0.3 新增：与 Z-AgentHub RAG / Weaver 相辅相成
+
+zWiki-LF 与 Z-AgentHub 的 RAG 子系统是两套**可各自独立运行、也可放在一起协同**的服务：Wiki 负责结构化页面、修订与审核，RAG 负责文档切块、混合检索与问答。配置对方地址后自动双向打通，不配置时各自照常工作。
+
+- **RAG → Wiki**：Z-AgentHub Weaver 通过 `/api/health`、`/api/stats`、`/api/pages`、`/api/page/<slug>`、`/api/search` 拉取与实时检索 Wiki 页面（增量哈希同步，来源 `wiki:<slug>`），并通过 `/api/weaver/wiki/submit` → Wiki `/api/submit` 把 RAG 文档或回答回写审核队列，批准后建页或合并。
+- **Wiki → RAG**：新增 `src/zwikilf/ragbridge.py`（纯标准库 HTTP 客户端）。在 `config/service.json` 的 `rag.base_url` 填 Z-AgentHub 地址、`rag.token` 填 Bearer 令牌（支持 `env:变量名`）后：首页「Z-AgentHub RAG 协同」卡片显示已连接状态与文档/切块计数；新增 LingoFuse `wiki.rag_status`、`wiki.rag_sync`、`wiki.rag_search`、`wiki.rag_ask`（总 API 20 → 24）、HTTP `GET /api/rag`、`POST /api/rag/sync|search|ask`、CLI `wiki_cli.py rag status|sync|search|ask`。
+- **可选自动推送**：`rag.auto_push: true` 时，页面新建/编辑后尽力把该页推入 RAG（来源仍为 `wiki:<slug>`，与 Weaver 同源替换不重复）；RAG 离线时最多等 2 秒并只记一条 `rag_push` 活动，绝不阻塞或失败 Wiki 保存。
+- **一键联调**：`python scripts\demo_rag_cooperation.py --wiki http://127.0.0.1:8790 --hub http://127.0.0.1:19200 --hub-token <token>` 依次验证 10 个双向检查点。完整配置与接口见 `docs\INTEGRATION_RAG.md`。真实双服务联调 `10/10` 通过：清空 RAG 后 Weaver 全量同步 13 页（`ingested=13 unchanged=0 failed=0`），RAG 检索命中 `wiki:` 来源文档，Weaver 回写审核队列，Wiki 调 RAG 状态/搜索/单页推送均成功。
+- **兼容与测试**：`--selftest` 从 36 增至 54 项（含本地 mock Hub 的状态/同步/检索/问答/单页推送/自动推送/离线隔离/鉴权/HTTP API/首页卡片、上游 500 → `INTERNAL` 映射）；旧 Pascal 客户端与 1710–1712 Demo 无需改动。
+
+## v0.2 功能：中文演示数据 + 手机端
 
 **内置中文演示站点「星云科技团队知识库」**：`src\zwikilf\demo_data.py` 存放整套演示内容——11 篇中文页面（其中《首页》《新员工入职指南》《部署与发布手册》《2026 年 Q4 项目里程碑》各有多次编辑，共 16 个演示修订，可直接看历史与 diff）、6 条外部提交示例（2 条待审核：爬虫回传的 Python 3.14 摘要、远程巡检记录；2 条已批准并自动建页：《SQLite WAL 模式实践笔记》《开源 Wiki 选型对比（外部回传）》；2 条已驳回：广告垃圾、重复副本）。载入后共 13 个页面、18 个修订、待审核 2 条。
 
@@ -26,14 +36,14 @@ zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`Ap
 
 以下数字均来自 2026-12-26 在单台 Windows x64 机器上的真实运行：
 
-- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=36/36`，在 v0.1 的 20 项之外新增演示数据 16 项：加入/幂等/重置、已批准建页、r1→r3 修订与 diff、中文搜索、待审核计数、`GET/POST /api/demo`、Web `POST /demo` 跳转、首页演示卡片文案、移动端 viewport 与 manifest。
-- `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=19/19`，走真实 `ipc:wiki` 端点，新增 `wiki.demo` 的 status 与 load 两项（`mode=demo present=11/11`）。
-- 服务以 `--demo-reset` 启动：`pages_created=11 skipped=0 revisions=16 submissions=6 reviewed=4 -> mode=demo`；`/api/health` 返回 `demo_mode=demo pages=13 pending=2 revisions=18`。
-- 局域网访问实测：本机请求 `http://192.168.2.158:8790/api/health` 返回正常（Windows 防火墙三个配置文件均为关闭状态，无需额外放行）。
-- 手机端用 Edge CDP 设备模拟（390×844 CSS 像素、2 倍像素密度、Android 手机 UA、触控开启）实测：首页、文章页、搜索页 `innerWidth=390`、`scrollWidth=390`，无横向溢出。
-- 截图共 20 张（13 张桌面 + 7 张手机），全部来自运行中的 v0.2 演示数据服务：桌面浅色/深色首页与演示数据卡片、演示页面、多版本页面与修订历史、r1→r3 diff、编辑实时预览、审核队列、审核详情、搜索、最近更改；手机端首页、演示卡片、文章页、搜索、审核队列、diff、深色首页。
-- Pascal 客户端库与 3 个 Lazarus Demo 在 v0.2 中未改动；v0.1.0 首版实跑记录保留如下：1710 `DEMO_OK`（1136×799）、1711 `DEMO_OK`（1056×819）、1712 `DEMO_OK`（1096×799），FPC 3.2.2 + Lazarus `lazbuild` 三工程 `BUILD_OK`，LingoFuse 协议向后兼容。
-- `python -m py_compile` 检查全部 Python 源文件通过。
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=54/54`：在 v0.2 的 36 项之外新增 RAG 协同 18 项（独立运行判定、连接状态、Weaver 同步、检索、问答、单页推送、自动推送、离线隔离、鉴权错误映射、上游 500 → `INTERNAL`、`/api/rag*`、首页卡片、空查询校验）。
+- `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21`（v0.2 的 19 项 + `wiki.rag_status` 独立运行判定 + 未配置时 `wiki.rag_search` 返回 `INVALID_ARGUMENT`；v0.3 未改动旧 API 行为，Pascal 协议保持兼容）。
+- **真实双服务联调（v0.3）**：同时启动 zWiki-LF 与 Z-AgentHub Hub（各自独立配置）后 `scripts\demo_rag_cooperation.py` → `RAG COOPERATION DEMO OK passed=10/10`；清空 RAG 后 Weaver 全量同步 `total=13 ingested=13 unchanged=0 failed=0`，文档/切块 `13 / 63`，RAG 检索命中 `wiki:` 来源，Weaver 回写审核队列成功；另经真实 LingoFuse 端点验证 `wiki.rag_status`、`wiki.rag_sync`（无令牌 `FORBIDDEN`、有令牌单页推送 `unchanged`）、`wiki.rag_search` 均通过。`wiki.rag_ask` 在问答模型后端未启动时返回结构化 `INTERNAL`（不崩溃、不影响其它 API），mock Hub 下问答链路通过。详见 `docs\INTEGRATION_RAG.md` 第 7 节。
+- v0.2 保留记录：`--demo-reset` 启动后 `pages_created=11 skipped=0 revisions=16 submissions=6 reviewed=4 -> mode=demo`，`/api/health` 返回 `demo_mode=demo pages=13 pending=2 revisions=18`；手机端 Edge CDP 模拟 390×844 @2x 实测首页/文章/搜索无横向溢出；20 张 v0.2 截图保存在 `screenshots\web\`。
+- v0.3 截图：Edge CDP 真实截取 6 张（桌面已连接浅色/深色、RAG 回写审核队列与详情、独立运行卡片、手机端已连接首页），手机视口 `innerWidth=390`、`scrollWidth=390` 无横向溢出；全部保存在 `screenshots\web\`。
+- Pascal 客户端库与 3 个 Lazarus Demo 在 v0.2/v0.3 中未改动；v0.1.0 首版实跑记录保留如下：1710 `DEMO_OK`（1136×799）、1711 `DEMO_OK`（1056×819）、1712 `DEMO_OK`（1096×799），FPC 3.2.2 + Lazarus `lazbuild` 三工程 `BUILD_OK`。
+- `python -m py_compile` 检查全部 Python 源文件通过（v0.3 复跑）。
+- v0.3 与真实 Z-AgentHub RAG / Weaver 联调记录见 `docs\INTEGRATION_RAG.md` 第 7 节。
 
 ## 环境要求
 
@@ -61,12 +71,13 @@ zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`Ap
    首次普通启动会在 `data\wiki.db` 写入 3 个种子页面。本机目录、端口、监听地址与令牌可在 `config\service.local.json` 覆盖（已在 `.gitignore` 中）。
 3. **打开 Web UI**：本机 `http://127.0.0.1:8790/`；手机与电脑连同一 Wi-Fi，打开启动日志里打印的 `http://<本机局域网 IP>:8790/`；健康检查 `http://127.0.0.1:8790/api/health`。
 4. **演示数据操作**：首页「演示数据」卡片点「加入演示数据」或「使用演示数据（重置）」；命令行 `python wiki_cli.py demo status`、`demo load`、`demo reset`。
-5. **自检与冒烟**：
+5. **（可选）与 Z-AgentHub RAG 协同**：保持 zWiki-LF 运行，在 Z-AgentHub 开启 `rag.enabled` 并把 `rag.weaver.wiki_base_url` 指向 `http://127.0.0.1:8790`；在 `config\service.local.json` 给 `rag.base_url` 填 Z-AgentHub 地址、`rag.token` 填 Bearer 令牌后重启，本机打开首页看到「Z-AgentHub RAG 协同 · 已连接」，再跑 `python scripts\demo_rag_cooperation.py --hub-token <token>` 验证双向 10 项。不配置 RAG 时 Wiki 独立运行，完全不受影响。详见 `docs\INTEGRATION_RAG.md`。
+6. **自检与冒烟**：
    ```powershell
    python wiki_lf_service.py --selftest
    python tests\lf_client_smoke.py ipc:wiki
    ```
-6. **命令行使用**（`wiki_cli.py` 直接读写同一 SQLite 库，无需服务在跑）：
+7. **命令行使用**（`wiki_cli.py` 直接读写同一 SQLite 库，无需服务在跑）：
    ```powershell
    python wiki_cli.py list
    python wiki_cli.py get 首页
@@ -77,8 +88,9 @@ zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`Ap
    python wiki_cli.py history 首页
    python wiki_cli.py diff 首页
    python wiki_cli.py demo status
+   python wiki_cli.py rag status
    ```
-7. **编译并运行 Pascal Demo**（源码在 `demos\pascal\`）：
+8. **编译并运行 Pascal Demo**（源码在 `demos\pascal\`）：
    ```powershell
    powershell -ExecutionPolicy Bypass -File demos\pascal\build_demo.ps1 -ZCoreDir <dir-with-Z-core-units>
    $env:WIKI_LF_ROOT = (Get-Location).Path
@@ -90,6 +102,7 @@ zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`Ap
 
 - **页面**：首页按分类列出页面目录、最近更改与待审核数量；页面视图展示渲染后的 Markdown（表格、围栏代码、`[[wikilink]]` 内链与缺失提示）、标签、作者、来源、修订号、反向链接与历史列表。
 - **演示数据**：首页「演示数据」卡片显示当前载入状态（未载入 / 部分载入 / 已载入演示数据）与「加入演示数据」「使用演示数据（重置）」两个按钮，并显示手机访问地址提示。
+- **RAG 协同状态**：首页「Z-AgentHub RAG 协同」卡片显示独立运行 / 已连接 / 未连接（仍可独立运行），已连接时展示 RAG 文档数、切块数、嵌入模式与双向协同说明及自动推送开关状态。
 - **编辑改造**：编辑器为左 Markdown 原文、右实时预览（`/api/preview`），填写修订摘要、作者、标签、分类；保存即生成新修订。支持历史查看、任意两版 diff、回退到旧版（生成新修订）、页面保护开关与删除。
 - **外部提交流**：`/review` 待审核队列显示提交编号、标题、来源、作者、时间与计数；详情页同时给出原始 Markdown 与渲染预览，`批准入库` 或 `驳回` 一键完成，批准后跳到新页面并带 `?approved=<id>` 提示。
 - **检索与活动**：`/search` 对标题、正文、标签、摘要做 LIKE 检索并高亮命中；`/recent` 展示 create / update / delete / submit / approve / reject / ingest / demo 活动流。
@@ -109,21 +122,22 @@ LingoFuse 调用：`app=Wiki`，端点 `ipc:wiki`，参数为 JSON 对象；响�
 - `wiki.submissions` / `wiki.submission` — 审核队列列表与单条详情（含完整正文）。
 - `wiki.review` — `approve` 建页或合并进目标页（`attach_mode=auto|replace`），`reject` 仅标记；非 `pending` 返回 `CONFLICT`。
 - `wiki.demo` — `status`（默认）查看演示数据状态；`load` 加入演示数据（幂等追加）；`reset` 使用演示数据（清空后只保留演示内容，需要 `admin_token`）。
+- `wiki.rag_status` / `wiki.rag_sync` / `wiki.rag_search` / `wiki.rag_ask` — 可选 Z-AgentHub RAG 协同：查看连接状态、触发 Weaver 同步或推送单页、检索 RAG、向 RAG 提问（需要 `rag.base_url` 与令牌；`rag_sync` 需要 `admin_token`）。
 - `wiki.bye` / `wiki.shutdown` — 客户端告别与服务退出。
 
-错误码：`BAD_REQUEST`、`INVALID_ARGUMENT`、`NOT_FOUND`、`CONFLICT`、`FORBIDDEN`、`PAYLOAD_TOO_LARGE`、`INTERNAL`。完整字段、HTTP API 与表单路由见 `docs\API.md`；工作流见 `docs\WORKFLOW.md`；Pascal 客户端见 `docs\PASCAL_CLIENT.md`；构建运行见 `docs\BUILD_AND_RUN.md`。
+错误码：`BAD_REQUEST`、`INVALID_ARGUMENT`、`NOT_FOUND`、`CONFLICT`、`FORBIDDEN`、`PAYLOAD_TOO_LARGE`、`INTERNAL`。完整字段、HTTP API 与表单路由见 `docs\API.md`；工作流见 `docs\WORKFLOW.md`；RAG 协同见 `docs\INTEGRATION_RAG.md`；Pascal 客户端见 `docs\PASCAL_CLIENT.md`；构建运行见 `docs\BUILD_AND_RUN.md`。
 
 ## 仓库结构
 
 - `wiki_lf_service.py` — 服务入口（LingoFuse App `Wiki` + 可选 Flask Web UI），支持 `--web-only`、`--no-web`、`--info`、`--health`、`--selftest`、`--demo`、`--demo-reset`。
-- `wiki_cli.py` — 命令行客户端：`serve`、`list`、`get`、`search`、`put`、`submit`、`ingest`、`submissions`、`review`、`history`、`diff`、`stats`、`recent`、`export`、`import`、`demo`。
-- `src\zwikilf\` — `config.py`（含局域网地址探测）、`proto.py`、`store.py`（SQLite 表结构）、`markdown_view.py`（markdown-it-py + wikilink 解析）、`demo_data.py`（内置中文演示数据）、`service.py`（业务核心 + 演示数据载入）、`lfbridge.py`（LingoFuse 暴露 20 个 API）、`web.py`（Flask 应用 + manifest + `/api/demo`）。
+- `wiki_cli.py` — 命令行客户端：`serve`、`list`、`get`、`search`、`put`、`submit`、`ingest`、`submissions`、`review`、`history`、`diff`、`stats`、`recent`、`export`、`import`、`demo`、`rag`。
+- `src\zwikilf\` — `config.py`（含局域网地址探测与 `rag` 配置）、`proto.py`、`store.py`（SQLite 表结构）、`markdown_view.py`（markdown-it-py + wikilink 解析）、`demo_data.py`（内置中文演示数据）、`ragbridge.py`（可选 Z-AgentHub RAG / Weaver 客户端）、`service.py`（业务核心 + 演示数据载入 + RAG 钩子）、`lfbridge.py`（LingoFuse 暴露 24 个 API）、`web.py`（Flask 应用 + manifest + `/api/demo` + `/api/rag*`）。
 - `web\` — 12 个 Jinja 模板（`base`、`index`、`page`、`edit`、`history`、`diff`、`review`、`review_detail`、`search`、`recent`、`404`、`error`）与 `static\wiki.css`（含手机端响应式样式）、`static\wiki.js`、`static\icon.svg`。
 - `clients\pascal\` — Pascal 客户端库：`Wiki.Types`、`Wiki.Json`、`Wiki.Protocol`、`Wiki.Client`、`Wiki.Facade`、`Wiki.Service.Manager`、`WikiDemo.Kit` 与 `lingofuse_import.pas`、`lingofuse_helper.pas`。
 - `demos\pascal\` — 三个 LCL Demo 源码（1710 / 1711 / 1712）、`build_demo.ps1`、`README.md`、`LEDGER.md`、`screenshots\`。
-- `tests\lf_client_smoke.py` — 19 项 LingoFuse 冒烟。
-- `scripts\` — `start_service.ps1`、`stop_service.ps1`。
-- `screenshots\web\` — 20 张 Web UI 截图（13 张桌面 + 7 张手机端）。
+- `tests\lf_client_smoke.py` — 21 项 LingoFuse 冒烟。
+- `scripts\` — `start_service.ps1`、`stop_service.ps1`、`demo_rag_cooperation.py`（zWiki × Z-AgentHub RAG 双向联调脚本）。
+- `screenshots\web\` — Web UI 截图（v0.2 的 13 张桌面 + 7 张手机端，以及 v0.3 RAG 协同时的 5 张桌面 + 1 张手机端，共 26 张，见下）。
 - `config\`、`requirements\`、`deploy\`（本地 DLL，忽略提交）、`docs\`、`source-data\`、`LICENSES\`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`llms.txt`、`CHANGELOG.md`。
 
 ## 依赖关系
@@ -135,30 +149,31 @@ LingoFuse 调用：`app=Wiki`，端点 `ipc:wiki`，参数为 JSON 对象；响�
 
 ## 技术体系构成
 
-- **S07 跨语言 RPC 与分布式系统** — LingoFuse 服务（App `Wiki`，端点 `ipc:wiki`）、JSON envelope v1 协议、20 个 API、Pascal 客户端 7 单元 + 2 个 LingoFuse 绑定单元、`TWIKIServiceManager` 自动拉起与附着管理。
+- **S07 跨语言 RPC 与分布式系统** — LingoFuse 服务（App `Wiki`，端点 `ipc:wiki`）、JSON envelope v1 协议、24 个 API、Pascal 客户端 7 单元 + 2 个 LingoFuse 绑定单元、`TWIKIServiceManager` 自动拉起与附着管理。
 - **Wiki 内容与修订治理** — SQLite 页面 / 修订 / 提交 / 活动四表、每次保存追加修订、unified diff、回退成新修订、页面保护、wikilink 解析与反向链接、LIKE 搜索。
 - **外部工具流审核** — `wiki.submit` / `wiki.ingest` / HTTP `/api/submit` 入队、`dedupe_key` 与 URL 去重、`wiki.review` 批准建页或按 `attach_mode` 追加/替换、驳回留痕。
 - **演示数据与移动端** — 内置中文演示数据集（11 页 + 6 条提交，加入/重置两种模式，CLI / Web / LingoFuse / HTTP 四入口）、`0.0.0.0` 服务器监听与局域网地址探测、手机响应式布局与 PWA manifest。
+- **Z-AgentHub RAG 协同** — 可选双向桥接：Weaver 通过公开 HTTP API 拉取/检索 Wiki 并回写审核队列；Wiki 通过 `ragbridge.py` 调用 RAG 状态/同步/检索/问答、支持自动推送单页、离线完全隔离；`scripts\demo_rag_cooperation.py` 验证双向闭环。
 - **本地 Web UI 与可发现性** — Flask 12 模板、markdown-it-py 实时预览、浅色/深色主题、RSS、sitemap、`llms.txt`、`robots.txt`。
 
 ## 代码量统计
 
 只统计仓库内源码文件（排除二进制、构建产物、运行数据、第三方绑定）。统计口径：物理行数；代码行排除空行与纯注释行。
 
-- 共 45 个代码文件，13,530 物理行，10,919 代码行。
-- Python：12 个文件，3,285 物理行，2,894 代码行（服务入口、`wiki_cli.py`、`src\zwikilf\*` 含 `demo_data.py`、`tests\lf_client_smoke.py`）。
+- 共 47 个代码文件，14,537 物理行，11,835 代码行。
+- Python：14 个文件，4,269 物理行，3,788 代码行（服务入口、`wiki_cli.py`、`src\zwikilf\*` 含 `demo_data.py` 与 `ragbridge.py`、`tests\lf_client_smoke.py`、`scripts\demo_rag_cooperation.py`）。
 - Pascal：12 个文件，8,352 物理行，7,070 代码行（客户端 7 单元、LingoFuse 绑定 2 单元、3 个 Demo 的 `.pas`）。
 - PowerShell：3 个文件，139 物理行，114 代码行（`scripts\start_service.ps1`、`scripts\stop_service.ps1`、`demos\pascal\build_demo.ps1`）。
 - Lazarus 窗体：3 个文件，697 物理行（3 个 `.lfm`）。
-- Web（HTML / JS / CSS / SVG）：15 个文件，1,057 物理行，841 代码行。
+- Web（HTML / JS / CSS / SVG）：15 个文件，1,080 物理行，863 代码行。
 
 ## AI 重生成成本假设估算
 
 以下为假设性估算，不代表实际发生费用，代码不一定全部由 AI 生成。沿用保守口径：阅读按 20 倍输入 token、生成按 8 倍输出 token 计。
 
-- 工程输入约 13,530 × 20 = 270,600 tokens；输出约 13,530 × 8 = 108,240 tokens；合计约 378,840 tokens。
-- 低价编码套餐价格约 CNY 184 / 464k token：约 CNY 150（USD 21）。
-- 高档前沿模型价格约 CNY 395 / 464k token：约 CNY 323（USD 44）。
+- 工程输入约 14,537 × 20 = 290,740 tokens；输出约 14,537 × 8 = 116,296 tokens；合计约 407,036 tokens。
+- 低价编码套餐价格约 CNY 184 / 464k token：约 CNY 161（USD 22）。
+- 高档前沿模型价格约 CNY 395 / 464k token：约 CNY 347（USD 48）。
 - 另需人工审阅、演示内容整理、真实服务截图核对与 Pascal 编译验证，均未计入上述金额。
 
 ## Demo 与真实截图
@@ -256,6 +271,30 @@ LingoFuse 调用：`app=Wiki`，端点 `ipc:wiki`，参数为 JSON 对象；响�
 **手机端 Web M07 首页（深色）** — 手机端深色主题下的首页与演示数据卡片。
 
 ![zWiki-LF mobile home dark](screenshots/web/web_m07_home_dark_mobile.png)
+
+**v0.3 RAG 协同（浅色）** — 首页新增「Z-AgentHub RAG 协同」卡片：已连接状态、RAG 索引 `13 篇文档 · 63 个切块 · hash`、双向协同说明与自动推送已开启；右侧最近更改可见 RAG 同步与 Weaver 回写记录。
+
+![zWiki-LF v0.3 RAG connected home light](screenshots/web/web_14_rag_home_connected.png)
+
+**v0.3 RAG 协同（深色）** — 同一协同首页在深色主题下的显示，卡片、RAG 索引与审核队列保持全站深色可读。
+
+![zWiki-LF v0.3 RAG connected home dark](screenshots/web/web_15_rag_home_connected_dark.png)
+
+**v0.3 RAG 回写审核队列** — Z-AgentHub Weaver 通过 `/api/weaver/wiki/submit` 回写的 2 条中文提交（「退换货政策」演示页与「Z-AgentHub RAG 回写：发布前检查清单」）与演示提交一起进入待审核队列。
+
+![zWiki-LF v0.3 RAG review queue](screenshots/web/web_16_rag_review_queue.png)
+
+**v0.3 RAG 回写审核详情** — 回写条目《Z-AgentHub RAG 回写：发布前检查清单》的摘要、来源 `z-agenthub-weaver`、标签与渲染预览，由人工批准入库或驳回。
+
+![zWiki-LF v0.3 RAG review detail](screenshots/web/web_17_rag_review_detail.png)
+
+**v0.3 独立运行模式** — 未配置 `rag.base_url` 时首页卡片显示「独立运行」，说明如何与 Z-AgentHub RAG / Weaver 一起运行；编辑、搜索、审核等全部功能照常可用。
+
+![zWiki-LF v0.3 RAG standalone home](screenshots/web/web_18_rag_home_standalone.png)
+
+**v0.3 手机端 RAG 协同首页** — 390×844 @2x 手机视口：演示数据卡片与「Z-AgentHub RAG 协同 · 已连接」卡片依次排列，无横向溢出，手机上可继续浏览与搜索。
+
+![zWiki-LF v0.3 RAG connected mobile](screenshots/web/web_m08_rag_home_connected.png)
 
 ## 关于作者
 

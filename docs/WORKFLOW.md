@@ -86,3 +86,13 @@ The built-in dataset (`src/zwikilf/demo_data.py`, fictional team "星云科技")
 - **Status** — `GET /api/demo`, `wiki.demo {"action":"status"}`, `wiki_cli.py demo status`; `wiki.info` carries `demo`, `wiki.health` carries `demo_mode`.
 - **Persistence config** — `config/service.json` `"demo_on_start": "append" | "reset"` loads the dataset on service start.
 - **Mobile / server** — the service listens on `0.0.0.0:8790` and logs the LAN URL; phones on the same Wi-Fi open that URL to browse and search (responsive layout below 640px, `manifest.webmanifest` for add-to-home-screen). HTML forms have no login, so keep it on a trusted LAN.
+
+## 7. Z-AgentHub RAG cooperation workflow (v0.3)
+
+zWiki-LF and Z-AgentHub's RAG / Weaver subsystem can run independently or together. Both directions use the public HTTP APIs only (see `docs/INTEGRATION_RAG.md` for configuration):
+
+- **RAG → Wiki (Weaver pull + write-back)** — with `rag.weaver.wiki_base_url` set, Z-AgentHub lists `/api/pages` and fetches `/api/page/<slug>`, renders each page to Markdown, ingests it as `source=wiki:<slug>` (hash-based incremental sync, full resync with `full:true`), and exposes live `wiki_search` / `wiki_get` tools. `POST /api/weaver/wiki/submit` sends RAG documents or answers back through `POST /api/submit` (`X-Wiki-Token` = `submit_token`) into the Wiki review queue; reviewers approve or reject them like any external submission.
+- **Wiki → RAG (optional bridge)** — set `rag.base_url` and `rag.token` in `config/service.json`; the home page then shows connection status and RAG counters. Wiki can call `wiki.rag_sync` (Weaver sync, or a single page via `slug`), `wiki.rag_search`, `wiki.rag_ask`, and the matching HTTP routes `/api/rag*` / CLI `wiki_cli.py rag …`. Pushing a page uses the same `source=wiki:<slug>` and Markdown layout as Weaver, so the same page never duplicates in RAG.
+- **Auto push** — `rag.auto_push: true` pushes each created/updated page after the SQLite write (best effort, 2-second cap, failures recorded as `rag_push` activity entries and never fail the save). Default `false`.
+- **Standalone guarantees** — empty `rag.base_url` makes zero outbound RAG calls; RAG without `wiki_base_url` keeps working normally; an offline RAG leaves Wiki fully usable and shows "未连接 · Wiki 仍可独立运行" on the home card.
+- **Joint check** — `python scripts/demo_rag_cooperation.py --wiki http://127.0.0.1:8790 --hub http://127.0.0.1:19200 --hub-token <token>` runs the 10-point loop (health, Weaver connection, sync, RAG search for `wiki:` docs, RAG → Wiki review submission, Wiki → RAG status/search/push).
