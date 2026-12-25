@@ -29,7 +29,7 @@ from .service import DEFAULT_CATEGORIES, WikiService
 STATUS_LABELS = {"pending": "待审核", "approved": "已批准", "rejected": "已驳回"}
 KIND_LABELS = {"create": "新建", "update": "编辑", "delete": "删除", "submit": "提交",
                "approve": "批准", "reject": "驳回", "revert": "回退", "ingest": "批量提交",
-               "import": "导入", "demo": "演示数据"}
+               "import": "导入", "demo": "演示数据", "rag_push": "RAG 同步"}
 
 
 def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Flask:
@@ -101,6 +101,7 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
             "kind_labels": KIND_LABELS,
             "stats": svc.stats(),
             "demo": svc.demo_status(),
+            "rag": svc.rag_status(probe=True),
             "current_path": request.path,
             "quote": quote,
         }
@@ -426,7 +427,71 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         except ProtocolError as exc:
             return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), 400
 
-    # ------------------------------------------------------ feed / llms.txt
+    # -------------------------------------------------- RAG collaboration API
+    def _rag_error(exc: ProtocolError):
+        status = 403 if exc.code == "FORBIDDEN" else (400 if exc.code in ("INVALID_ARGUMENT", "BAD_REQUEST") else 502)
+        return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), status
+
+    @app.get("/api/rag")
+    def api_rag_status():
+        raw_probe = (request.args.get("probe") or "1").strip().lower()
+        probe = raw_probe not in ("0", "false", "off", "no", "")
+        raw_force = (request.args.get("force") or "0").strip().lower()
+        force = raw_force in ("1", "true", "yes", "on")
+        return jsonify({"ok": True, "data": svc.rag_status(probe=probe, force=force)})
+
+    @app.post("/api/rag/sync")
+    def api_rag_sync():
+        if not token_ok("admin_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid admin token"}}), 403
+        body = request.get_json(silent=True) or {}
+        try:
+            res = svc.rag_sync(
+                slug=str(body.get("slug") or ""),
+                full=bool(body.get("full")),
+                category=str(body.get("category") or ""),
+                max_pages=int(body.get("max_pages") or 2000),
+                actor=str(body.get("actor") or "http-api"),
+            )
+            return jsonify({"ok": True, "data": res})
+        except (ProtocolError, ValueError) as exc:
+            if isinstance(exc, ProtocolError):
+                return _rag_error(exc)
+            return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": str(exc)}}), 400
+
+    @app.post("/api/rag/search")
+    def api_rag_search():
+        body = request.get_json(silent=True) or {}
+        try:
+            alpha = body.get("alpha")
+            hybrid = body.get("hybrid")
+            res = svc.rag_search(
+                str(body.get("query") or body.get("q") or ""),
+                top_k=int(body.get("top_k") or body.get("limit") or 5),
+                alpha=float(alpha) if alpha is not None and str(alpha) != "" else None,
+                hybrid=bool(hybrid) if hybrid is not None else None,
+            )
+            return jsonify({"ok": True, "data": res})
+        except ProtocolError as exc:
+            return _rag_error(exc)
+        except (TypeError, ValueError) as exc:
+            return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": str(exc)}}), 400
+
+    @app.post("/api/rag/ask")
+    def api_rag_ask():
+        body = request.get_json(silent=True) or {}
+        try:
+            res = svc.rag_ask(
+                str(body.get("question") or body.get("query") or ""),
+                top_k=int(body.get("top_k") or body.get("limit") or 5),
+            )
+            return jsonify({"ok": True, "data": res})
+        except ProtocolError as exc:
+            return _rag_error(exc)
+        except (TypeError, ValueError) as exc:
+            return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": str(exc)}}), 400
+
+    # -------------------------------------------- feed / llms.txt
     @app.get("/feed.xml")
     def feed_xml():
         pages = svc.list_pages(limit=30)["pages"]
@@ -453,9 +518,10 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         for p in pages:
             lines.append("- [%s](/wiki/%s): %s" % (p["title"], quote(p["slug"]), p["summary"] or ""))
         lines += ["", "## Interfaces", "",
-                  "- LingoFuse: App %s, endpoint %s (wiki.get/wiki.put/wiki.submit/wiki.ingest/wiki.review/wiki.search/wiki.demo)" % (
+                  "- LingoFuse: App %s, endpoint %s (wiki.get/wiki.put/wiki.submit/wiki.ingest/wiki.review/wiki.search/wiki.demo/wiki.rag_status/wiki.rag_sync/wiki.rag_search/wiki.rag_ask)" % (
                       cfg.get("app") or "Wiki", cfg.get("endpoint") or "ipc:wiki"),
-                  "- HTTP API: /api/pages, /api/page/<slug>, /api/search, /api/submit, /api/submissions, /api/review, /api/demo",
+                  "- HTTP API: /api/pages, /api/page/<slug>, /api/search, /api/submit, /api/submissions, /api/review, /api/demo, /api/rag",
+                  "- Z-AgentHub RAG cooperation: set rag.base_url (and rag.token) in config/service.json; Z-AgentHub Weaver can pull Wiki pages via /api/pages + /api/page/<slug>, and Wiki can sync/search/ask RAG via /api/rag/* and wiki.rag_*. Both run standalone when rag.base_url is empty.",
                   "- Mobile: responsive web UI; run with host 0.0.0.0 to browse and search from a phone on the same network."]
         demo = svc.demo_status()
         lines += ["", "## Demo data", "",

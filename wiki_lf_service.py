@@ -149,6 +149,167 @@ def _selftest(cfg) -> int:
     check("web mobile viewport", 'name="viewport"' in home_html and "manifest.webmanifest" in home_html)
     check("manifest", cl.get("/manifest.webmanifest").status_code == 200)
     check("web search mobile ok", cl.get("/search?q=发布").status_code == 200)
+    check("web rag standalone card", "Z-AgentHub RAG 协同" in home_html and "独立运行" in home_html)
+
+    # ---- v0.3: optional Z-AgentHub RAG collaboration (mock Hub on 127.0.0.1)
+    import urllib.parse
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from zwikilf.proto import E_FORBIDDEN, E_INTERNAL
+    from zwikilf.service import WikiService as _WikiService
+
+    calls = []
+
+    class _MockHub(BaseHTTPRequestHandler):
+        def log_message(self, *_a):
+            return
+
+        def _send(self, obj, status=200):
+            raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            path = urllib.parse.urlparse(self.path).path
+            calls.append(("GET", path, None, self.headers.get("Authorization")))
+            if path == "/api/weaver/status":
+                self._send({
+                    "ok": True, "enabled": True,
+                    "rag": {"stats": {"documents": 7, "chunks": 21, "chars": 5000},
+                            "embedding": {"mode": "hash"}, "top_k": 5, "alpha": 0.65},
+                    "weaver": {"wiki": {"enabled": True, "connected": True,
+                                        "base_url": "http://127.0.0.1:8790", "category": "z-agenthub",
+                                        "stats": {"pages": 7}}},
+                })
+            else:
+                self._send({"ok": False, "error": "not found"}, 404)
+
+        def do_POST(self):
+            path = urllib.parse.urlparse(self.path).path
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+            auth = self.headers.get("Authorization") or ""
+            calls.append(("POST", path, payload, auth))
+            if auth != "Bearer test-token":
+                self._send({"ok": False, "error": "缺少访问令牌"}, 401)
+                return
+            if path == "/api/weaver/wiki/sync":
+                self._send({"ok": True, "total": 7, "ingested": 2, "unchanged": 5, "failed": 0, "documents": []})
+            elif path == "/api/rag/search":
+                self._send({"ok": True, "query": payload.get("query"),
+                            "hits": [{"doc_id": "d1", "title": "部署与发布手册", "score": 0.9,
+                                      "source": "wiki:部署与发布手册"}]})
+            elif path == "/api/rag/ask":
+                if payload.get("question") == "trigger-500":
+                    self._send({"ok": False, "error": "upstream rag exploded"}, 500)
+                else:
+                    self._send({"ok": True, "answer": "测试答案", "citations": [], "hits": []})
+            elif path == "/api/rag/ingest":
+                self._send({"ok": True, "status": "ingested", "doc_id": "doc-mock-1"})
+            else:
+                self._send({"ok": False, "error": "not found"}, 404)
+
+    mock = ThreadingHTTPServer(("127.0.0.1", 0), _MockHub)
+    mock_port = mock.server_address[1]
+    mock_thread = threading.Thread(target=mock.serve_forever, name="zwiki-selftest-mock-rag", daemon=True)
+    mock_thread.start()
+    try:
+        c_rag = dict(c)
+        c_rag["db_path"] = os.path.join(tmp, "wiki_rag.db")
+        c_rag["admin_token"] = "adm-secret"
+        c_rag["submit_token"] = ""
+        c_rag["rag"] = {
+            "base_url": "http://127.0.0.1:%d" % mock_port,
+            "token": "test-token", "timeout_s": 3, "auto_push": False,
+            "wiki_url": "", "category": "z-agenthub",
+        }
+        svc_rag = _WikiService(c_rag)
+        st = svc_rag.rag_status(probe=True, force=True)
+        check("rag status", st["configured"] and st["connected"] and st["rag_documents"] == 7
+              and st["rag_chunks"] == 21 and st["wiki_bridge"]["connected"] is True)
+        calls.clear()
+        sy = svc_rag.rag_sync(max_pages=100)
+        check("rag sync", sy["mode"] == "weaver_sync" and sy["result"]["ingested"] == 2
+              and any(x[1] == "/api/weaver/wiki/sync" and x[2].get("max_pages") == 100
+                      and x[3] == "Bearer test-token" for x in calls))
+        sr = svc_rag.rag_search("发布", top_k=3)
+        check("rag search", len(sr["hits"]) == 1
+              and any(x[1] == "/api/rag/search" and x[2].get("query") == "发布" for x in calls))
+        ak = svc_rag.rag_ask("上线前检查什么", top_k=2)
+        check("rag ask", ak["answer"] == "测试答案")
+        pu = svc_rag.rag_sync(slug="首页")
+        push_calls = [x for x in calls if x[1] == "/api/rag/ingest"]
+        check("rag push page", pu["mode"] == "page" and len(push_calls) == 1
+              and push_calls[0][2].get("source") == "wiki:首页"
+              and "# 首页" in push_calls[0][2].get("text", "")
+              and "wiki" in push_calls[0][2].get("tags", []))
+
+        c_auto = dict(c_rag)
+        c_auto["db_path"] = os.path.join(tmp, "wiki_rag_auto.db")
+        c_auto["rag"] = dict(c_rag["rag"])
+        c_auto["rag"]["auto_push"] = True
+        svc_auto = _WikiService(c_auto)
+        calls.clear()
+        saved = svc_auto.save_page(title="自动推送测试页", content="# 自动推送测试页\n\n正文 alpha。",
+                                   author="tester", comment="auto", source="web")
+        auto_calls = [x for x in calls if x[1] == "/api/rag/ingest"
+                      and (x[2] or {}).get("source") == "wiki:自动推送测试页"]
+        check("rag auto push", saved.get("rag", {}).get("pushed") is True and len(auto_calls) == 1
+              and "正文 alpha" in auto_calls[0][2].get("text", ""))
+
+        c_down = dict(c_auto)
+        c_down["db_path"] = os.path.join(tmp, "wiki_rag_down.db")
+        c_down["rag"] = dict(c_auto["rag"])
+        c_down["rag"]["base_url"] = "http://127.0.0.1:1"
+        c_down["rag"]["timeout_s"] = 0.5
+        svc_down = _WikiService(c_down)
+        saved2 = svc_down.save_page(title="RAG 离线写入测试", content="离线仍可保存", author="tester", source="web")
+        check("rag failure isolated", saved2["created"] is True
+              and saved2.get("rag", {}).get("pushed") is False
+              and "离线仍可保存" in svc_down.get_page("RAG 离线写入测试")["content"])
+
+        c_bad = dict(c_rag)
+        c_bad["db_path"] = os.path.join(tmp, "wiki_rag_bad.db")
+        c_bad["rag"] = dict(c_rag["rag"])
+        c_bad["rag"]["token"] = "wrong"
+        svc_bad = _WikiService(c_bad)
+        bad_code = None
+        try:
+            svc_bad.rag_ask("x")
+        except Exception as exc:  # noqa: BLE001
+            bad_code = getattr(exc, "code", None)
+        check("rag auth error", bad_code == E_FORBIDDEN)
+
+        upstream_code = None
+        try:
+            svc_rag.rag_ask("trigger-500")
+        except Exception as exc:  # noqa: BLE001
+            upstream_code = getattr(exc, "code", None)
+        check("rag upstream 500 -> INTERNAL", upstream_code == E_INTERNAL)
+
+        app_rag = create_app(c_rag, service=svc_rag)
+        cl_rag = app_rag.test_client()
+        j = cl_rag.get("/api/rag?force=1").get_json()
+        check("api rag status", j["ok"] and j["data"]["connected"] is True)
+        check("api rag sync forbidden", cl_rag.post("/api/rag/sync", json={}).status_code == 403)
+        ok_sync = cl_rag.post("/api/rag/sync", json={"full": True},
+                              headers={"X-Wiki-Token": "adm-secret"}).get_json()
+        check("api rag sync", ok_sync["ok"] and ok_sync["data"]["mode"] == "weaver_sync")
+        ok_search = cl_rag.post("/api/rag/search", json={"query": "发布", "top_k": 2}).get_json()
+        check("api rag search", ok_search["ok"] and ok_search["data"]["hits"][0]["title"] == "部署与发布手册")
+        ok_ask = cl_rag.post("/api/rag/ask", json={"question": "上线前要检查什么"}).get_json()
+        check("api rag ask", ok_ask["ok"] and ok_ask["data"]["answer"] == "测试答案")
+        check("api rag empty query 400", cl_rag.post("/api/rag/search", json={"query": ""}).status_code == 400)
+        html_rag = cl_rag.get("/").get_data(as_text=True)
+        check("web rag card connected", "Z-AgentHub RAG 协同" in html_rag and "已连接" in html_rag)
+        check("rag standalone default", svc.rag_status(probe=False)["configured"] is False
+              and svc.rag_status(probe=False)["mode"] == "standalone")
+    finally:
+        mock.shutdown()
+        mock.server_close()
 
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:

@@ -12,6 +12,10 @@
     python wiki_cli.py history 首页
     python wiki_cli.py diff 首页 --from 1 --to 2
     python wiki_cli.py stats
+    python wiki_cli.py rag status
+    python wiki_cli.py rag sync [--slug 页面] [--full]
+    python wiki_cli.py rag search "发布流程"
+    python wiki_cli.py rag ask "上线前要检查什么？"
 """
 
 from __future__ import annotations
@@ -50,6 +54,15 @@ def main(argv=None) -> int:
     p = sub.add_parser("demo", help="built-in Chinese demo data: status | load (append) | reset (use demo data)")
     p.add_argument("action", nargs="?", default="status", choices=["status", "load", "append", "reset", "use"])
     p.add_argument("--actor", default="cli-demo")
+
+    p = sub.add_parser("rag", help="cooperate with Z-AgentHub RAG: status | sync | search | ask")
+    p.add_argument("action", nargs="?", default="status", choices=["status", "sync", "search", "ask"])
+    p.add_argument("query", nargs="?", default="", help="query (search) or question (ask)")
+    p.add_argument("--slug", default="", help="sync only this Wiki page instead of calling Weaver sync")
+    p.add_argument("--full", action="store_true", help="full Weaver resync (ignore hash cache)")
+    p.add_argument("--category", default="", help="limit Weaver sync to one Wiki category")
+    p.add_argument("--top-k", type=int, default=5)
+    p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("list", help="list pages")
     p.add_argument("--category", default="")
@@ -247,6 +260,24 @@ def main(argv=None) -> int:
             else:
                 res = svc.load_demo(reset=args.action in ("reset", "use"), actor=args.actor)
                 print(json.dumps(res, ensure_ascii=False, indent=2))
+        elif args.cmd == "rag":
+            if args.action == "status":
+                print(json.dumps(svc.rag_client().status(probe=True), ensure_ascii=False, indent=2))
+            elif args.action == "sync":
+                res = svc.rag_sync(slug=args.slug, full=args.full, category=args.category, actor="cli-rag")
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            elif args.action == "search":
+                if not args.query.strip():
+                    print(json.dumps({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": "query is required"}},
+                                     ensure_ascii=False))
+                    return 1
+                print(json.dumps(svc.rag_search(args.query, top_k=args.top_k), ensure_ascii=False, indent=2))
+            elif args.action == "ask":
+                if not args.query.strip():
+                    print(json.dumps({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": "question is required"}},
+                                     ensure_ascii=False))
+                    return 1
+                print(json.dumps(svc.rag_ask(args.query, top_k=args.top_k), ensure_ascii=False, indent=2))
     except ProtocolError as exc:
         print(json.dumps({"ok": False, "error": {"code": exc.code, "message": exc.message}}, ensure_ascii=False))
         return 1

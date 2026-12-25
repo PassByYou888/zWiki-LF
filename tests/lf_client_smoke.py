@@ -70,6 +70,15 @@ def main() -> int:
     check("put_create", put.get("ok") and pd.get("created") is True and pd.get("rev") == 1,
           "slug=%s rev=%s" % (pd.get("slug"), pd.get("rev")))
 
+    rag = client.json_call("wiki.rag_status", {"probe": False})
+    rd = rag.get("data", {})
+    check("rag_status_standalone", rag.get("ok") and rd.get("configured") is False and rd.get("mode") == "standalone",
+          "mode=%s" % rd.get("mode"))
+    rag_err = client.json_call("wiki.rag_search", {"query": "x"})
+    check("rag_unconfigured_error", rag_err.get("ok") is False
+          and rag_err.get("error", {}).get("code") == "INVALID_ARGUMENT",
+          "code=%s" % rag_err.get("error", {}).get("code"))
+
     got = client.json_call("wiki.get", {"slug": title, "history": True})
     gd = got.get("data", {})
     check("get", got.get("ok") and gd.get("current_rev") == 1 and "第一版正文" in gd.get("content", ""),

@@ -19,9 +19,11 @@ from typing import Any, Dict, List, Optional
 from . import __version__, config as cfgmod
 from .demo_data import DEMO_NAME, DEMO_PAGES, DEMO_SUBMISSIONS, DEMO_VERSION
 from .markdown_view import extract_wikilinks, slugify, strip_markdown
+from .ragbridge import RagBridge, RagBridgeError
 from .proto import (
     E_CONFLICT,
     E_FORBIDDEN,
+    E_INTERNAL,
     E_INVALID_ARGUMENT,
     E_NOT_FOUND,
     E_PAYLOAD_TOO_LARGE,
@@ -58,7 +60,93 @@ class WikiService:
         self.cfg = cfg
         self.started_at = time.time()
         self.store = WikiStore(cfg["db_path"])
+        # Optional Z-AgentHub RAG bridge (standalone / no-op when rag.base_url is empty).
+        self._rag = RagBridge(cfg)
+        self._rag_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
         self._seed_if_empty()
+
+    # --------------------------------------------------------- RAG bridge
+    def rag_client(self) -> RagBridge:
+        return self._rag
+
+    def rag_status(self, probe: bool = True, force: bool = False, ttl: float = 5.0) -> Dict[str, Any]:
+        """Cached status of the optional Z-AgentHub RAG connection."""
+        if not self._rag.configured or not probe:
+            return self._rag.status(probe=False)
+        now = time.time()
+        cached = self._rag_cache.get("data")
+        if (not force) and isinstance(cached, dict) and (now - float(self._rag_cache.get("ts") or 0.0)) < ttl:
+            return dict(cached)
+        data = self._rag.status(probe=True, timeout=min(2.0, float(self._rag.settings.get("timeout_s") or 2.0)))
+        self._rag_cache = {"ts": time.time(), "data": data}
+        return dict(data)
+
+    @staticmethod
+    def _rag_proto_error(exc: RagBridgeError) -> ProtocolError:
+        if exc.status in (401, 403):
+            code = E_FORBIDDEN
+        elif exc.status == 400:
+            code = E_INVALID_ARGUMENT
+        else:
+            code = E_INTERNAL
+        return ProtocolError(code, exc.message)
+
+    def rag_sync(self, slug: str = "", full: bool = False, category: str = "",
+                 max_pages: int = 2000, actor: str = "service") -> Dict[str, Any]:
+        """Push one page or trigger Weaver's Wiki -> RAG sync."""
+        if not self._rag.configured:
+            raise ProtocolError(E_INVALID_ARGUMENT,
+                                "尚未配置 Z-AgentHub RAG（config/service.json 的 rag.base_url）；Wiki 可独立运行")
+        try:
+            if slug:
+                page = self.get_page(slug)
+                res = self._rag.push_page(page)
+                self._log("rag_push", actor, "rag", page["slug"], page["title"], "同步页面到 RAG")
+                self._rag_cache["ts"] = 0.0
+                return {"mode": "page", "slug": page["slug"], "title": page["title"], "result": res}
+            res = self._rag.sync(full=bool(full), category=(category or None), max_pages=int(max_pages or 2000))
+            detail = "Weaver 同步：total=%s ingested=%s unchanged=%s failed=%s" % (
+                res.get("total"), res.get("ingested"), res.get("unchanged"), res.get("failed"))
+            self._log("rag_push", actor, "rag", "", "zWiki-LF", detail)
+            self._rag_cache["ts"] = 0.0
+            return {"mode": "weaver_sync", "result": res}
+        except RagBridgeError as exc:
+            raise self._rag_proto_error(exc) from exc
+
+    def rag_search(self, query: str, top_k: int = 5, alpha: Optional[float] = None,
+                   hybrid: Optional[bool] = None) -> Dict[str, Any]:
+        if not self._rag.configured:
+            raise ProtocolError(E_INVALID_ARGUMENT,
+                                "尚未配置 Z-AgentHub RAG（config/service.json 的 rag.base_url）")
+        try:
+            return self._rag.search(query, top_k=top_k, alpha=alpha, hybrid=hybrid)
+        except RagBridgeError as exc:
+            raise self._rag_proto_error(exc) from exc
+
+    def rag_ask(self, question: str, top_k: int = 5) -> Dict[str, Any]:
+        if not self._rag.configured:
+            raise ProtocolError(E_INVALID_ARGUMENT,
+                                "尚未配置 Z-AgentHub RAG（config/service.json 的 rag.base_url）")
+        try:
+            return self._rag.ask(question, top_k=top_k)
+        except RagBridgeError as exc:
+            raise self._rag_proto_error(exc) from exc
+
+    def _auto_push_rag(self, slug: str) -> Optional[Dict[str, Any]]:
+        """Best-effort push after a page write; never breaks or blocks the save."""
+        if not (self._rag.configured and self._rag.auto_push):
+            return None
+        try:
+            page = self.get_page(slug)
+            timeout = min(2.0, float(self._rag.settings.get("timeout_s") or 2.0))
+            res = self._rag.push_page(page, timeout=timeout)
+            self._log("rag_push", "zWiki-LF", "rag", slug, page["title"], "自动同步页面到 RAG")
+            self._rag_cache["ts"] = 0.0
+            return {"pushed": True, "result": res}
+        except Exception as exc:  # noqa: BLE001 - RAG must never break a Wiki write
+            msg = getattr(exc, "message", str(exc))
+            self._log("rag_push", "zWiki-LF", "rag", slug, slug, "自动同步失败：" + msg)
+            return {"pushed": False, "error": msg}
 
     # ------------------------------------------------------------ plumbing
     def _log(self, kind: str, actor: str = "", source: str = "", slug: str = "",
@@ -170,6 +258,12 @@ class WikiService:
             "apis": list(cfgmod.ALL_APIS),
             "stats": {k: st[k] for k in ("pages", "revisions", "pending", "approved", "rejected")},
             "demo": self.demo_status(),
+            "rag": {
+                "configured": self._rag.configured,
+                "base_url": self._rag.base_url,
+                "auto_push": self._rag.auto_push,
+                "category": self._rag.settings.get("category") or "",
+            },
             "clients": 0,
         }
 
@@ -190,6 +284,7 @@ class WikiService:
             "revisions": st["revisions"],
             "pending": st["pending"],
             "demo_mode": self.demo_status()["mode"],
+            "rag_configured": self._rag.configured,
             "uptime_s": round(time.time() - self.started_at, 1),
         }
 
@@ -298,7 +393,11 @@ class WikiService:
             finally:
                 c.close()
             self._log("update", author, source, slug, title, comment or summary)
-            return {"slug": slug, "rev": rev, "created": False, "changed": True, "title": title}
+            out = {"slug": slug, "rev": rev, "created": False, "changed": True, "title": title}
+            rag_info = self._auto_push_rag(slug) if source != "system" else None
+            if rag_info is not None:
+                out["rag"] = rag_info
+            return out
 
         ts = now_iso()
         prot = 1 if protected else 0
@@ -318,7 +417,11 @@ class WikiService:
         finally:
             c.close()
         self._log("create", author, source, slug, title, comment or summary)
-        return {"slug": slug, "rev": 1, "created": True, "changed": True, "title": title}
+        out = {"slug": slug, "rev": 1, "created": True, "changed": True, "title": title}
+        rag_info = self._auto_push_rag(slug) if source != "system" else None
+        if rag_info is not None:
+            out["rag"] = rag_info
+        return out
 
     def delete_page(self, slug: str, actor: str = "admin", source: str = "web") -> Dict[str, Any]:
         p = self._find_page(slug)

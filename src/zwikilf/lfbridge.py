@@ -222,6 +222,38 @@ class WikiLFService:
         raise proto.ProtocolError(proto.E_INVALID_ARGUMENT,
                                   "action must be status, load (append) or reset (use demo data)")
 
+    def _handle_rag_status(self, p: Dict[str, Any]) -> Dict[str, Any]:
+        probe = p.get("probe", True)
+        if isinstance(probe, str):
+            probe = probe.strip().lower() not in ("", "0", "false", "off", "no")
+        return self.svc.rag_status(probe=bool(probe), force=bool(p.get("force")))
+
+    def _handle_rag_sync(self, p: Dict[str, Any]) -> Dict[str, Any]:
+        self._require_admin(p)
+        return self.svc.rag_sync(
+            slug=str(p.get("slug") or ""),
+            full=bool(p.get("full")),
+            category=str(p.get("category") or ""),
+            max_pages=int(p.get("max_pages") or 2000),
+            actor=str(p.get("actor") or "lingofuse-rag"),
+        )
+
+    def _handle_rag_search(self, p: Dict[str, Any]) -> Dict[str, Any]:
+        alpha = p.get("alpha")
+        hybrid = p.get("hybrid")
+        return self.svc.rag_search(
+            str(p.get("query") or p.get("q") or ""),
+            top_k=int(p.get("top_k") or p.get("limit") or 5),
+            alpha=float(alpha) if alpha is not None and str(alpha) != "" else None,
+            hybrid=bool(hybrid) if hybrid is not None else None,
+        )
+
+    def _handle_rag_ask(self, p: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.rag_ask(
+            str(p.get("question") or p.get("query") or ""),
+            top_k=int(p.get("top_k") or p.get("limit") or 5),
+        )
+
     def _bind(self, server: Any) -> None:
         routes = (
             (cfgmod.API_INFO, self._handle_info),
@@ -244,6 +276,10 @@ class WikiLFService:
             (cfgmod.API_STATS, self._handle_stats),
             (cfgmod.API_RECENT, self._handle_recent),
             (cfgmod.API_DEMO, self._handle_demo),
+            (cfgmod.API_RAG_STATUS, self._handle_rag_status),
+            (cfgmod.API_RAG_SYNC, self._handle_rag_sync),
+            (cfgmod.API_RAG_SEARCH, self._handle_rag_search),
+            (cfgmod.API_RAG_ASK, self._handle_rag_ask),
         )
         side_input = _accepts_with_input(server.expose)
         if not side_input:

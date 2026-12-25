@@ -250,7 +250,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; padding
 details summary { cursor: pointer; color: var(--text-soft); font-size: 13px; margin-top: 8px; }
 
 /* ---------- demo data card (v0.2) ---------- */
-.demo-card { margin-bottom: 20px; }
+.demo-card, .rag-card { margin-bottom: 20px; }
 .demo-head h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .demo-desc { color: var(--text-soft); font-size: 14px; margin: 0 0 12px; }
 .demo-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }

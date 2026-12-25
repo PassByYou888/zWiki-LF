@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 SERVICE_APP_NAME = "Wiki"
 SERVICE_DESCRIPTION = "zWiki-LF wiki system (web UI + revisions + external submission queue)"
 DEFAULT_ENDPOINT = "ipc:wiki"
-DEFAULT_VERSION = "0.2.0"
+DEFAULT_VERSION = "0.3.0"
 SERVICE_NAME = "zWiki-LF"
 
 API_INFO = "wiki.info"
@@ -33,6 +33,11 @@ API_DIFF = "wiki.diff"
 API_STATS = "wiki.stats"
 API_RECENT = "wiki.recent"
 API_DEMO = "wiki.demo"
+# Z-AgentHub RAG collaboration (optional; Wiki runs standalone when rag.base_url is empty)
+API_RAG_STATUS = "wiki.rag_status"
+API_RAG_SYNC = "wiki.rag_sync"
+API_RAG_SEARCH = "wiki.rag_search"
+API_RAG_ASK = "wiki.rag_ask"
 
 ALL_APIS = (
     API_INFO,
@@ -55,7 +60,28 @@ ALL_APIS = (
     API_STATS,
     API_RECENT,
     API_DEMO,
+    API_RAG_STATUS,
+    API_RAG_SYNC,
+    API_RAG_SEARCH,
+    API_RAG_ASK,
 )
+
+DEFAULT_RAG = {
+    # Empty base_url = standalone Wiki (no RAG required). When set, e.g.
+    # "http://127.0.0.1:19200", the Wiki can cooperate with Z-AgentHub RAG/Weaver.
+    "base_url": "",
+    # Z-AgentHub HTTP bearer token (or "env:Z_AGENTHUB_TOKEN"). Operator/admin role
+    # is needed for sync/ask; viewer is enough for status/search.
+    "token": "",
+    "timeout_s": 8,
+    # When true, every created/updated Wiki page is best-effort pushed to RAG
+    # (never blocks or fails the Wiki save). Off by default.
+    "auto_push": False,
+    # URL written into the page metadata block sent to RAG (for traceability).
+    "wiki_url": "",
+    # Default category used when Wiki submits text back to the Wiki queue via RAG.
+    "category": "z-agenthub",
+}
 
 
 def find_root() -> str:
@@ -81,6 +107,8 @@ def default_config() -> Dict[str, Any]:
         "allow_direct_put": True,
         # "" = off, "append" = add demo data when the service starts, "reset" = use demo data only
         "demo_on_start": "",
+        # Optional Z-AgentHub RAG collaboration; see DEFAULT_RAG
+        "rag": dict(DEFAULT_RAG),
     }
 
 
@@ -108,6 +136,46 @@ def load_config(path: Optional[str] = None) -> Dict[str, Any]:
     cfg["db_path"] = os.path.join(cfg["data_dir"], "wiki.db")
     cfg["root"] = root
     return cfg
+
+
+def _as_bool(value: Any, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return str(value).strip().lower() in ("1", "true", "yes", "on", "y")
+
+
+def resolve_token(value: Any) -> str:
+    """Allow a plain token or an "env:NAME" reference."""
+    text = str(value or "").strip()
+    if text.startswith("env:"):
+        return os.environ.get(text[4:].strip(), "").strip()
+    return text
+
+
+def rag_settings(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize the optional `rag` section used for Z-AgentHub cooperation."""
+    raw = cfg.get("rag") if isinstance(cfg, dict) else None
+    section: Dict[str, Any] = raw if isinstance(raw, dict) else {}
+    merged = dict(DEFAULT_RAG)
+    merged.update(section)
+    try:
+        timeout = float(merged.get("timeout_s") or DEFAULT_RAG["timeout_s"])
+    except (TypeError, ValueError):
+        timeout = float(DEFAULT_RAG["timeout_s"])
+    timeout = max(0.5, min(60.0, timeout))
+    category = str(merged.get("category") or DEFAULT_RAG["category"]).strip() or DEFAULT_RAG["category"]
+    return {
+        "base_url": str(merged.get("base_url") or "").strip().rstrip("/"),
+        "token": resolve_token(merged.get("token")),
+        "timeout_s": timeout,
+        "auto_push": _as_bool(merged.get("auto_push"), False),
+        "wiki_url": str(merged.get("wiki_url") or "").strip().rstrip("/"),
+        "category": category,
+    }
 
 
 def ensure_runtime_dirs(cfg: Dict[str, Any]) -> None:
