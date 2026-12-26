@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 APP_NAME = "zWiki-LF"
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 MODEL_ID = "qwen3-0.6b"
 MODEL_FILE = "Qwen3-0.6B-Q8_0.gguf"
 MODEL_SIZE = 639446688
@@ -512,7 +512,8 @@ class InstallerEngine:
         if name == "wiki":
             args = [str(self.python), "-X", "utf8", str(self.app_dir / "wiki_lf_service.py"),
                     "--config", str(self.service_cfg_path)]
-            if allow_demo and not self.install_cfg.get("demo_loaded"):
+            need_demo = bool(allow_demo and (not self.install_cfg.get("demo_loaded") or not self.install_cfg.get("demo_bilingual_loaded")))
+            if need_demo:
                 args.append("--demo")
             env["PYTHONPATH"] = os.pathsep.join([str(self.app_dir / "src"), str(self.app_dir)])
             env["ZWIKI_LF_SKIP_LOCAL"] = "1"
@@ -521,8 +522,9 @@ class InstallerEngine:
             if not self.wait_healthy("wiki", 60, log_cb):
                 tail = self._log_tail("wiki_service.log")
                 raise RuntimeError("zWiki-LF 服务启动失败。\n" + tail)
-            if allow_demo and not self.install_cfg.get("demo_loaded"):
+            if need_demo:
                 self.install_cfg["demo_loaded"] = True
+                self.install_cfg["demo_bilingual_loaded"] = True
                 self.save_install_cfg()
             return True
 
@@ -758,33 +760,232 @@ class InstallerEngine:
         webbrowser.open(f"http://127.0.0.1:{int(self.ports['wiki'])}/")
 
 
-def compute_mcp_config(st: dict) -> str:
-    tokens = st.get("tokens") or {}
-    endpoints = st.get("endpoints") or {}
-    hub_url = endpoints.get("hub_mcp")
-    wiki_url = endpoints.get("wiki_mcp")
-    data = {
-        "mcpServers": {
-            "zWiki-LF-Hub": {
-                "type": "http",
-                "url": hub_url,
-                "headers": {"Authorization": "Bearer " + tokens.get("hub_admin", "")},
-            },
-            "zWiki-LF-Direct": {
-                "type": "http",
-                "url": wiki_url,
-                "headers": {"Authorization": "Bearer " + tokens.get("wiki_mcp", "")},
-            },
-        }
-    }
-    return json.dumps(data, ensure_ascii=False, indent=2)
+# ---------------------------------------------------------------- i18n texts
+CC_TEXT = {
+    "root_title": ("zWiki-LF 控制中心  v{version}", "zWiki-LF Control Center  v{version}"),
+    "header_title": ("zWiki-LF 控制中心", "zWiki-LF Control Center"),
+    "header_sub": (
+        "Wiki 信息系统 · 一键服务器 / 桌面内置编辑器 / Web UI 编辑 / MCP 外部智能体 · v{version}",
+        "Wiki information system · one-click server / desktop editor / Web UI editing / MCP agents · v{version}",
+    ),
+    "pill_checking": ("● 正在检查服务状态", "● Checking services"),
+    "pill_running": ("● {running}/4 服务运行中", "● {running}/4 services running"),
+    "pill_stopped": ("● 服务未启动", "● Services stopped"),
+    "lang_zh": ("中文", "中文"),
+    "lang_en": ("EN", "EN"),
+    "card_wiki_title": ("zWiki-LF 服务", "zWiki-LF Server"),
+    "card_wiki_sub": ("Web UI · LingoFuse · MCP", "Web UI · LingoFuse · MCP"),
+    "card_llama_title": ("本地大语言模型", "Local LLM"),
+    "card_llama_sub": ("llama.cpp · Qwen3-0.6B", "llama.cpp · Qwen3-0.6B"),
+    "card_hub_title": ("Z-AgentHub MCP", "Z-AgentHub MCP"),
+    "card_hub_sub": ("外部 AI 智能体入口", "External AI agent entry"),
+    "card_relay_title": ("OpenAI 兼容网关", "OpenAI-compatible Gateway"),
+    "card_relay_sub": ("本地对话 + Wiki 工具", "Local chat + Wiki tools"),
+    "checking": ("检查中…", "Checking…"),
+    "running": ("运行中", "Running"),
+    "stopped": ("未运行", "Stopped"),
+    "btn_start": ("▶  一键启动全部服务", "▶  Start all services"),
+    "btn_stop": ("■  停止全部服务", "■  Stop all services"),
+    "btn_refresh": ("刷新状态", "Refresh status"),
+    "btn_open_data": ("打开数据目录", "Open data folder"),
+    "btn_open_logs": ("打开日志目录", "Open logs folder"),
+    "status_idle": (
+        "点击「一键启动全部服务」；首次运行会自动下载模型后启动全部组件。",
+        "Click “Start all services”. The first run downloads the model automatically, then starts every component.",
+    ),
+    "model_title": ("本地大语言模型", "Local large language model"),
+    "model_desc": (
+        "Qwen3-0.6B · Q8_0 · 约 610 MB · 下载后即可本地对话与驱动外部智能体",
+        "Qwen3-0.6B · Q8_0 · about 610 MB · enables local chat and agent workflows after download",
+    ),
+    "model_checking": ("检查模型文件…", "Checking model file…"),
+    "model_ready": ("✓ 模型已就绪（大小校验通过）", "✓ Model ready (size verified)"),
+    "model_missing": ("模型尚未下载", "Model not downloaded yet"),
+    "model_incomplete": ("模型文件不完整，需要重新下载", "Model file is incomplete; download again"),
+    "model_target": ("目标：{name}（约 610 MB）", "Target: {name} (about 610 MB)"),
+    "model_detail": ("{name} · {mb} MB", "{name} · {mb} MB"),
+    "btn_download": ("下载 / 校验模型", "Download / verify model"),
+    "btn_downloading": ("正在下载…", "Downloading…"),
+    "model_hint": ("支持断点续传与双源兜底", "Resumable download with two fallback mirrors"),
+    "log_title": ("控制中心日志", "Control center log"),
+    "usage_title": ("三种使用方式", "Three ways to use it"),
+    "usage_desc": (
+        "服务与工具共享同一个 Wiki 数据库和 LingoFuse / MCP 接口；可一起运行，也可分别启动。",
+        "Services and tools share one Wiki database plus LingoFuse / MCP interfaces; run them together or separately.",
+    ),
+    "sec1_title": ("① 图形界面 + 内置编辑器", "① Desktop GUI + built-in editor"),
+    "sec1_desc": (
+        "启动桌面端 zWiki Studio 直接浏览、编辑 Markdown 并保存修订；提交台与审核台组成完整的离线创作流程。",
+        "Open zWiki Studio to browse, edit Markdown and save revisions; Submitter and Review complete the offline authoring flow.",
+    ),
+    "tool_label_studio": ("zWiki Studio（内置编辑器）", "zWiki Studio (built-in editor)"),
+    "tool_label_submitter": ("zWiki 提交台", "zWiki Submitter"),
+    "tool_label_review": ("zWiki 审核台", "zWiki Review"),
+    "btn_studio": ("打开 Studio 编辑器", "Open Studio editor"),
+    "btn_submitter": ("提交台", "Submitter"),
+    "btn_review": ("审核台", "Review"),
+    "sec2_title": ("② Web UI 编辑工具（桌面 & 手机）", "② Web UI editor (desktop & mobile)"),
+    "sec2_desc": (
+        "浏览器打开即可搜索、新建、编辑、实时预览、草稿恢复与冲突保护；手机连同一 Wi-Fi 使用下方地址。",
+        "Open in any browser to search, create, edit, preview, recover drafts and avoid conflicts; connect a phone on the same Wi-Fi with the address below.",
+    ),
+    "phone_init": ("手机地址：启动服务后显示", "Mobile URL: shown after services start"),
+    "phone_line": ("手机访问（同一 Wi-Fi）：{url}", "Mobile access (same Wi-Fi): {url}"),
+    "btn_open_web": ("打开 Wiki 首页", "Open Wiki home"),
+    "btn_new_page": ("在线新建页面", "Create a page"),
+    "btn_console": ("维护台 /console", "MCP console /console"),
+    "btn_copy_phone": ("复制手机地址", "Copy mobile URL"),
+    "sec3_title": ("③ 外部 AI 智能体（Z-AgentHub MCP）", "③ External AI agents (Z-AgentHub MCP)"),
+    "sec3_desc": (
+        "外部智能体连接 Z-AgentHub 的 /mcp，即可调用 21 个 Wiki MCP 工具；OpenAI 兼容网关让普通聊天客户端直接使用本地模型 + Wiki 工具。",
+        "Connect an external agent to Z-AgentHub /mcp to call all 21 Wiki MCP tools; the OpenAI-compatible gateway lets ordinary chat clients use the local model with Wiki tools.",
+    ),
+    "hub_init": ("Z-AgentHub MCP：等待配置", "Z-AgentHub MCP: waiting for configuration"),
+    "relay_init": ("OpenAI 兼容网关：等待配置", "OpenAI-compatible gateway: waiting for configuration"),
+    "model_line_init": ("本地模型：qwen3-0.6b", "Local model: qwen3-0.6b"),
+    "hub_line": (
+        "Z-AgentHub MCP：{url}   （Bearer Token 可用「复制 MCP 配置」获取）",
+        "Z-AgentHub MCP: {url}   (use “Copy MCP config” for the Bearer token)",
+    ),
+    "relay_line": (
+        "OpenAI 兼容网关：{url}   ·   模型 {model}",
+        "OpenAI-compatible gateway: {url}   ·   model {model}",
+    ),
+    "model_line": (
+        "本地 llama：{url}   ·   别名 {model}",
+        "Local llama: {url}   ·   alias {model}",
+    ),
+    "btn_copy_mcp": ("复制 MCP 配置 JSON", "Copy MCP config JSON"),
+    "btn_open_hub": ("打开 Z-AgentHub 控制台", "Open Z-AgentHub console"),
+    "btn_copy_api": ("复制模型调用示例", "Copy model API sample"),
+    "note": (
+        "提示：首次运行会自动下载模型；下载完成后自动启动全部服务并打开 Wiki。关闭本窗口不会停止后台服务。",
+        "Tip: the first run downloads the model automatically; once ready, all services start and the Wiki opens. Closing this window does not stop background services.",
+    ),
+    "btn_stop_exit": ("停止全部并退出", "Stop all & exit"),
+    "downloading_pct": ("正在下载模型… {pct}%", "Downloading model… {pct}%"),
+    "download_ok": ("模型下载并校验完成", "Model downloaded and verified"),
+    "download_fail": ("模型下载未完成", "Model download did not complete"),
+    "model_is_ready": ("模型已就绪。", "Model is ready."),
+    "model_already": ("模型已存在且大小校验通过，无需重复下载", "Model exists and passed the size check; no download needed"),
+    "model_prepare": ("准备下载模型…", "Preparing model download…"),
+    "status_downloading": ("正在下载模型，请保持网络连接…", "Downloading the model; keep the network connected…"),
+    "status_model_done": ("模型下载完成，正在启动全部服务…", "Model downloaded; starting all services…"),
+    "status_model_fail": (
+        "模型下载失败，请检查网络后重试；Wiki 服务仍可单独启动。",
+        "Model download failed; check the network and retry. The Wiki server can still start alone.",
+    ),
+    "start_wait": ("正在启动服务，请稍候…", "Starting services…"),
+    "start_ok": (
+        "✓ 服务已启动：可打开 Web UI、Studio 编辑器，或让外部智能体连接 Z-AgentHub MCP。",
+        "✓ Services started: open the Web UI, zWiki Studio, or connect an external agent to Z-AgentHub MCP.",
+    ),
+    "start_partial": ("部分服务未启动，请查看日志。", "Some services did not start; check the log."),
+    "stop_wait": ("正在停止服务…", "Stopping services…"),
+    "stopped_msg": ("全部服务已停止。", "All services stopped."),
+    "busy_wait": ("当前有任务进行中，请稍候再停止。", "A task is in progress; wait before stopping."),
+    "stop_exit_wait": ("正在停止全部服务并退出…", "Stopping all services and exiting…"),
+    "refresh_wait": ("正在刷新状态…", "Refreshing status…"),
+    "refresh_done": ("状态已刷新", "Status refreshed"),
+    "opening_web_wait": ("Wiki 服务尚未启动，先启动服务…", "Wiki server is not running; starting it first…"),
+    "tool_missing_title": ("缺少工具", "Missing tool"),
+    "tool_missing_msg": ("未找到 {exe}，请重新安装 zWiki-LF。", "Could not find {exe}; reinstall zWiki-LF."),
+    "tool_wait": ("Wiki 服务尚未启动，先启动服务再打开 {label}…", "Wiki server is not running; starting it before opening {label}…"),
+    "tool_opened": ("已打开 {label}", "Opened {label}"),
+    "copied": ("已复制：{note}", "Copied: {note}"),
+    "copy_failed": ("复制失败：{err}", "Copy failed: {err}"),
+    "copied_mcp": ("Z-AgentHub MCP 与 Wiki 直连 MCP 配置 JSON", "Z-AgentHub MCP + direct Wiki MCP config JSON"),
+    "copied_api": ("OpenAI 兼容网关调用示例", "OpenAI-compatible gateway API sample"),
+    "copied_phone": ("手机访问地址", "Mobile access URL"),
+    "open_dir_failed": ("无法打开目录：", "Could not open folder: "),
+    "log_started": ("zWiki-LF 控制中心 v{version} 已启动", "zWiki-LF Control Center v{version} started"),
+    "log_install_dir": ("安装目录：{path}", "Install folder: {path}"),
+    "log_data_dir": ("数据目录：{path}", "Data folder: {path}"),
+    "log_model_ready": (
+        "检测到本地模型已就绪；点击「一键启动全部服务」即可使用。",
+        "Local model detected; click “Start all services” to use it.",
+    ),
+    "log_model_missing": (
+        "未检测到模型。首次运行将自动下载 Qwen3-0.6B（约 610 MB），完成后自动启动全部服务。",
+        "No local model found. The first run downloads Qwen3-0.6B (about 610 MB) and then starts all services.",
+    ),
+    "dl_confirm_title": ("模型正在下载", "Model is downloading"),
+    "dl_confirm_exit": (
+        "模型仍在下载，确定停止下载并停止全部服务后退出？",
+        "The model is still downloading. Stop downloading and all services, then exit?",
+    ),
+    "dl_confirm_close": (
+        "模型正在下载，关闭窗口不会中断后台下载。确定关闭控制中心？",
+        "The model is downloading; closing this window will not stop the background download. Close the control center?",
+    ),
+    "start_error": ("启动异常：", "Start error: "),
+    "stop_error": ("停止异常：", "Stop error: "),
+    "download_error": ("下载异常：", "Download error: "),
+    "lang_switched": ("界面语言：", "Interface language: "),
+}
+
+
+def _cc_pretty_path(p: Any) -> str:
+    s = str(p)
+    for var in ("LOCALAPPDATA", "APPDATA", "USERPROFILE"):
+        v = os.environ.get(var, "")
+        if v and s.lower().startswith(v.lower()):
+            return "%" + var + "%" + s[len(v):]
+    return s
+
+
+def _cc_default_lang() -> str:
+    if os.name == "nt":
+        try:
+            ui_lang = int(ctypes.windll.kernel32.GetUserDefaultUILanguage()) & 0x3FF
+            return "zh-CN" if ui_lang == 0x0004 else "en"
+        except Exception:
+            pass
+    try:
+        import locale
+        loc = (locale.getdefaultlocale()[0] or "").lower()
+        return "zh-CN" if loc.startswith("zh") else "en"
+    except Exception:
+        return "zh-CN"
+
+
+def _cc_load_lang(engine: InstallerEngine, explicit: str = "") -> str:
+    def norm(v: str) -> str:
+        v = (v or "").strip().lower()
+        if v in ("en", "en-us", "en-gb"):
+            return "en"
+        if v in ("zh", "zh-cn", "zh-hans"):
+            return "zh-CN"
+        return ""
+    v = norm(explicit)
+    if v:
+        return v
+    path = engine.user_dir / "control_center_ui.json"
+    try:
+        if path.is_file():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            v = norm(str(data.get("lang", "")))
+            if v:
+                return v
+    except Exception:
+        pass
+    return _cc_default_lang()
+
+
+def _cc_save_lang(engine: InstallerEngine, lang: str) -> None:
+    try:
+        _safe_write_json(engine.user_dir / "control_center_ui.json", {"lang": lang})
+    except Exception:
+        pass
 
 
 # ====================================================================== GUI
-def run_gui(engine: InstallerEngine, first_run: bool = False):
+def run_gui(engine: InstallerEngine, first_run: bool = False, lang: str = ""):
     import tkinter as tk
     from tkinter import messagebox, ttk
+
     ui = SimpleNamespace()
+    ui.lang = _cc_load_lang(engine, lang)
 
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
@@ -795,20 +996,28 @@ def run_gui(engine: InstallerEngine, first_run: bool = False):
     if not icons_dir.is_dir():
         icons_dir = engine.install_root / "installer" / "icons"
 
-    BG = "#f1f5f9"
+    BG = "#f6f7fb"
     CARD = "#ffffff"
-    BORDER = "#dbe3ef"
+    BORDER = "#e5e7eb"
     NAVY = "#0f172a"
     MUTED = "#64748b"
-    PRIMARY = "#2563eb"
+    PRIMARY = "#4f46e5"
+    PRIMARY_DARK = "#4338ca"
+    SOFT = "#eef2ff"
     GREEN = "#16a34a"
     AMBER = "#d97706"
     RED = "#dc2626"
+    FONT = "Microsoft YaHei UI"
+
+    def T(key: str, **kw) -> str:
+        zh, en = CC_TEXT[key]
+        s = en if ui.lang == "en" else zh
+        return s.format(**kw) if kw else s
 
     root = tk.Tk()
-    root.title(f"zWiki-LF 控制中心  v{VERSION}")
-    root.geometry("1220x900")
-    root.minsize(1080, 760)
+    root.title(T("root_title", version=VERSION))
+    root.geometry("1240x920")
+    root.minsize(1100, 800)
     root.configure(bg=BG)
     try:
         root.iconbitmap(default=str(icons_dir / "zwiki_control.ico"))
@@ -837,183 +1046,228 @@ def run_gui(engine: InstallerEngine, first_run: bool = False):
         pass
     style.configure("TProgressbar", troughcolor="#e2e8f0", background=PRIMARY, thickness=10)
 
-    # ---------------- header
-    header = tk.Frame(root, bg="#1d4ed8", height=86)
+    # ---------------- language-aware widget registry
+    reg_widgets: List[tuple] = []
+    reg_vars: List[tuple] = []
+
+    def reg(widget, key: str):
+        reg_widgets.append((widget, key))
+        return widget
+
+    def reg_label(parent, key: str, **kw):
+        lbl = tk.Label(parent, text=T(key), **kw)
+        reg(lbl, key)
+        return lbl
+
+    def reg_button(parent, key: str, command, **kw):
+        btn = tk.Button(parent, text=T(key), command=command, **kw)
+        reg(btn, key)
+        return btn
+
+    # ---------------- header (white, indigo accent, language toggle, pill)
+    header = tk.Frame(root, bg=CARD, height=80, highlightbackground=BORDER, highlightthickness=0)
     header.pack(fill="x")
     header.pack_propagate(False)
+    tk.Frame(header, bg=PRIMARY, width=6).pack(side="left", fill="y")
     brand_icon = load_icon("zwiki_control", 4)
     if brand_icon:
-        tk.Label(header, image=brand_icon, bg="#1d4ed8").pack(side="left", padx=(22, 10), pady=10)
-    head_text = tk.Frame(header, bg="#1d4ed8")
-    head_text.pack(side="left", fill="y", pady=11)
-    tk.Label(head_text, text="zWiki-LF 控制中心", font=("Microsoft YaHei UI", 19, "bold"),
-             fg="#ffffff", bg="#1d4ed8").pack(anchor="w")
-    tk.Label(head_text, text=f"Wiki 信息系统 · 一键服务器 / 桌面内置编辑器 / Web UI 编辑 / MCP 外部智能体 · v{VERSION}",
-             font=("Microsoft YaHei UI", 9), fg="#dbeafe", bg="#1d4ed8").pack(anchor="w", pady=(2, 0))
-    ui.pill_var = tk.StringVar(value="● 正在检查服务状态")
-    pill = tk.Label(header, textvariable=ui.pill_var, font=("Microsoft YaHei UI", 10, "bold"),
-                    fg="#ffffff", bg="#1e40af", padx=14, pady=7)
-    pill.pack(side="right", padx=22)
+        tk.Label(header, image=brand_icon, bg=CARD).pack(side="left", padx=(20, 12))
+    head_text = tk.Frame(header, bg=CARD)
+    head_text.pack(side="left", fill="y", pady=12)
+    reg_label(head_text, "header_title", font=(FONT, 19, "bold"), fg=NAVY, bg=CARD).pack(anchor="w")
+    reg_label(head_text, "header_sub", font=(FONT, 9), fg=MUTED, bg=CARD).pack(anchor="w", pady=(3, 0))
+
+    header_right = tk.Frame(header, bg=CARD)
+    header_right.pack(side="right", padx=22)
+    ui.pill_var = tk.StringVar(value=T("pill_checking"))
+    pill = tk.Label(header_right, textvariable=ui.pill_var, font=(FONT, 10, "bold"),
+                    fg=PRIMARY, bg=SOFT, padx=14, pady=7)
+    pill.pack(side="right", padx=(14, 0))
+    ui.btn_lang_en = tk.Button(header_right, text="EN", command=lambda: set_lang("en"),
+                               bg=CARD, fg=MUTED, activebackground=SOFT, activeforeground=PRIMARY,
+                               relief="flat", bd=0, padx=10, pady=6, font=(FONT, 9, "bold"),
+                               cursor="hand2", highlightthickness=0)
+    ui.btn_lang_en.pack(side="right")
+    ui.btn_lang_zh = tk.Button(header_right, text="中文", command=lambda: set_lang("zh-CN"),
+                               bg=CARD, fg=MUTED, activebackground=SOFT, activeforeground=PRIMARY,
+                               relief="flat", bd=0, padx=10, pady=6, font=(FONT, 9, "bold"),
+                               cursor="hand2", highlightthickness=0)
+    ui.btn_lang_zh.pack(side="right")
 
     body = tk.Frame(root, bg=BG)
-    body.pack(fill="both", expand=True, padx=16, pady=(12, 8))
+    body.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
     # ---------------- service status cards
     cards_row = tk.Frame(body, bg=BG)
     cards_row.pack(fill="x")
     cards: Dict[str, Dict[str, Any]] = {}
     service_meta = [
-        ("wiki", "zWiki-LF 服务", "Web UI · LingoFuse · MCP", PRIMARY),
-        ("llama", "本地大语言模型", "llama.cpp · Qwen3-0.6B", "#f43f5e"),
-        ("hub", "Z-AgentHub MCP", "外部 AI 智能体入口", "#16a34a"),
-        ("relay", "OpenAI 兼容网关", "本地对话 + Wiki 工具", "#7c3aed"),
+        ("wiki", PRIMARY),
+        ("llama", "#e11d48"),
+        ("hub", "#16a34a"),
+        ("relay", "#7c3aed"),
     ]
-    for idx, (key, title, sub, color) in enumerate(service_meta):
+    for idx, (key, color) in enumerate(service_meta):
         card = tk.Frame(cards_row, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         card.grid(row=0, column=idx, sticky="nsew", padx=(0 if idx == 0 else 10, 0))
         cards_row.grid_columnconfigure(idx, weight=1, uniform="cards")
+        tk.Frame(card, bg=color, height=4).pack(fill="x")
         top = tk.Frame(card, bg=CARD)
-        top.pack(fill="x", padx=14, pady=(12, 2))
+        top.pack(fill="x", padx=14, pady=(10, 2))
         dot = tk.Label(top, text="●", font=("Segoe UI", 13), fg="#94a3b8", bg=CARD)
         dot.pack(side="left")
-        tk.Label(top, text=title, font=("Microsoft YaHei UI", 10, "bold"), fg=NAVY, bg=CARD).pack(side="left", padx=(6, 0))
-        status_lbl = tk.Label(card, text="检查中…", font=("Microsoft YaHei UI", 9), fg=MUTED, bg=CARD, anchor="w")
-        status_lbl.pack(fill="x", padx=14, pady=(0, 2))
-        tk.Label(card, text=sub, font=("Microsoft YaHei UI", 8), fg=MUTED, bg=CARD, anchor="w").pack(fill="x", padx=14, pady=(0, 12))
+        title_lbl = reg_label(top, f"card_{key}_title", font=(FONT, 10, "bold"), fg=NAVY, bg=CARD)
+        title_lbl.pack(side="left", padx=(6, 0))
+        status_lbl = tk.Label(card, text=T("checking"), font=(FONT, 9), fg=MUTED, bg=CARD, anchor="w")
+        status_lbl.pack(fill="x", padx=14, pady=(0, 1))
+        reg_label(card, f"card_{key}_sub", font=(FONT, 8), fg=MUTED, bg=CARD, anchor="w").pack(
+            fill="x", padx=14, pady=(0, 10))
         cards[key] = {"dot": dot, "status": status_lbl, "color": color}
 
     # ---------------- action bar
     bar = tk.Frame(body, bg=BG)
-    bar.pack(fill="x", pady=(8, 8))
-    ui.status_var = tk.StringVar(value="点击「一键启动全部服务」；首次运行会自动下载模型后启动全部组件。")
+    bar.pack(fill="x", pady=(10, 8))
+    ui.status_var = tk.StringVar(value=T("status_idle"))
 
-    def flat_btn(parent, text, command, bg, fg="#ffffff", **kw):
-        return tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=bg,
-                         activeforeground=fg, relief="flat", bd=0, padx=16, pady=8,
-                         font=("Microsoft YaHei UI", 10, "bold"), cursor="hand2", **kw)
+    def flat_btn(parent, key, command, bg, fg="#ffffff", **kw):
+        b = tk.Button(parent, text=T(key), command=command, bg=bg, fg=fg, activebackground=bg,
+                      activeforeground=fg, relief="flat", bd=0, padx=16, pady=8,
+                      font=(FONT, 10, "bold"), cursor="hand2", **kw)
+        reg(b, key)
+        return b
 
-    ui.btn_start = flat_btn(bar, "▶  一键启动全部服务", lambda: None, PRIMARY)
+    ui.btn_start = flat_btn(bar, "btn_start", lambda: None, PRIMARY)
     ui.btn_start.pack(side="left")
-    ui.btn_stop = flat_btn(bar, "■  停止全部服务", lambda: None, "#475569")
+    ui.btn_stop = flat_btn(bar, "btn_stop", lambda: None, "#475569")
     ui.btn_stop.pack(side="left", padx=(10, 0))
-    flat_btn(bar, "刷新状态", lambda: None, "#e2e8f0", fg=NAVY).pack(side="left", padx=(10, 0))
-    flat_btn(bar, "打开数据目录", lambda: open_path(engine.user_dir), "#e2e8f0", fg=NAVY).pack(side="left", padx=(10, 0))
-    flat_btn(bar, "打开日志目录", lambda: open_path(engine.log_dir), "#e2e8f0", fg=NAVY).pack(side="left", padx=(10, 0))
+    flat_btn(bar, "btn_refresh", lambda: None, "#e2e8f0", fg=NAVY).pack(side="left", padx=(10, 0))
+    flat_btn(bar, "btn_open_data", lambda: None, "#e2e8f0", fg=NAVY).pack(side="left", padx=(10, 0))
+    flat_btn(bar, "btn_open_logs", lambda: None, "#e2e8f0", fg=NAVY).pack(side="left", padx=(10, 0))
 
     # ---------------- main columns
     cols = tk.Frame(body, bg=BG)
     cols.pack(fill="both", expand=True)
-    cols.grid_columnconfigure(0, weight=0, minsize=365)
+    cols.grid_columnconfigure(0, weight=0, minsize=380)
     cols.grid_columnconfigure(1, weight=1)
     cols.grid_rowconfigure(0, weight=1)
 
-    left = tk.Frame(cols, bg=BG)
+    left = tk.Frame(cols, bg=BG, width=380)
     left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+    left.grid_propagate(False)
     right = tk.Frame(cols, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
     right.grid(row=0, column=1, sticky="nsew")
 
     # model card
     model_card = tk.Frame(left, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
     model_card.pack(fill="x")
-    tk.Label(model_card, text="本地大语言模型", font=("Microsoft YaHei UI", 11, "bold"), fg=NAVY, bg=CARD).pack(anchor="w", padx=16, pady=(14, 2))
-    tk.Label(model_card, text="Qwen3-0.6B · Q8_0 · 约 610 MB · 下载后即可本地对话与驱动外部智能体",
-             font=("Microsoft YaHei UI", 9), fg=MUTED, bg=CARD, wraplength=320, justify="left").pack(anchor="w", padx=16)
-    ui.model_var = tk.StringVar(value="检查模型文件…")
-    tk.Label(model_card, textvariable=ui.model_var, font=("Microsoft YaHei UI", 9, "bold"), fg=NAVY, bg=CARD, anchor="w").pack(fill="x", padx=16, pady=(10, 4))
+    reg_label(model_card, "model_title", font=(FONT, 11, "bold"), fg=NAVY, bg=CARD).pack(
+        anchor="w", padx=16, pady=(12, 2))
+    reg_label(model_card, "model_desc", font=(FONT, 9), fg=MUTED, bg=CARD,
+              wraplength=330, justify="left").pack(anchor="w", padx=16)
+    ui.model_var = tk.StringVar(value=T("model_checking"))
+    tk.Label(model_card, textvariable=ui.model_var, font=(FONT, 9, "bold"), fg=NAVY, bg=CARD,
+             anchor="w").pack(fill="x", padx=16, pady=(8, 4))
     ui.model_bar = ttk.Progressbar(model_card, style="TProgressbar", maximum=100, mode="determinate")
     ui.model_bar.pack(fill="x", padx=16, pady=(0, 4))
     ui.model_detail = tk.StringVar(value="")
-    tk.Label(model_card, textvariable=ui.model_detail, font=("Microsoft YaHei UI", 8), fg=MUTED, bg=CARD, anchor="w").pack(fill="x", padx=16)
+    tk.Label(model_card, textvariable=ui.model_detail, font=(FONT, 8), fg=MUTED, bg=CARD,
+             anchor="w").pack(fill="x", padx=16)
     model_btns = tk.Frame(model_card, bg=CARD)
-    model_btns.pack(fill="x", padx=16, pady=(8, 14))
+    model_btns.pack(fill="x", padx=16, pady=(8, 12))
     dl_icon = load_icon("zwiki_llama", 8)
-    ui.btn_download = tk.Button(model_btns, text="下载 / 校验模型", image=dl_icon, compound="left",
-                                  command=lambda: None, bg="#eff6ff", fg=PRIMARY,
-                                  activebackground="#dbeafe", activeforeground=PRIMARY, relief="flat",
-                                  bd=0, padx=12, pady=7, font=("Microsoft YaHei UI", 9, "bold"), cursor="hand2")
+    ui.btn_download = tk.Button(model_btns, text=T("btn_download"), image=dl_icon, compound="left",
+                                command=lambda: None, bg=SOFT, fg=PRIMARY,
+                                activebackground="#dbeafe", activeforeground=PRIMARY, relief="flat",
+                                bd=0, padx=12, pady=7, font=(FONT, 9, "bold"), cursor="hand2")
     ui.btn_download.pack(side="left")
-    tk.Label(model_btns, text="支持断点续传与双源兜底", font=("Microsoft YaHei UI", 8), fg=MUTED, bg=CARD).pack(side="left", padx=(10, 0))
+    reg_label(model_card, "model_hint", font=(FONT, 8), fg=MUTED, bg=CARD).pack(
+        anchor="w", padx=16, pady=(0, 12), before=model_btns)
 
     # log card
     log_card = tk.Frame(left, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
     log_card.pack(fill="both", expand=True, pady=(10, 0))
-    tk.Label(log_card, text="控制中心日志", font=("Microsoft YaHei UI", 11, "bold"), fg=NAVY, bg=CARD).pack(anchor="w", padx=16, pady=(14, 6))
+    reg_label(log_card, "log_title", font=(FONT, 11, "bold"), fg=NAVY, bg=CARD).pack(
+        anchor="w", padx=16, pady=(12, 6))
     log_wrap = tk.Frame(log_card, bg=CARD)
     log_wrap.pack(fill="both", expand=True, padx=14, pady=(0, 12))
     ui.log_text = tk.Text(log_wrap, height=12, width=34, wrap="word", bg="#f8fafc", fg="#334155",
-                            relief="flat", font=("Consolas", 9), padx=10, pady=8,
-                            highlightbackground=BORDER, highlightthickness=1)
+                          relief="flat", font=("Consolas", 9), padx=10, pady=8,
+                          highlightbackground=BORDER, highlightthickness=1)
     ui.log_text.pack(side="left", fill="both", expand=True)
     log_sb = ttk.Scrollbar(log_wrap, command=ui.log_text.yview)
     log_sb.pack(side="right", fill="y")
     ui.log_text.configure(yscrollcommand=log_sb.set, state="disabled")
 
     # ---------------- right usage panel
-    tk.Label(right, text="三种使用方式", font=("Microsoft YaHei UI", 13, "bold"), fg=NAVY, bg=CARD).pack(anchor="w", padx=20, pady=(10, 2))
-    tk.Label(right, text="服务与工具共享同一个 Wiki 数据库和 LingoFuse / MCP 接口；可一起运行，也可分别启动。",
-             font=("Microsoft YaHei UI", 9), fg=MUTED, bg=CARD, wraplength=720, justify="left").pack(anchor="w", padx=20)
+    reg_label(right, "usage_title", font=(FONT, 13, "bold"), fg=NAVY, bg=CARD).pack(
+        anchor="w", padx=20, pady=(10, 2))
+    reg_label(right, "usage_desc", font=(FONT, 9), fg=MUTED, bg=CARD, wraplength=670,
+              justify="left").pack(anchor="w", padx=20)
 
-    def section(title: str, desc: str):
+    def section(title_key: str, desc_key: str):
         box = tk.Frame(right, bg="#f8fafc", highlightbackground=BORDER, highlightthickness=1)
-        box.pack(fill="x", padx=18, pady=(7, 0))
-        tk.Label(box, text=title, font=("Microsoft YaHei UI", 10, "bold"), fg=NAVY, bg="#f8fafc").pack(anchor="w", padx=14, pady=(7, 1))
-        tk.Label(box, text=desc, font=("Microsoft YaHei UI", 9), fg=MUTED, bg="#f8fafc",
-                 wraplength=710, justify="left").pack(anchor="w", padx=14)
+        box.pack(fill="x", padx=18, pady=(5, 0))
+        reg_label(box, title_key, font=(FONT, 10, "bold"), fg=NAVY, bg="#f8fafc").pack(
+            anchor="w", padx=14, pady=(5, 0))
+        desc_lbl = reg_label(box, desc_key, font=(FONT, 9), fg=MUTED, bg="#f8fafc",
+                             wraplength=670, justify="left")
+        desc_lbl.pack(anchor="w", padx=14)
         row = tk.Frame(box, bg="#f8fafc")
-        row.pack(anchor="w", padx=14, pady=(6, 7))
-        return row
+        row.pack(anchor="w", padx=14, pady=(4, 6))
+        return row, desc_lbl
 
-    def tool_btn(row, icon_name, text, command):
+    def tool_btn(row, icon_name, text_key, command):
         icon = load_icon(icon_name, 8)
-        b = tk.Button(row, text=text, image=icon, compound="left", command=command,
+        b = tk.Button(row, text=T(text_key), image=icon, compound="left", command=command,
                       bg="#ffffff", fg=NAVY, activebackground="#eff6ff", activeforeground=PRIMARY,
                       relief="flat", bd=0, highlightbackground=BORDER, highlightthickness=1,
-                      padx=10, pady=7, font=("Microsoft YaHei UI", 9, "bold"), cursor="hand2")
+                      padx=10, pady=4, font=(FONT, 9, "bold"), cursor="hand2")
+        reg(b, text_key)
         b.pack(side="left", padx=(0, 8))
         return b
 
-    row1 = section("① 图形界面 + 内置编辑器",
-                   "启动桌面端 zWiki Studio 直接浏览、编辑 Markdown 并保存修订；提交台与审核台组成完整的离线创作流程。")
-    tool_btn(row1, "zwiki_studio", "打开 Studio 编辑器", lambda: on_open_tool("studio"))
-    tool_btn(row1, "zwiki_submitter", "提交台", lambda: on_open_tool("submitter"))
-    tool_btn(row1, "zwiki_review", "审核台", lambda: on_open_tool("review"))
+    row1, _ = section("sec1_title", "sec1_desc")
+    tool_btn(row1, "zwiki_studio", "btn_studio", lambda: on_open_tool("studio"))
+    tool_btn(row1, "zwiki_submitter", "btn_submitter", lambda: on_open_tool("submitter"))
+    tool_btn(row1, "zwiki_review", "btn_review", lambda: on_open_tool("review"))
 
-    row2 = section("② Web UI 编辑工具（桌面 & 手机）",
-                   "浏览器打开即可搜索、新建、编辑、实时预览、草稿恢复与冲突保护；手机连同一 Wi-Fi 使用下方地址。")
-    ui.phone_var = tk.StringVar(value="手机地址：启动服务后显示")
-    tk.Label(right, textvariable=ui.phone_var, font=("Microsoft YaHei UI", 8), fg=MUTED, bg=CARD).pack(anchor="w", padx=34, pady=(2, 0))
-    # buttons will be repacked inside row2 after the phone label area
-    tool_btn(row2, "zwiki_web", "打开 Wiki 首页", lambda: on_open_web())
-    tool_btn(row2, "zwiki_control", "在线新建页面", lambda: webbrowser.open(
+    row2, row2_desc = section("sec2_title", "sec2_desc")
+    ui.phone_var = tk.StringVar(value=T("phone_init"))
+    reg_vars.append((ui.phone_var, "phone_init"))
+    tk.Label(right, textvariable=ui.phone_var, font=(FONT, 8), fg=MUTED, bg=CARD).pack(
+        anchor="w", padx=34, pady=(2, 0))
+    tool_btn(row2, "zwiki_web", "btn_open_web", lambda: on_open_web())
+    tool_btn(row2, "zwiki_control", "btn_new_page", lambda: webbrowser.open(
         f"http://127.0.0.1:{int(engine.ports['wiki'])}/new"))
-    tool_btn(row2, "zwiki_server", "维护台 /console", lambda: webbrowser.open(
+    tool_btn(row2, "zwiki_server", "btn_console", lambda: webbrowser.open(
         f"http://127.0.0.1:{int(engine.ports['wiki'])}/console"))
-    tool_btn(row2, "zwiki_mcp", "复制手机地址", lambda: on_copy_phone())
+    tool_btn(row2, "zwiki_mcp", "btn_copy_phone", lambda: on_copy_phone())
 
-    row3 = section("③ 外部 AI 智能体（Z-AgentHub MCP）",
-                   "外部智能体连接 Z-AgentHub 的 /mcp，即可调用 21 个 Wiki MCP 工具；OpenAI 兼容网关让普通聊天客户端直接使用本地模型 + Wiki 工具。")
-    ui.hub_line = tk.StringVar(value="Z-AgentHub MCP：等待配置")
-    ui.relay_line = tk.StringVar(value="OpenAI 兼容网关：等待配置")
-    ui.model_line = tk.StringVar(value="本地模型：qwen3-0.6b")
-    for var in (ui.hub_line, ui.relay_line, ui.model_line):
-        tk.Label(right, textvariable=var, font=("Consolas", 9), fg="#334155", bg=CARD, anchor="w").pack(fill="x", padx=34, pady=(1, 0))
+    row3, _ = section("sec3_title", "sec3_desc")
+    ui.hub_line = tk.StringVar(value=T("hub_init"))
+    ui.relay_line = tk.StringVar(value=T("relay_init"))
+    ui.model_line = tk.StringVar(value=T("model_line_init"))
+    for var, key in ((ui.hub_line, "hub_init"), (ui.relay_line, "relay_init"), (ui.model_line, "model_line_init")):
+        reg_vars.append((var, key))
+        tk.Label(right, textvariable=var, font=("Consolas", 9), fg="#334155", bg=CARD,
+                 anchor="w").pack(fill="x", padx=34, pady=(1, 0))
     row3b = tk.Frame(right, bg=CARD)
     row3b.pack(anchor="w", padx=34, pady=(8, 0))
-    tool_btn(row3b, "zwiki_mcp", "复制 MCP 配置 JSON", lambda: on_copy_mcp())
-    tool_btn(row3b, "zwiki_agenthub", "打开 Z-AgentHub 控制台", lambda: webbrowser.open(
+    tool_btn(row3b, "zwiki_mcp", "btn_copy_mcp", lambda: on_copy_mcp())
+    tool_btn(row3b, "zwiki_agenthub", "btn_open_hub", lambda: webbrowser.open(
         f"http://127.0.0.1:{int(engine.ports['hub'])}/"))
-    tool_btn(row3b, "zwiki_llama", "复制模型调用示例", lambda: on_copy_api())
+    tool_btn(row3b, "zwiki_llama", "btn_copy_api", lambda: on_copy_api())
 
-    note = tk.Label(right, text="提示：首次运行会自动下载模型；下载完成后自动启动全部服务并打开 Wiki。关闭本窗口不会停止后台服务。",
-                    font=("Microsoft YaHei UI", 8), fg="#64748b", bg=CARD, wraplength=720, justify="left")
-    note.pack(anchor="w", padx=20, pady=(6, 1))
+    reg_label(right, "note", font=(FONT, 8), fg=MUTED, bg=CARD, wraplength=670,
+              justify="left").pack(anchor="w", padx=20, pady=(4, 0))
     footer = tk.Frame(right, bg=CARD)
-    footer.pack(fill="x", padx=20, pady=(2, 8))
-    tk.Label(footer, textvariable=ui.status_var, font=("Microsoft YaHei UI", 9), fg=MUTED, bg=CARD,
+    footer.pack(fill="x", padx=20, pady=(0, 6))
+    tk.Label(footer, textvariable=ui.status_var, font=(FONT, 9), fg=MUTED, bg=CARD,
              wraplength=560, justify="left").pack(side="left")
-    tk.Button(footer, text="停止全部并退出", command=lambda: on_stop_exit(), bg="#fee2e2", fg=RED,
-              activebackground="#fecaca", activeforeground=RED, relief="flat", bd=0,
-              padx=12, pady=7, font=("Microsoft YaHei UI", 9, "bold"), cursor="hand2").pack(side="right")
+    btn_stop_exit = reg_button(footer, "btn_stop_exit", lambda: on_stop_exit(), bg="#fee2e2", fg=RED,
+                               activebackground="#fecaca", activeforeground=RED, relief="flat", bd=0,
+                               padx=12, pady=7, font=(FONT, 9, "bold"), cursor="hand2")
+    btn_stop_exit.pack(side="right")
 
     # ---------------- state & behavior
     ui.events: "queue.Queue[tuple]" = queue.Queue()
@@ -1021,10 +1275,16 @@ def run_gui(engine: InstallerEngine, first_run: bool = False):
     ui._starting = False
     ui._downloading = False
     ui._closing = False
+    ui._last_status: Optional[dict] = None
 
     def log(msg: str):
         ts = time.strftime("%H:%M:%S")
         ui.events.put(("log", f"[{ts}] {msg}"))
+
+    def engine_log(msg: str):
+        if ui.lang == "en":
+            return
+        log(msg)
 
     def append_log(line: str):
         ui.log_text.configure(state="normal")
@@ -1032,38 +1292,76 @@ def run_gui(engine: InstallerEngine, first_run: bool = False):
         ui.log_text.see("end")
         ui.log_text.configure(state="disabled")
 
-    def yview(*args):
-        ui.log_text.yview(*args)
+    def update_lang_buttons():
+        active_bg = PRIMARY
+        for btn, code in ((ui.btn_lang_zh, "zh-CN"), (ui.btn_lang_en, "en")):
+            active = ui.lang == code
+            btn.configure(bg=active_bg if active else CARD, fg="#ffffff" if active else MUTED,
+                          activebackground=PRIMARY_DARK if active else SOFT,
+                          activeforeground="#ffffff" if active else PRIMARY)
 
-    # bind scrollbar properly
-    log_sb.configure(command=yview)
+    def apply_language():
+        root.title(T("root_title", version=VERSION))
+        for widget, key in reg_widgets:
+            try:
+                if key == "header_sub":
+                    widget.configure(text=T(key, version=VERSION))
+                else:
+                    widget.configure(text=T(key))
+            except Exception:
+                pass
+        for var, key in reg_vars:
+            if ui._last_status is None:
+                var.set(T(key))
+        if ui._downloading:
+            ui.btn_download.configure(text=T("btn_downloading"))
+        else:
+            ui.btn_download.configure(text=T("btn_download"))
+        update_lang_buttons()
+        if ui._last_status is None:
+            ui.pill_var.set(T("pill_checking"))
+        else:
+            update_status_view(ui._last_status)
+            if not (ui._starting or ui._downloading):
+                ui.status_var.set(T("status_idle"))
+
+    def set_lang(code: str):
+        if code == ui.lang:
+            return
+        ui.lang = code
+        _cc_save_lang(engine, code)
+        apply_language()
+        log(T("lang_switched") + ("English" if code == "en" else "简体中文"))
 
     def update_status_view(st: dict):
         for key, data in cards.items():
             ok = bool(st["services"][key]["ok"])
             data["dot"].configure(fg=GREEN if ok else "#94a3b8")
-            data["status"].configure(text="运行中" if ok else "未运行",
+            data["status"].configure(text=T("running") if ok else T("stopped"),
                                      fg=GREEN if ok else MUTED)
         model = st["model"]
         if model["ok"]:
-            ui.model_var.set("✓ 模型已就绪（大小校验通过）")
-            ui.model_detail.set(f"{Path(model['path']).name} · {model['size'] / (1024 * 1024):.1f} MB")
+            ui.model_var.set(T("model_ready"))
+            ui.model_detail.set(T("model_detail", name=Path(model["path"]).name,
+                                  mb=f"{model['size'] / (1024 * 1024):.1f}"))
             ui.model_bar["value"] = 100
-        else:
-            if not ui._downloading:
-                ui.model_var.set("模型尚未下载" if model["size"] == 0 else "模型文件不完整，需要重新下载")
-                ui.model_detail.set(f"目标：{Path(model['path']).name}（约 610 MB）")
-                ui.model_bar["value"] = 0 if model["size"] == 0 else min(99, 100 * model["size"] / max(1, model["expected_size"]))
+        elif not ui._downloading:
+            ui.model_var.set(T("model_missing") if model["size"] == 0 else T("model_incomplete"))
+            ui.model_detail.set(T("model_target", name=Path(model["path"]).name))
+            ui.model_bar["value"] = 0 if model["size"] == 0 else min(
+                99, 100 * model["size"] / max(1, model["expected_size"]))
         ep = st["endpoints"]
-        ui.phone_var.set("手机访问（同一 Wi-Fi）：" + ep["phone"])
-        ui.hub_line.set("Z-AgentHub MCP：" + ep["hub_mcp"] + "   （Bearer Token 可用「复制 MCP 配置」获取）")
-        ui.relay_line.set("OpenAI 兼容网关：" + ep["relay_openai"] + "   ·   模型 " + MODEL_ID)
-        ui.model_line.set("本地 llama：http://127.0.0.1:%d/v1   ·   别名 %s" % (int(st["ports"]["llama"]), MODEL_ID))
+        ui.phone_var.set(T("phone_line", url=ep["phone"]))
+        ui.hub_line.set(T("hub_line", url=ep["hub_mcp"]))
+        ui.relay_line.set(T("relay_line", url=ep["relay_openai"], model=MODEL_ID))
+        ui.model_line.set(T("model_line", url="http://127.0.0.1:%d/v1" % int(st["ports"]["llama"]),
+                            model=MODEL_ID))
         running = sum(1 for v in st["services"].values() if v["ok"])
-        ui.pill_var.set(f"● {running}/4 服务运行中" if running else "● 服务未启动")
+        ui.pill_var.set(T("pill_running", running=running) if running else T("pill_stopped"))
         ui._last_status = st
 
     ui._last_status = engine.status()
+    apply_language()
     update_status_view(ui._last_status)
 
     def poll_events():
@@ -1080,36 +1378,33 @@ def run_gui(engine: InstallerEngine, first_run: bool = False):
                     done = int(payload.get("downloaded") or 0)
                     speed = float(payload.get("speed_bps") or 0)
                     ui.model_bar["value"] = max(0, min(100, pct))
-                    ui.model_var.set(f"正在下载模型… {pct:.1f}%")
+                    ui.model_var.set(T("downloading_pct", pct=f"{pct:.1f}"))
                     ui.model_detail.set(f"{done / 1048576:.1f} / {total / 1048576:.1f} MB · {speed / 1048576:.2f} MB/s")
                 elif kind == "download_done":
                     ok, msg = payload
                     ui._downloading = False
-                    ui.btn_download.configure(state="normal", text="下载 / 校验模型")
+                    ui.btn_download.configure(state="normal", text=T("btn_download"))
+                    text_msg = T(msg) if isinstance(msg, str) and msg in CC_TEXT else str(msg)
                     if ok:
-                        append_log("✓ " + msg)
-                        ui.status_var.set("模型下载完成，正在启动全部服务…")
+                        append_log("✓ " + text_msg)
+                        ui.status_var.set(T("status_model_done"))
                         root.after(200, lambda: start_all_bg(open_browser=True))
                     else:
-                        append_log("✗ " + msg)
-                        ui.status_var.set("模型下载失败，请检查网络后重试；Wiki 服务仍可单独启动。")
+                        append_log("✗ " + text_msg)
+                        ui.status_var.set(T("status_model_fail"))
                         update_status_view(engine.status())
                 elif kind == "start_done":
                     summary = payload
                     ui._starting = False
                     ui.btn_start.configure(state="normal")
                     update_status_view(summary.get("status") or engine.status())
-                    if summary.get("ok"):
-                        ui.status_var.set("✓ 服务已启动：可打开 Web UI、Studio 编辑器，或让外部智能体连接 Z-AgentHub MCP。")
-                    else:
-                        ui.status_var.set("部分服务未启动，请查看日志。")
+                    ui.status_var.set(T("start_ok") if summary.get("ok") else T("start_partial"))
                 elif kind == "stop_done":
                     ui._starting = False
                     ui.btn_stop.configure(state="normal")
                     ui.btn_start.configure(state="normal")
-                    st = engine.status()
-                    update_status_view(st)
-                    ui.status_var.set("全部服务已停止。")
+                    update_status_view(engine.status())
+                    ui.status_var.set(T("stopped_msg"))
                 elif kind == "busy":
                     ui.status_var.set(str(payload))
         except queue.Empty:
@@ -1125,13 +1420,13 @@ def run_gui(engine: InstallerEngine, first_run: bool = False):
             return
         ui._starting = True
         ui.btn_start.configure(state="disabled")
-        ui.status_var.set("正在启动服务，请稍候…")
+        ui.status_var.set(T("start_wait"))
 
         def worker():
             try:
-                summary = engine.start_all(log_cb=log)
+                summary = engine.start_all(log_cb=engine_log)
             except Exception as exc:  # noqa: BLE001
-                log("启动异常：" + str(exc))
+                log(T("start_error") + str(exc))
                 summary = {"ok": False, "status": engine.status(), "errors": {"exception": str(exc)}}
             ui.events.put(("start_done", summary))
             if open_browser and summary.get("ok"):
@@ -1157,32 +1452,31 @@ def run_gui(engine: InstallerEngine, first_run: bool = False):
                 root.after(3000, kick_refresh)
         threading.Thread(target=worker, daemon=True).start()
 
-    # attach actions
     def on_start_all():
         start_all_bg(open_browser=False)
 
     def on_stop_all():
         if ui._starting or ui._downloading:
-            ui.status_var.set("当前有任务进行中，请稍候再停止。")
+            ui.status_var.set(T("busy_wait"))
             return
         ui._starting = True
         ui.btn_stop.configure(state="disabled")
-        ui.status_var.set("正在停止服务…")
+        ui.status_var.set(T("stop_wait"))
 
         def worker():
             try:
-                engine.stop_all(log_cb=log)
+                engine.stop_all(log_cb=engine_log)
             except Exception as exc:  # noqa: BLE001
-                log("停止异常：" + str(exc))
+                log(T("stop_error") + str(exc))
             ui.events.put(("stop_done", True))
             ui.events.put(("status", engine.status()))
         threading.Thread(target=worker, daemon=True).start()
 
     def on_stop_exit():
         if ui._downloading:
-            if not messagebox.askyesno("模型正在下载", "模型仍在下载，确定停止下载并停止全部服务后退出？"):
+            if not messagebox.askyesno(T("dl_confirm_title"), T("dl_confirm_exit")):
                 return
-        ui.status_var.set("正在停止全部服务并退出…")
+        ui.status_var.set(T("stop_exit_wait"))
         try:
             engine.stop_all(log_cb=lambda s: None)
         finally:
@@ -1190,65 +1484,65 @@ def run_gui(engine: InstallerEngine, first_run: bool = False):
             root.destroy()
 
     def on_refresh():
-        ui.status_var.set("正在刷新状态…")
+        ui.status_var.set(T("refresh_wait"))
 
         def worker():
             ui.events.put(("status", engine.status()))
-            log("状态已刷新")
+            log(T("refresh_done"))
         threading.Thread(target=worker, daemon=True).start()
 
     def open_path(path: Path):
         try:
             os.startfile(str(path))  # type: ignore[attr-defined]
         except Exception as exc:  # noqa: BLE001
-            log("无法打开目录：" + str(exc))
+            log(T("open_dir_failed") + str(exc))
 
     def on_download_model():
         if ui._downloading:
             return
         if engine.model_ready():
-            log("模型已存在且大小校验通过，无需重复下载")
-            ui.status_var.set("模型已就绪。")
+            log(T("model_already"))
+            ui.status_var.set(T("model_is_ready"))
             return
         ui._downloading = True
-        ui.btn_download.configure(state="disabled", text="正在下载…")
-        ui.model_var.set("准备下载模型…")
-        ui.status_var.set("正在下载模型，请保持网络连接…")
+        ui.btn_download.configure(state="disabled", text=T("btn_downloading"))
+        ui.model_var.set(T("model_prepare"))
+        ui.status_var.set(T("status_downloading"))
 
         def worker():
             try:
                 def pcb(evt):
                     if evt.get("event") == "progress":
                         ui.events.put(("progress", evt))
-                ok = engine.download_model(progress_cb=pcb, log_cb=log)
-                msg = "模型下载并校验完成" if ok else "模型下载未完成"
-                ui.events.put(("download_done", (ok, msg)))
+                ok = engine.download_model(progress_cb=pcb, log_cb=engine_log)
+                ui.events.put(("download_done", (ok, "download_ok" if ok else "download_fail")))
             except Exception as exc:  # noqa: BLE001
-                log("下载异常：" + str(exc))
+                log(T("download_error") + str(exc))
                 ui.events.put(("download_done", (False, str(exc))))
         threading.Thread(target=worker, daemon=True).start()
 
     def on_open_tool(key: str):
-        exe_name, _, label = TOOL_FILES[key]
+        exe_name = TOOL_FILES[key][0]
+        label = T("tool_label_" + key)
         if not (engine.install_root / exe_name).is_file():
-            messagebox.showerror("缺少工具", f"未找到 {exe_name}，请重新安装 zWiki-LF。")
+            messagebox.showerror(T("tool_missing_title"), T("tool_missing_msg", exe=exe_name))
             return
 
         def worker():
             if not engine.healthy("wiki"):
-                ui.events.put(("busy", "Wiki 服务尚未启动，先启动服务再打开 " + label + "…"))
-                engine.start_all(log_cb=log)
+                ui.events.put(("busy", T("tool_wait", label=label)))
+                engine.start_all(log_cb=engine_log)
                 ui.events.put(("status", engine.status()))
             if engine.open_tool(key):
-                log("已打开 " + label)
+                log(T("tool_opened", label=label))
         threading.Thread(target=worker, daemon=True).start()
 
     def on_open_web():
         if not engine.healthy("wiki"):
-            ui.events.put(("busy", "Wiki 服务尚未启动，先启动服务…"))
+            ui.events.put(("busy", T("opening_web_wait")))
 
             def worker():
-                engine.start_all(log_cb=log)
+                engine.start_all(log_cb=engine_log)
                 ui.events.put(("status", engine.status()))
                 engine.open_web()
             threading.Thread(target=worker, daemon=True).start()
@@ -1260,14 +1554,14 @@ def run_gui(engine: InstallerEngine, first_run: bool = False):
             root.clipboard_clear()
             root.clipboard_append(text)
             root.update()
-            log("已复制：" + note)
-            ui.status_var.set("已复制：" + note)
+            log(T("copied", note=note))
+            ui.status_var.set(T("copied", note=note))
         except Exception as exc:  # noqa: BLE001
-            log("复制失败：" + str(exc))
+            log(T("copy_failed", err=exc))
 
     def on_copy_mcp():
         st = engine.status()
-        copy_text(compute_mcp_config(st), "Z-AgentHub MCP 与 Wiki 直连 MCP 配置 JSON")
+        copy_text(compute_mcp_config(st), T("copied_mcp"))
 
     def on_copy_api():
         st = engine.status()
@@ -1275,30 +1569,42 @@ def run_gui(engine: InstallerEngine, first_run: bool = False):
             "base_url": st["endpoints"]["relay_openai"],
             "model": MODEL_ID,
             "chat_completions": st["endpoints"]["relay_openai"] + "/chat/completions",
-            "hint": "发送 OpenAI Chat Completions 请求，带 z_agenthub_mcp=true 可让本地模型自动调用 Wiki MCP 工具",
+            "hint": (
+                "Send an OpenAI Chat Completions request; set z_agenthub_mcp=true to let the local model call Wiki MCP tools"
+                if ui.lang == "en" else
+                "发送 OpenAI Chat Completions 请求，带 z_agenthub_mcp=true 可让本地模型自动调用 Wiki MCP 工具"
+            ),
         }
-        copy_text(json.dumps(sample, ensure_ascii=False, indent=2), "OpenAI 兼容网关调用示例")
+        copy_text(json.dumps(sample, ensure_ascii=False, indent=2), T("copied_api"))
 
     def on_copy_phone():
-        copy_text(engine.status()["endpoints"]["phone"], "手机访问地址")
+        copy_text(engine.status()["endpoints"]["phone"], T("copied_phone"))
 
     # Bind commands after definitions
     ui.btn_start.configure(command=on_start_all)
     ui.btn_stop.configure(command=on_stop_all)
     ui.btn_download.configure(command=on_download_model)
+    # Bind path buttons (they were created before open_path was defined).
+    for widget, key in reg_widgets:
+        if key == "btn_open_data":
+            widget.configure(command=lambda: open_path(engine.user_dir))
+        elif key == "btn_open_logs":
+            widget.configure(command=lambda: open_path(engine.log_dir))
+        elif key == "btn_refresh":
+            widget.configure(command=on_refresh)
 
-    # initial log
-    append_log(f"[{time.strftime('%H:%M:%S')}] zWiki-LF 控制中心 v{VERSION} 已启动")
-    append_log(f"[{time.strftime('%H:%M:%S')}] 安装目录：{engine.install_root}")
-    append_log(f"[{time.strftime('%H:%M:%S')}] 数据目录：{engine.user_dir}")
+    ts = time.strftime("%H:%M:%S")
+    append_log(f"[{ts}] " + T("log_started", version=VERSION))
+    append_log(f"[{ts}] " + T("log_install_dir", path=_cc_pretty_path(engine.install_root)))
+    append_log(f"[{ts}] " + T("log_data_dir", path=_cc_pretty_path(engine.user_dir)))
     if engine.model_ready():
-        append_log("检测到本地模型已就绪；点击「一键启动全部服务」即可使用。")
+        append_log(T("log_model_ready"))
     else:
-        append_log("未检测到模型。首次运行将自动下载 Qwen3-0.6B（约 610 MB），完成后自动启动全部服务。")
+        append_log(T("log_model_missing"))
 
     def on_close():
         if ui._downloading:
-            if not messagebox.askyesno("模型正在下载", "模型正在下载，关闭窗口不会中断后台下载。确定关闭控制中心？"):
+            if not messagebox.askyesno(T("dl_confirm_title"), T("dl_confirm_close")):
                 return
         ui._closing = True
         root.destroy()
@@ -1312,7 +1618,6 @@ def run_gui(engine: InstallerEngine, first_run: bool = False):
     root.mainloop()
 
 
-# ====================================================================== main
 def _tail(msg: str):
     print(msg, flush=True)
 
@@ -1391,6 +1696,7 @@ def main(argv=None) -> int:
     ap.add_argument("--open-web", action="store_true")
     ap.add_argument("--open-tool", choices=list(TOOL_FILES.keys()), default="")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--lang", default="", help="GUI language: zh-CN or en")
     args = ap.parse_args(argv)
     headless_action = args.headless or any([
         args.setup, args.download_model and args.headless, args.start_all, args.stop, args.status,
@@ -1470,7 +1776,7 @@ def main(argv=None) -> int:
             print(json.dumps(engine.status(), ensure_ascii=False, indent=2))
         return 0
 
-    run_gui(engine, first_run=args.first_run)
+    run_gui(engine, first_run=args.first_run, lang=args.lang)
     return 0
 
 
