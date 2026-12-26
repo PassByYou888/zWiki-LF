@@ -806,7 +806,12 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
             "display": "standalone",
             "background_color": "#f6f7f9",
             "theme_color": "#1f6feb",
-            "icons": [{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}],
+            "icons": [
+                {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+                {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+                {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+                {"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+            ],
         }
         return Response(json_mod.dumps(data, ensure_ascii=False),
                         mimetype="application/manifest+json; charset=utf-8")

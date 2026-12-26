@@ -11,7 +11,10 @@
 <title>{% block title %}{{ site.title }}{% endblock %} · {{ site.title }}</title>
 <meta name="description" content="{{ site.subtitle }}">
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="/static/favicon-16.png" sizes="16x16" type="image/png">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="{{ url_for('static', filename='wiki.css') }}?v={{ site.version }}">
 <link rel="alternate" type="application/rss+xml" title="{{ site.title }}" href="/feed.xml">
 </head>

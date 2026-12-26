@@ -6,5 +6,13 @@
     </linearGradient>
   </defs>
   <rect width="128" height="128" rx="28" fill="url(#g)"/>
-  <text x="64" y="88" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="72" fill="#ffffff">Z</text>
+  <rect x="27" y="19" width="74" height="88" rx="9" fill="#ffffff"/>
+  <path d="M82 19 L101 38 L82 38 Z" fill="#bfdbfe"/>
+  <text x="62" y="79" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="54" fill="#2563eb">Z</text>
+  <rect x="39" y="83" width="34" height="5" rx="2.5" fill="#60a5fa"/>
+  <rect x="39" y="93" width="24" height="5" rx="2.5" fill="#93c5fd"/>
+  <circle cx="98" cy="97" r="15" fill="#0ea5e9" stroke="#ffffff" stroke-width="4"/>
+  <circle cx="98" cy="91" r="3" fill="#ffffff"/>
+  <circle cx="91" cy="101" r="3" fill="#ffffff"/>
+  <circle cx="105" cy="101" r="3" fill="#ffffff"/>
 </svg>
