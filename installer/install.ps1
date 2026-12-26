@@ -44,7 +44,7 @@ if ($isBundle) {
 $InstallDir = (Resolve-Path -LiteralPath $InstallDir).Path
 $exe = Join-Path $InstallDir 'zWiki 控制中心.exe'
 $icons = Join-Path $InstallDir 'assets\icons'
-$version = '0.6.0'
+$version = '0.7.0'
 try {
     $verFile = Join-Path $InstallDir 'VERSION'
     if (Test-Path -LiteralPath $verFile) { $version = (Get-Content -LiteralPath $verFile -Raw).Trim() }

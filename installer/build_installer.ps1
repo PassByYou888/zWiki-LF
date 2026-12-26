@@ -1,4 +1,4 @@
-# Build the zWiki-LF Windows installer + portable bundle.
+﻿# Build the zWiki-LF Windows installer + portable bundle.
 #
 #   powershell -ExecutionPolicy Bypass -File installer\build_installer.ps1
 #
@@ -30,7 +30,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$version = '0.6.0'
+$version = '0.7.0'
 if (-not $OutputDir) { $OutputDir = Join-Path $repo 'dist' }
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
@@ -93,7 +93,8 @@ if (-not $LlamaRuntime) {
 if (-not $LingoFusePython -and $SystemPython) {
     try {
         $probe = & $SystemPython -c "import os, lingofuse; print(os.path.dirname(os.path.abspath(lingofuse.__file__)))" 2>$null
-        if ($LASTEXITCODE -eq 0 -and $probe) { $LingoFusePython = ($probe | Select-Object -First 1).Trim() }
+        $probePath = ($probe | Where-Object { $_ -and (Test-Path -LiteralPath $_.Trim()) } | Select-Object -Last 1)
+        if ($LASTEXITCODE -eq 0 -and $probePath) { $LingoFusePython = $probePath.Trim() }
     } catch { }
 }
 if (-not $LingoFuseLicense) {
@@ -248,16 +249,16 @@ Write-Host '[5/7] Z-AgentHub 源码快照完成'
 $versionFile = Join-Path $build 'version_control.txt'
 $vi = @"
 VSVersionInfo(
-  ffi=FixedFileInfo(filevers=(0, 6, 0, 0), prodvers=(0, 6, 0, 0), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
+  ffi=FixedFileInfo(filevers=(0, 7, 0, 0), prodvers=(0, 7, 0, 0), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
   kids=[
     StringFileInfo([StringTable('080404b0', [
       StringStruct('CompanyName', 'Z-Series / PassByYou888'),
       StringStruct('FileDescription', 'zWiki-LF Control Center'),
-      StringStruct('FileVersion', '0.6.0.0'),
+      StringStruct('FileVersion', '0.7.0.0'),
       StringStruct('InternalName', 'zWikiControl'),
       StringStruct('OriginalFilename', 'zWiki 控制中心.exe'),
       StringStruct('ProductName', 'zWiki-LF Wiki Information System'),
-      StringStruct('ProductVersion', '0.6.0.0')])]),
+      StringStruct('ProductVersion', '0.7.0.0')])]),
     VarFileInfo([VarStruct('Translation', [2052, 1200])])
   ]
 )
@@ -369,12 +370,12 @@ Patch-Icon $sfxStub (Join-Path $iconsDir 'zwiki_installer.ico')
 $sfxConfigPath = Join-Path $stage 'sfx-config.txt'
 $sfxConfig = @'
 ;!@Install@!UTF-8!
-Title="zWiki-LF 0.6.0 安装程序"
-BeginPrompt="安装 zWiki-LF Wiki 信息系统 0.6.0？\n包含 Wiki 服务器、桌面编辑器/提交台/审核台、Z-AgentHub MCP 与本地模型运行时。\n安装到当前用户目录，无需管理员权限；首次运行自动下载本地模型。"
-ExtractTitle="正在解压 zWiki-LF 安装文件"
-ExtractDialogText="正在准备安装文件…"
-ExtractProgress="正在解压安装文件…"
-CancelPrompt="确定取消安装吗？"
+Title="zWiki-LF 0.7.0 Setup / 安装程序"
+BeginPrompt="Install zWiki-LF Wiki Information System 0.7.0? / 安装 zWiki-LF Wiki 信息系统 0.7.0？\nIncludes Wiki server, desktop Studio / Submitter / Review, Z-AgentHub MCP and local model runtime.\n包含 Wiki 服务器、桌面编辑器/提交台/审核台、Z-AgentHub MCP 与本地模型运行时。\nInstalls per-user (no admin); the local model downloads on first run. / 安装到当前用户目录，无需管理员权限；首次运行自动下载本地模型。"
+ExtractTitle="Extracting zWiki-LF / 正在解压 zWiki-LF 安装文件"
+ExtractDialogText="Preparing installation files… / 正在准备安装文件…"
+ExtractProgress="Extracting installation files… / 正在解压安装文件…"
+CancelPrompt="Cancel installation? / 确定取消安装吗？"
 RunProgram="install.cmd"
 ;!@InstallEnd@!
 '@
