@@ -1,11 +1,11 @@
 object frmWikiStudio: TfrmWikiStudio
   Left = 0
   Top = 0
-  Caption = 'zWiki-LF Studio - Wiki 信息系统工作台（LingoFuse）'
-  ClientHeight = 760
-  ClientWidth = 1120
-  Color = 16448250
-  Font.Height = -19
+  Caption = 'zWiki Studio'
+  ClientHeight = 800
+  ClientWidth = 1200
+  Color = 16513014
+  Font.Height = -16
   Font.Name = 'Microsoft YaHei UI'
   OnCreate = FormCreate
   OnDestroy = FormDestroy
@@ -14,95 +14,180 @@ object frmWikiStudio: TfrmWikiStudio
   object pnlHeader: TPanel
     Left = 0
     Top = 0
-    Width = 1120
-    Height = 88
+    Width = 1200
+    Height = 84
     Align = alTop
     BevelOuter = bvNone
-    Color = 16053492
+    Color = 16777215
+    ParentColor = False
     TabOrder = 0
-    object lblTitle: TLabel
+    object pnlAccent: TPanel
+      Left = 0
+      Top = 0
+      Width = 6
+      Height = 84
+      Align = alLeft
+      BevelOuter = bvNone
+      Color = 15025743
+      ParentColor = False
+      TabOrder = 0
+    end
+    object pnlBrand: TPanel
       Left = 24
-      Top = 14
-      Width = 520
-      Height = 36
-      Caption = 'zWiki-LF Studio'
-      Font.Height = -30
-      Font.Name = 'Microsoft YaHei UI'
+      Top = 20
+      Width = 44
+      Height = 44
+      BevelOuter = bvNone
+      Color = 15025743
+      ParentColor = False
+      TabOrder = 1
+      object lblBrand: TLabel
+        Left = 0
+        Top = 0
+        Width = 44
+        Height = 44
+        Align = alClient
+        Alignment = taCenter
+        AutoSize = False
+        Caption = 'Z'
+        Font.Height = -27
+        Font.Style = [fsBold]
+        Font.Color = clWhite
+        ParentColor = False
+        ParentFont = False
+        Layout = tlCenter
+      end
+    end
+    object lblTitle: TLabel
+      Left = 82
+      Top = 13
+      Width = 420
+      Height = 34
+      AutoSize = False
+      Caption = 'zWiki Studio'
+      Font.Height = -27
       Font.Style = [fsBold]
+      Font.Color = 2758415
       ParentColor = False
       ParentFont = False
     end
     object lblSub: TLabel
-      Left = 24
-      Top = 54
-      Width = 900
+      Left = 82
+      Top = 49
+      Width = 860
       Height = 22
-      Caption = 'Wiki 信息系统工作台：浏览页面 · 在线编辑 · 保存修订（LingoFuse App "Wiki"，端点 ipc:wiki）'
-      Font.Height = -16
-      Font.Name = 'Microsoft YaHei UI'
-      Font.Color = 7368816
+      AutoSize = False
+      Caption = 'zWiki-LF 桌面工作台 · 浏览页面 · 在线编辑 · 保存修订'
+      Font.Height = -15
+      Font.Color = 9139300
       ParentColor = False
       ParentFont = False
     end
+    object btnLangZh: TButton
+      Left = 1010
+      Top = 25
+      Width = 72
+      Height = 34
+      Anchors = [akTop, akRight]
+      Caption = '中文'
+      OnClick = btnLangZhClick
+    end
+    object btnLangEn: TButton
+      Left = 1090
+      Top = 25
+      Width = 72
+      Height = 34
+      Anchors = [akTop, akRight]
+      Caption = 'EN'
+      OnClick = btnLangEnClick
+    end
   end
-  object pnlBody: TPanel
+  object pnlHeaderLine: TPanel
     Left = 0
-    Top = 88
-    Width = 1120
-    Height = 672
+    Top = 84
+    Width = 1200
+    Height = 1
+    Align = alTop
+    BevelOuter = bvNone
+    Color = 15460325
+    ParentColor = False
+    TabOrder = 4
+  end
+  object pnlMain: TPanel
+    Left = 0
+    Top = 85
+    Width = 1200
+    Height = 715
     Align = alClient
     BevelOuter = bvNone
-    Color = 16448250
-    TabOrder = 1
-    object pnlLeft: TPanel
-      Left = 0
-      Top = 0
-      Width = 300
-      Height = 672
-      Align = alLeft
+    Color = 16513014
+    ParentColor = False
+    TabOrder = 5
+    object pnlSide: TPanel
+      Left = 16
+      Top = 16
+      Width = 336
+      Height = 683
+      Anchors = [akLeft, akTop, akBottom]
       BevelOuter = bvNone
-      Color = 16448250
+      Color = 16777215
+      ParentColor = False
       TabOrder = 0
       object lblSearch: TLabel
-        Left = 16
-        Top = 14
-        Width = 120
+        Left = 20
+        Top = 18
+        Width = 200
         Height = 22
+        AutoSize = False
         Caption = '搜索页面'
+        Font.Style = [fsBold]
+        Font.Color = 2758415
         ParentColor = False
+        ParentFont = False
       end
       object edtSearch: TEdit
-        Left = 16
-        Top = 42
-        Width = 168
-        Height = 32
+        Left = 20
+        Top = 48
+        Width = 194
+        Height = 36
         TabOrder = 0
         Text = 'LingoFuse'
       end
       object btnSearch: TButton
-        Left = 192
-        Top = 40
-        Width = 92
+        Left = 222
+        Top = 48
+        Width = 94
         Height = 36
         Caption = '搜索'
         OnClick = btnSearchClick
-        TabOrder = 1
       end
       object btnRefresh: TButton
-        Left = 16
-        Top = 84
-        Width = 268
-        Height = 34
+        Left = 20
+        Top = 96
+        Width = 296
+        Height = 38
         Caption = '刷新页面列表'
         OnClick = btnRefreshClick
-        TabOrder = 2
+      end
+      object lblCount: TLabel
+        Left = 20
+        Top = 144
+        Width = 296
+        Height = 20
+        AutoSize = False
+        Caption = '页面'
+        Font.Height = -14
+        Font.Color = 9139300
+        ParentColor = False
+        ParentFont = False
       end
       object lstPages: TListBox
         Left = 16
-        Top = 130
-        Width = 268
-        Height = 524
-        Anchors = [akLeft, akTop, akBottom]
+        Top = 172
+        Width = 304
+        Height = 495
+        Anchors = [akLeft, akTop, akRight, akBottom]
+        BorderStyle = bsNone
         Font.Height = -16
         ItemHeight = 0
         ParentFont = False
@@ -110,99 +195,137 @@ object frmWikiStudio: TfrmWikiStudio
         OnClick = lstPagesClick
       end
     end
-    object pnlRight: TPanel
-      Left = 300
-      Top = 0
-      Width = 820
-      Height = 672
-      Align = alClient
+    object pnlEditor: TPanel
+      Left = 368
+      Top = 16
+      Width = 816
+      Height = 683
+      Anchors = [akLeft, akTop, akRight, akBottom]
       BevelOuter = bvNone
-      Color = 16448250
+      Color = 16777215
+      ParentColor = False
       TabOrder = 1
       object lblPageTitle: TLabel
-        Left = 20
-        Top = 12
-        Width = 780
+        Left = 24
+        Top = 20
+        Width = 768
         Height = 32
+        Anchors = [akLeft, akTop, akRight]
+        AutoSize = False
         Caption = '（未打开页面）'
         Font.Height = -24
         Font.Style = [fsBold]
+        Font.Color = 2758415
         ParentColor = False
         ParentFont = False
       end
       object lblPageMeta: TLabel
-        Left = 20
-        Top = 48
-        Width = 780
+        Left = 24
+        Top = 58
+        Width = 768
         Height = 22
+        Anchors = [akLeft, akTop, akRight]
+        AutoSize = False
         Caption = '修订 — · 作者 — · 来源 — · 更新时间 —'
         Font.Height = -15
-        Font.Color = 7368816
+        Font.Color = 9139300
+        ParentColor = False
+        ParentFont = False
+      end
+      object pnlEditorLine: TPanel
+        Left = 24
+        Top = 90
+        Width = 768
+        Height = 1
+        Anchors = [akLeft, akTop, akRight]
+        BevelOuter = bvNone
+        Color = 15460325
+        ParentColor = False
+        TabOrder = 0
+      end
+      object lblContentLabel: TLabel
+        Left = 24
+        Top = 104
+        Width = 300
+        Height = 22
+        AutoSize = False
+        Caption = '正文（Markdown）'
+        Font.Style = [fsBold]
+        Font.Color = 2758415
         ParentColor = False
         ParentFont = False
       end
       object memContent: TMemo
-        Left = 20
-        Top = 80
-        Width = 780
-        Height = 430
+        Left = 24
+        Top = 132
+        Width = 768
+        Height = 356
         Anchors = [akLeft, akTop, akRight, akBottom]
         Font.Height = -16
         Font.Name = 'Consolas'
         ParentFont = False
         ScrollBars = ssBoth
-        TabOrder = 0
+        TabOrder = 1
         WordWrap = False
       end
       object lblSummary: TLabel
-        Left = 20
-        Top = 528
-        Width = 84
+        Left = 24
+        Top = 502
+        Width = 100
         Height = 22
+        AutoSize = False
         Caption = '修改摘要'
+        Font.Color = 2758415
         ParentColor = False
+        ParentFont = False
       end
       object edtSummary: TEdit
-        Left = 112
-        Top = 524
-        Width = 420
-        Height = 32
-        TabOrder = 1
+        Left = 24
+        Top = 530
+        Width = 476
+        Height = 36
+        Anchors = [akLeft, akTop, akRight]
+        TabOrder = 2
         Text = '桌面工作台在线编辑'
       end
       object btnSave: TButton
-        Left = 548
-        Top = 518
-        Width = 252
-        Height = 42
+        Left = 520
+        Top = 526
+        Width = 272
+        Height = 44
+        Anchors = [akTop, akRight]
         Caption = '保存为修订（wiki.put）'
         OnClick = btnSaveClick
-        TabOrder = 2
       end
       object lblStatus: TLabel
-        Left = 20
-        Top = 570
-        Width = 780
+        Left = 24
+        Top = 582
+        Width = 768
         Height = 24
+        Anchors = [akLeft, akTop, akRight]
+        AutoSize = False
         Caption = '就绪：等待加载页面'
-        Font.Height = -18
+        Font.Height = -16
         Font.Style = [fsBold]
-        Font.Color = 1973790
+        Font.Color = 15025743
         ParentColor = False
         ParentFont = False
       end
       object memLog: TMemo
-        Left = 20
-        Top = 602
-        Width = 780
-        Height = 56
-        Anchors = [akLeft, akRight, akBottom]
+        Left = 24
+        Top = 612
+        Width = 768
+        Height = 55
+        Anchors = [akLeft, akTop, akRight, akBottom]
+        BorderStyle = bsNone
+        Color = 16513014
         Font.Height = -14
         Font.Name = 'Consolas'
+        ParentColor = False
         ParentFont = False
         ReadOnly = True
         ScrollBars = ssBoth
-        TabOrder = 3
+        TabOrder = 4
         WordWrap = False
       end
     end
@@ -211,7 +334,9 @@ object frmWikiStudio: TfrmWikiStudio
     Enabled = False
     Interval = 400
     OnTimer = tmrAutoTimer
-    Left = 1072
-    Top = 16
+    Left = 1150
+    Top = 20
   end
 end
+
+[End of file.]
