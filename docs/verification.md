@@ -120,3 +120,56 @@ payload 内 5 个主要 EXE：`zWiki 控制中心.exe`（窗口子系统，无�
 - `python -m py_compile` 通过（控制中心、模型下载器、Wiki 源码）。
 - `git diff --check` 通过；`THIRD_PARTY_NOTICES.md` 更新 Windows 安装包/便携包组件清单（含 llama.cpp、Z-AgentHub、嵌入 Python 3.12）。
 - Z-AgentHub 仓库仅作为只读源码快照打包，未做任何修改。
+## v0.7.0 — English + 中文全链路双语、现代化 UI 与 MCP 全景整备（2026-12-27）
+
+### 1. 构建与产物
+
+- `dist\zWiki-LF-Setup-0.7.0.exe`：7zS SFX + 纯 LZMA2 payload，约 49.8 MB；SFX 标题/确认框/解压提示/取消提示为中英双语；安装到 `%LOCALAPPDATA%\Programs\zWiki-LF`，免管理员。
+- `dist\zWiki-LF-Portable-0.7.0.zip`：约 67.7 MB，解压即用（`portable.flag`）。
+- `install_manifest.json`：版本 `0.7.0`，约 1852 个文件 / 147.8 MB；含 Wiki 服务（中英双语模板/CSS/JS、中英文 demo 数据、双语 MCP）、三款已重构的 LCL 桌面工具、Z-AgentHub 只读源码快照、嵌入 Python 3.12 + LingoFuse、llama.cpp 运行时、PyInstaller 6.22（Python 3.14）构建的双语控制中心 GUI/CLI 与全套图标。
+- 安装/卸载/构建脚本统一 UTF-8 BOM（`install.ps1`、`uninstall.ps1`、`build_installer.ps1`），Windows PowerShell 5.1 可直接解析中文提示；`build_installer.ps1` 的 LingoFuse 探测已忽略 import 期间的非路径日志行。
+
+### 2. 代码级验证
+
+- `wiki_lf_service.py --selftest` → `SELFTEST OK passed=114/114`。
+- `check_web_v07.py`（双语 Web/MCP 检查）→ `SUMMARY fails=0`：覆盖 zh/en 首页、编辑页、维护台、提交页、审核台、`/api/demo`、`/llms.txt`、21 个 MCP 工具描述与中英文搜索。
+- 服务启动双语 demo：未指定 `--demo-lang` 时依次 `load_demo(zh-CN)` + `load_demo(en)`，两者幂等；显式 `--demo-lang en|zh-CN` 仅加载指定语言；升级安装由 `install.json` 的 `demo_bilingual_loaded` 标志补触发一次。
+- 真实 Edge CDP 手机视口（390×844，DPR=2）检查：`/`（zh）、`/?lang=en`、`/new?lang=en` 均 `innerWidth=390 scrollWidth=390 overflow=False`。
+
+### 3. 真实安装 / 升级与端到端验证（安装版）
+
+- **真实 SFX 首次安装**：从 `zWiki-LF-Setup-0.7.0.exe` 静默安装到 `%LOCALAPPDATA%\Programs\zWiki-LF`；首次运行控制中心自动下载 `Qwen3-0.6B-Q8_0.gguf`（639,446,688 字节）并启动 Wiki(8790) / Z-AgentHub(19261) / llama.cpp(18081) / OpenAI 网关(19161)。
+- **真实就地升级**：在 4/4 服务运行中的旧安装上再次运行 SFX `-y -gm2`；安装器自动停止旧服务、替换文件、重启控制中心；升级后自动补齐英文 demo 数据（`/api/demo?lang=en`: `loaded=true`, `pages_present=10/10`, `submissions_present=6/6`）。
+- **`verify_v070_install.py` → `VERIFY OK passed=28/28`**：
+  - Wiki `/api/health` 返回 `version=0.7.0`，演示数据已载入；
+  - Web：`/`、`/?lang=en`、`/new`、`/new?lang=en`、`/console`、`/console?lang=en`、`/submit?lang=en`、`/review?lang=en` 全部 200 且含对应语言内容；`/api/demo?lang=en` 返回英文演示状态；
+  - `/llms.txt`：`Accept-Language: en` 返回英文（`Chinese demo dataset`），`zh-CN` 返回中文默认；
+  - Wiki MCP：initialize 成功；`tools/list` 返回 21 个工具；英文 `wiki_search` 描述不含中文；`wiki_search` 英文查询 `onboarding` 命中，中文查询 `部署` 命中；
+  - Z-AgentHub MCP：`/healthz` ok；initialize 成功；注册 21 个 `mcp__zwiki__*` 工具；经 Hub 调用 `mcp__zwiki__wiki_search` 成功；
+  - 本地模型：relay `/v1/models` 列出 `qwen3-0.6b`；`/v1/chat/completions` 返回非空文本；
+  - 安装版桌面工具：`zWiki Studio.exe` / `zWiki 提交台.exe` / `zWiki 审核台.exe` 以 `--auto --lang=en` 全部成功（Studio 打开并保存 Home；提交台创建 pending #7；审核台加载 #7）；
+  - `zWiki-ctl.exe --headless --status --json` 报告 4/4 服务 `ok=true`，模型 `ok=true`。
+
+### 4. 真实截图（18 张，`docs\screenshots\v07\`）
+
+- 安装：`installer_prompt.png`（真实 SFX 中英双语确认框，487×265）；`icons_sheet.png`（12 套品牌图标总览）。
+- Web（真实 Edge，1440×1050）：`web_home_zh.png`、`web_home_en.png`、`web_page_en.png`、`web_console_en.png`、`web_editor_en.png`。首页手机访问地址中的内网 IP 已替换为 `<LAN-IP>`。
+- 手机（真实 Edge CDP 390×844 DPR2 输出 780×1688）：`web_mobile_zh.png`、`web_mobile_en.png`、`web_mobile_editor_en.png`；均零横向溢出。
+- 控制中心（真实安装版 PrintWindow，1256×959）：`control_center_zh.png`、`control_center_en.png`，4/4 服务运行、模型就绪、三种使用方式与中英切换可见；手机地址 IP 已脱敏为 `<LAN-IP>`。
+- 桌面工具（真实安装版 `--auto` 自抓窗口）：`studio_zh.png`、`studio_en.png`、`submitter_zh.png`、`submitter_en.png`、`review_zh.png`、`review_en.png`。
+- 原始未脱敏截图仅保存在测试机本地临时目录，不在仓库内。
+
+### 5. 本轮发现并修复的问题
+
+- `build_installer.ps1` / `install.ps1` 被编辑器保存为无 BOM UTF-8，Windows PowerShell 5.1 按系统 ANSI 解析中文导致语法错误、安装失败 → 三个 PS1 统一保存 UTF-8 BOM，并在 rebuild 后重新实测 SFX 安装。
+- 首次安装 `install.ps1` 因 BOM 缺失弹出 `zWiki-LF Setup` 错误框 → 修复 BOM 后真实安装通过；升级脚本会先关闭占用旧 EXE 的控制中心窗口。
+- 控制中心升级后仅在 `demo_bilingual_loaded` 缺失时才带 `--demo` 启动服务，导致旧版升级用户拿不到英文 demo → 新增 `demo_bilingual_loaded` 迁移标记，升级实测自动补齐英文 demo。
+- `build_installer.ps1` 自动探测 LingoFuse 包时把 import 日志行当作路径 → 改为从 stdout 中挑选存在的目录，并支持 `-LingoFusePython` 显式传参。
+- Web 顶栏 1440 宽度下 `New page` 被裁切 → 缩小搜索框、导航与间距；搜索框 `padding` 被后置通用 `input[type=search]` 规则覆盖导致放大镜图标压住占位文字 → 提高 `.topsearch input[type="search"]` 选择器优先级；英文占位符缩短为 `Search wiki…`。
+- Pascal 三工具在 TSpeedButton 方案下 `TabOrder` 报错且按钮背景不可见 → 回到原生 TButton + 共享 `Wiki.UiKit.pas` 样式；修改 LFM 后清空 `demos\pascal\Temp\dcu` 再全量重建通过。
+
+### 6. 其它门禁
+
+- 三款桌面工具由 `build_demo.ps1 -ZCoreDir <zCore>\src -LazBuild <Lazarus>\lazbuild.exe` 编译通过（`BUILD_OK`），图标资源已嵌入。
+- 安装器构建使用完整 Python 3.14 + PyInstaller 6.22.3 + Pillow 13.0.0；`zWiki 控制中心.exe`（windowed）与 `zWiki-ctl.exe`（console）均构建完成。
+- Z-AgentHub 仓库仅只读快照打包，未修改；本机 `%LOCALAPPDATA%\zWiki-LF` 测试数据与原始截图临时目录不进入仓库。

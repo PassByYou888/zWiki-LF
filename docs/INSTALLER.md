@@ -1,4 +1,4 @@
-# zWiki-LF Windows 安装程序与三种使用方式（v0.6.0）
+# zWiki-LF Windows 安装程序与三种使用方式（v0.7.0）
 
 zWiki-LF 安装程序把「Wiki 服务器 + 桌面编辑/提交/审核工具 + Z-AgentHub MCP 中枢 + 本地大模型运行时」打成一个包：安装后点一下「下载模型」，就可以在**不联网、不配置 API Key** 的情况下使用本地 Qwen3-0.6B 模型，并通过 MCP 让外部 AI 智能体读写 Wiki。
 
@@ -30,7 +30,7 @@ zWiki-LF 安装程序把「Wiki 服务器 + 桌面编辑/提交/审核工具 + Z
 
 ## 3. 安装与首次运行
 
-1. 双击 `zWiki-LF-Setup-0.6.0.exe`。7-Zip 自解压窗口提示后，安装脚本会把程序复制到 `%LOCALAPPDATA%\Programs\zWiki-LF`，创建开始菜单 `zWiki-LF` 文件夹、桌面快捷方式与卸载项（HKCU，无需管理员）。
+1. 双击 `zWiki-LF-Setup-0.7.0.exe`。7-Zip 自解压窗口显示中英双语提示；安装脚本会把程序复制到 `%LOCALAPPDATA%\Programs\zWiki-LF`，创建开始菜单 `zWiki-LF` 文件夹、桌面快捷方式与卸载项（HKCU，无需管理员）。
 2. 安装完成后自动打开 **zWiki 控制中心** 并进入首次运行流程：自动下载模型 → 启动 Wiki / Z-AgentHub / 本地模型 / 网关 → 打开 Wiki 首页。
 3. **下载模型**：控制中心左侧显示 `Qwen3-0.6B-Q8_0.gguf` 的下载进度、已下载字节和校验状态；主源为 ModelScope，失败自动回退 hf-mirror；支持 `.part` 断点续传与文件大小校验（639,446,688 字节）。模型未下载完成时，控制中心仍会启动 Wiki 与 Z-AgentHub（本地模型与网关延后启动），网页浏览、编辑、审核与部分 MCP 功能照常可用。
 4. 下载完成后，控制中心顶部四张状态卡（Wiki、本地模型、Z-AgentHub、OpenAI 网关）应全部为运行中。
@@ -89,7 +89,7 @@ zWiki-LF 安装程序把「Wiki 服务器 + 桌面编辑/提交/审核工具 + Z
 
 ## 6. 便携包（ZIP）
 
-`zWiki-LF-Portable-0.6.0.zip` 解压即用：根目录带 `portable.flag`，控制中心自动把配置、数据库、日志与模型放在解压目录的 `userdata\` 下，不写 `%LOCALAPPDATA%`，也不创建快捷方式/注册表项。直接运行 `zWiki 控制中心.exe --first-run` 即可。
+`zWiki-LF-Portable-0.7.0.zip` 解压即用：根目录带 `portable.flag`，控制中心自动把配置、数据库、日志与模型放在解压目录的 `userdata\` 下，不写 `%LOCALAPPDATA%`，也不创建快捷方式/注册表项。直接运行 `zWiki 控制中心.exe --first-run` 即可。
 
 ## 7. 文件布局
 
@@ -135,9 +135,15 @@ zWiki-LF 安装程序把「Wiki 服务器 + 桌面编辑/提交/审核工具 + Z
 pwsh -NoProfile -ExecutionPolicy Bypass -File installer\build_installer.ps1
 ```
 
-脚本会依次：生成图标（如缺失）→ 为 3 个 Pascal 工具生成 `appicon.res` 并编译、补图标 → 复制 Wiki 应用与嵌入 Python 依赖 → 复制 llama.cpp 与 Z-AgentHub 源码 → 用 PyInstaller 构建 `zWiki 控制中心.exe`（`--windowed`，无控制台）与命令行孪生 `zWiki-ctl.exe`（`--console`，无界面自动化）→ 取 `7zS.sfx` 安装器模块（`installer\tools\7zS.sfx`，缺失时用 `-SfxStubSource` 指定的现有 7zS 自解压 EXE 截取 stub；`7z.sfx` 仅解压、不执行安装脚本）、写入图标并拼接 `dist\zWiki-LF-Setup-0.6.0.exe` 与 `dist\zWiki-LF-Portable-0.6.0.zip`。可用参数：`-SkipPascal`（仅测试打包）、`-SkipPip`、`-OutputDir`、`-PythonRuntime`、`-LlamaRuntime`、`-ZAgentHubDir`、`-SfxStubSource` 等。未传参数时脚本会尝试从 PATH、`ZWIKI_*` 环境变量和同级仓库自动解析依赖；无法解析时用上述参数或 `ZWIKI_SYSTEM_PYTHON` / `ZWIKI_LAZBUILD` / `ZWIKI_WINRES` / `ZWIKI_SEVENZIP` 等环境变量显式指定。
+脚本会依次：生成图标（如缺失）→ 为 3 个 Pascal 工具生成 `appicon.res` 并编译、补图标 → 复制 Wiki 应用与嵌入 Python 依赖 → 复制 llama.cpp 与 Z-AgentHub 源码 → 用 PyInstaller 构建 `zWiki 控制中心.exe`（`--windowed`，无控制台）与命令行孪生 `zWiki-ctl.exe`（`--console`，无界面自动化）→ 取 `7zS.sfx` 安装器模块（`installer\tools\7zS.sfx`，缺失时用 `-SfxStubSource` 指定的现有 7zS 自解压 EXE 截取 stub；`7z.sfx` 仅解压、不执行安装脚本）、写入图标并拼接 `dist\zWiki-LF-Setup-0.7.0.exe` 与 `dist\zWiki-LF-Portable-0.7.0.zip`。可用参数：`-SkipPascal`（仅测试打包）、`-SkipPip`、`-OutputDir`、`-PythonRuntime`、`-LlamaRuntime`、`-ZAgentHubDir`、`-SfxStubSource`、`-SystemPython`、`-LingoFusePython` 等。v0.7.0 用完整 Python 3.14 + PyInstaller 6.22 构建 Tkinter 控制中心（例如 `-SystemPython <Python314>\python.exe`，并设置 `PYTHONPATH` 指向装有 PyInstaller/Pillow 的目录）；`install.ps1` / `uninstall.ps1` / `build_installer.ps1` 必须保留 UTF-8 BOM（Windows PowerShell 5.1 读取中文脚本所需）。未传参数时脚本会尝试从 PATH、`ZWIKI_*` 环境变量和同级仓库自动解析依赖；无法解析时用上述参数或 `ZWIKI_SYSTEM_PYTHON` / `ZWIKI_LAZBUILD` / `ZWIKI_WINRES` / `ZWIKI_SEVENZIP` 等环境变量显式指定。
 
-v0.6.0 在 Windows x64 上实测（最终产物 `dist\zWiki-LF-Setup-0.6.0.exe` 49.6 MB、`dist\zWiki-LF-Portable-0.6.0.zip` 67.6 MB）：
+v0.7.0 在 Windows x64 上实测（最终产物 `dist\zWiki-LF-Setup-0.7.0.exe` 约 49.8 MB、`dist\zWiki-LF-Portable-0.7.0.zip` 约 67.7 MB；完整数据见 `docs/verification.md` v0.7.0 段）：
+
+- **双语与现代化**：SFX 安装提示、解压对话框、安装脚本、控制中心（中文/EN 切换）、三款桌面工具（中文/EN 切换）与 Web 全站均支持 English + 中文；手机构图 390×844 实测零横向溢出。
+- **首次运行**：控制中心英文/中文窗口均无控制台；未下载模型时自动下载 `Qwen3-0.6B-Q8_0.gguf`（639,446,688 字节）→ 依次启动 Wiki(8790) / Z-AgentHub(19261) / llama.cpp(18081) / OpenAI 网关(19161)，状态卡显示 **4/4 服务运行中**；首次运行同时载入中文与英文演示数据（英文演示 `10/10` 页面、`6/6` 提交）。
+- **端到端验证 `verify_v070_install.py`**：**28/28 PASS**（健康检查 v0.7.0、中文/英文首页、编辑器、维护台、提交页、审核台、`/api/demo?lang=en`、`/llms.txt` 中英文默认、Wiki MCP initialize + 21 tools + 英文工具描述 + 中英文 `wiki_search`、Hub `/healthz` + MCP initialize + 注册 21 个 `mcp__zwiki__*` 工具 + 经 Hub 调用、relay `/v1/models` 与 chat completion、安装版 Studio/提交台/审核台 `--auto --lang=en`、`zWiki-ctl --headless --status --json` 报告 4/4 服务）。
+- **真实安装/升级**：真实 SFX 首次安装（模型下载）、覆盖运行中的 4/4 旧版本就地升级、升级后自动补齐英文演示数据均已实测通过。
+- 真实截图见 `docs\screenshots\v07\`（18 张，内网 IP 均已脱敏）。
 
 - 真实 SFX 安装：弹出中文确认提示 → 解压安装到 `%LOCALAPPDATA%\Programs\zWiki-LF` → 创建开始菜单/桌面快捷方式与卸载注册信息；覆盖升级时自动停止旧服务并关闭旧控制中心窗口，再替换程序文件；卸载脚本 `-Silent -PurgeUserData` 可清理干净。
 - 首次运行：控制中心无控制台窗口；未下载模型时自动下载 `Qwen3-0.6B-Q8_0.gguf`（实测 639,446,688 字节，ModelScope 主源约 35 秒）→ 自动依次启动 Wiki(8790) / Z-AgentHub(19261) / llama.cpp(18081) / OpenAI 网关(19161)，状态卡显示 **4/4 服务运行中**；已有模型时直接启动全部服务。

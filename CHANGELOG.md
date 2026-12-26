@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.7.0 — 2026-12-27
+
+Bilingual (English + Chinese) modernization of the whole zWiki-LF product: modern Web UI / desktop LCL tools / Tkinter control center, bilingual demo datasets loaded automatically, localized MCP tools, rebuilt Windows installer and portable bundle.
+
+### Added
+
+- `src/zwikilf/demo_data_en.py` — English demo dataset (`Nebula Labs International Team`): 10 pages (`Home`, onboarding, style guide, runbooks, FAQ…), 6 crawler/remote submissions (2 pending, 2 approved creating pages, 2 rejected), dedupe prefix `demo-en:`. Service startup loads **both** Chinese and English demo datasets when no language is pinned; `--demo-lang en|zh-CN` selects one. Upgraded installs trigger the bilingual seed once via `demo_bilingual_loaded` in `install.json`.
+- Full Web i18n: `src/zwikilf/i18n.py` template dictionary (439+ keys) and 76 JS message keys; locale resolution `?lang=` → Cookie `zwiki_lang` → `Accept-Language` → `zh-CN`; localized `/`, `/new`, `/edit`, `/console`, `/submit`, `/review`, `/demo`, `/api/demo`, `/llms.txt`, `/feed.xml`, `/manifest.webmanifest`, error pages.
+- MCP localization: `EN_TOOL_META` for all 21 tools, `localize_tool_specs`, `WikiMCPCore.tools(lang=None)`, `params.lang` / `_meta.lang` override, English `wiki_search` examples and demo-lang schema enum; `public_info()` advertises `languages: ["en", "zh-CN"]`.
+- Web UI v0.7 design system: all 16 templates rewritten, `web/static/wiki.css` v0.7 (indigo tokens, light/dark, responsive mobile bottom save bar, reduced-motion, print), `web/static/wiki.js` rewritten (bilingual 76-key dictionary, `/` search shortcut, bilingual MCP console with tool source badges).
+- Desktop tools modernization with paired `.lfm` + `.pas`: shared `demos/pascal/Common/Wiki.UiKit.pas` (language persistence in `%LOCALAPPDATA%\zWiki-LF\desktop_ui.ini`, `--lang=en|zh-CN`, shared palette/button helpers); `_1710_zWiki_Studio`, `_1711_zWiki_Submitter`, `_1712_zWiki_Review` redesigned as light cards with Z brand bar and 中文/EN toggle, keeping `--auto --json --log --shot` automation.
+- Control center rewritten (`installer/zwiki_control_center.py`): bilingual `CC_TEXT`, `--lang en|zh-CN`, persisted `control_center_ui.json`, white cards with colored accent bars, four service cards, three-usage-paths panels, language toggle, pretty `%LOCALAPPDATA%` paths, bilingual logs/dialogs; headless twin `zWiki-ctl.exe` unchanged CLI surface.
+- Bilingual Windows installer: `zWiki-LF-Setup-0.7.0.exe` SFX prompts/extract/cancel text in English + Chinese; `install.ps1` / `uninstall.ps1` / `build_installer.ps1` saved with UTF-8 BOM for Windows PowerShell 5.1; build pipeline works with a full Python 3.14 + PyInstaller 6.22 + Pillow 13 toolchain.
+- `docs/screenshots/v07/` — 18 real screenshots: installer prompt, icon sheet, Web desktop zh/en, Web page/console/editor EN, mobile 390×844 zh/en/editor, control center zh/en, Studio zh/en, Submitter zh/en, Review zh/en (LAN IP redacted as `<LAN-IP>`).
+
+### Changed
+
+- Version bumped to `0.7.0` in `src/zwikilf/__init__.py`, `src/zwikilf/config.py`, `config/service.json`, `wiki_lf_service.py`, installer scripts and manifest.
+- `wiki_lf_service.py` / `wiki_cli.py` accept `--lang` and `--demo-lang`.
+- `build_installer.ps1` LingoFuse probe now ignores non-path log lines printed on import.
+- Web header spacing/search fixes: nav CTA no longer clipped at 1440px, search input padding uses a higher-specificity selector so the icon does not overlap placeholder text, English placeholder shortened to `Search wiki…`.
+- `docs/INSTALLER.md`, `README.md`, `README_en.md`, `docs/verification.md` updated for v0.7.0.
+
+### Verified
+
+- `wiki_lf_service.py --selftest` → `SELFTEST OK passed=114/114`.
+- `check_web_v07.py` → `SUMMARY fails=0`.
+- Real SFX install + in-place upgrade over a running 4/4 stack: installs to `%LOCALAPPDATA%\Programs\zWiki-LF` (v0.7.0), first-run downloads `Qwen3-0.6B-Q8_0.gguf` (639,446,688 bytes) and starts 4/4 services; bilingual demo data present (`/api/demo?lang=en`: `10/10` pages, `6/6` submissions).
+- `verify_v070_install.py` on the installed final build → `VERIFY OK passed=28/28`: health v0.7.0, zh/en home/editor/console/submit/review, `/api/demo?lang=en`, `/llms.txt` bilingual defaults, Wiki MCP initialize + 21 tools + English description + zh/en `wiki_search`, Hub `/healthz` + MCP initialize + 21 `mcp__zwiki__*` tools + call, relay `/v1/models` + chat completion, installed Studio/Submitter/Review `--auto --lang=en`, `zWiki-ctl --headless --status --json` 4/4 services.
+- Real Edge headless desktop screenshots at 1440×1050; Edge CDP mobile viewport 390×844 `innerWidth=390 scrollWidth=390 overflow=False` for zh/en home and English editor.
+
 ## v0.6.0 — 2026-12-26
 
 Windows all-in-one installer and portable bundle: Wiki server + desktop tools + Z-AgentHub MCP + llama.cpp local model + embedded Python/LingoFuse, with a GUI control center and a console CLI twin.
