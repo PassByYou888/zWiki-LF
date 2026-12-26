@@ -1,4 +1,4 @@
-﻿# Build the zWiki-LF Windows installer + portable bundle.
+# Build the zWiki-LF Windows installer + portable bundle.
 #
 #   powershell -ExecutionPolicy Bypass -File installer\build_installer.ps1
 #
@@ -23,6 +23,7 @@ param(
     [string]$SevenZip = '',
     [string]$SfxStubSource = '',
     [string]$LingoFuseLicense = '',
+    [string]$MarkItDownDir = '',
     [int]$Compression = 5,
     [switch]$RegenerateIcons,
     [switch]$SkipPascal,
@@ -30,7 +31,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$version = '0.7.0'
+$version = '0.8.0'
 if (-not $OutputDir) { $OutputDir = Join-Path $repo 'dist' }
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
@@ -204,6 +205,25 @@ foreach ($d in @('src', 'web', 'config', 'requirements', 'integrations', 'docs')
 }
 Write-Host '[2/7] Wiki 服务与 Web 资源已入包'
 
+# MarkItDown document conversion engine (Word/PDF/PPT/Excel/HTML -> Markdown).
+$mdSrc = $MarkItDownDir
+if (-not $mdSrc) {
+    $envMd = [Environment]::GetEnvironmentVariable('ZWIKI_MARKITDOWN_DIR')
+    if ($envMd) { $mdSrc = $envMd }
+}
+if (-not $mdSrc) {
+    $candMd = Join-Path $repoParent 'Z-AgentHub\installer\cache\markitdown'
+    if (Test-Path -LiteralPath (Join-Path $candMd 'markitdown')) { $mdSrc = $candMd }
+}
+if ($mdSrc -and (Test-Path -LiteralPath (Join-Path $mdSrc 'markitdown'))) {
+    $mdDst = Join-Path $appDst 'vendor\markitdown'
+    if (Test-Path -LiteralPath $mdDst) { Remove-Item -LiteralPath $mdDst -Recurse -Force }
+    Copy-Tree $mdSrc $mdDst
+    Write-Host "[2/7] MarkItDown 文档转换引擎已入包：$mdSrc"
+} else {
+    Write-Host '[2/7] 未找到 MarkItDown 缓存，使用内置解析器回退（PDF 需安装 pdfplumber）'
+}
+
 # ---------------------------------------------------------------- 4. python runtime
 $pyDst = Join-Path $payload 'runtime\python'
 Copy-Tree $PythonRuntime $pyDst
@@ -249,16 +269,16 @@ Write-Host '[5/7] Z-AgentHub 源码快照完成'
 $versionFile = Join-Path $build 'version_control.txt'
 $vi = @"
 VSVersionInfo(
-  ffi=FixedFileInfo(filevers=(0, 7, 0, 0), prodvers=(0, 7, 0, 0), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
+  ffi=FixedFileInfo(filevers=(0, 8, 0, 0), prodvers=(0, 8, 0, 0), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
   kids=[
     StringFileInfo([StringTable('080404b0', [
       StringStruct('CompanyName', 'Z-Series / PassByYou888'),
       StringStruct('FileDescription', 'zWiki-LF Control Center'),
-      StringStruct('FileVersion', '0.7.0.0'),
+      StringStruct('FileVersion', '0.8.0.0'),
       StringStruct('InternalName', 'zWikiControl'),
       StringStruct('OriginalFilename', 'zWiki 控制中心.exe'),
       StringStruct('ProductName', 'zWiki-LF Wiki Information System'),
-      StringStruct('ProductVersion', '0.7.0.0')])]),
+      StringStruct('ProductVersion', '0.8.0.0')])]),
     VarFileInfo([VarStruct('Translation', [2052, 1200])])
   ]
 )
@@ -370,8 +390,8 @@ Patch-Icon $sfxStub (Join-Path $iconsDir 'zwiki_installer.ico')
 $sfxConfigPath = Join-Path $stage 'sfx-config.txt'
 $sfxConfig = @'
 ;!@Install@!UTF-8!
-Title="zWiki-LF 0.7.0 Setup / 安装程序"
-BeginPrompt="Install zWiki-LF Wiki Information System 0.7.0? / 安装 zWiki-LF Wiki 信息系统 0.7.0？\nIncludes Wiki server, desktop Studio / Submitter / Review, Z-AgentHub MCP and local model runtime.\n包含 Wiki 服务器、桌面编辑器/提交台/审核台、Z-AgentHub MCP 与本地模型运行时。\nInstalls per-user (no admin); the local model downloads on first run. / 安装到当前用户目录，无需管理员权限；首次运行自动下载本地模型。"
+Title="zWiki-LF 0.8.0 Setup / 安装程序"
+BeginPrompt="Install zWiki-LF Wiki Information System 0.8.0? / 安装 zWiki-LF Wiki 信息系统 0.8.0？\nIncludes Wiki server, desktop Studio / Submitter / Review, Z-AgentHub MCP and local model runtime.\n包含 Wiki 服务器、桌面编辑器/提交台/审核台、MarkItDown 文档转换引擎、Z-AgentHub MCP 与本地模型运行时。\nInstalls per-user (no admin); the local model downloads on first run. / 安装到当前用户目录，无需管理员权限；首次运行自动下载本地模型。"
 ExtractTitle="Extracting zWiki-LF / 正在解压 zWiki-LF 安装文件"
 ExtractDialogText="Preparing installation files… / 正在准备安装文件…"
 ExtractProgress="Extracting installation files… / 正在解压安装文件…"

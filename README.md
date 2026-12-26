@@ -8,6 +8,14 @@ zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`Ap
 
 协议与语言无关：服务端返回统一 JSON envelope，Pascal 客户端由 7 个 `Wiki.*.pas` 单元组成，并附带 3 个真实运行的 Lazarus/LCL 图形 Demo：1710 桌面工作台、1711 外部工具流提交台、1712 审核工作台。后续接入 C++、Go、Rust、C# 等语言时，只需实现同一套 JSON envelope 即可。
 
+## v0.8 新增：文档一键转 Markdown 入库、Ember & Slate 新 UI 与 ZSearch / Z-AgentChat 默认知识源
+
+- **文档转换与批量导入中心**：新增 `/import` 页面、`wiki_cli.py import-docs` 与 `/api/import/docs*` API，支持 Word（DOCX）、PDF、PPTX、Excel（XLSX/XLSM）、HTML、Markdown、TXT/RTF、CSV/TSV、JSON/XML、EPUB 共 16 种格式；可扫描单文件、目录、整盘、服务器目录与 UNC 网络共享，后台任务实时显示扫描/导入/更新/跳过/失败计数。优先使用随安装包附带的 Microsoft MarkItDown，缺少时回退内置解析器（PDF 回退依赖 pdfplumber）。
+- **FTS5 trigram 全文检索 + 自然语言多词覆盖**：SQLite FTS5 trigram 索引与 bm25 排序；长自然语言问题自动拆词并按覆盖度筛选，既支持精确短语也支持日常提问；`/api/search` 返回 `url=/wiki/<slug>`，`/api/health` 标注 `wiki_role=knowledge_source`。
+- **ZSearch Studio / Z-AgentChat 默认知识源**：ZSearch 1.5 与 Z-AgentChat 3.3 自动探测本机 Wiki（默认 `http://127.0.0.1:8790`，可用 `ZWIKI_URL` 覆盖），在线时先检索 Wiki 再补充公共搜索引擎；Z-AgentChat 在 ZSearch 缺失时也能只凭 Wiki 完成回答。
+- **Web UI 统一 Ember & Slate**：重写公共外壳、首页与导入中心，采用左侧竖向导航 rail、顶部全站搜索、余烬橙语义色板、浅/深双主题与手机响应式布局；首页展示知识流水线、来源统计与 Z-AgentHub RAG 协同状态。
+- **验证与安装包**：`wiki_lf_service.py --selftest` **114/114 PASS**；端到端 PDF/DOCX 转换与重复导入去重通过；安装包 `zWiki-LF-Setup-0.8.0.exe` 内置 MarkItDown 转换引擎与 `zWiki-LF-Portable-0.8.0.zip` 便携包。
+
 ## v0.7 新增：English + 中文全链路双语、现代化 UI 与 MCP 全景整备
 
 - **全链路双语（English + 中文为主，可扩展）**：Web 端按 `?lang=en|zh-CN` → Cookie → `Accept-Language` → 默认中文选择语言；导航、首页、搜索、编辑/手机编辑、维护台、提交页、审核台、错误页、`/llms.txt`、`/feed.xml`、`manifest` 全部双语；MCP 21 个工具的标题/描述/参数说明支持 `params.lang` 与 `_meta.lang` 切换；CLI 支持 `--lang` / `--demo-lang`；三款桌面工具与控制中心均可一键切换 中文 / EN 并记忆选择。
@@ -15,7 +23,7 @@ zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`Ap
 - **Web UI v0.7 现代化重构**：重建 16 个页面模板、设计系统 CSS 与交互脚本——indigo 主色、浅色/深色主题、卡片化仪表盘、实时编辑预览、手机底部固定保存栏、移动端横向滚动导航、`/` 快捷键聚焦搜索、MCP 工具控制台（本地 Wiki MCP / Z-AgentHub 工具双语展示）、减少动效与打印样式；桌面 1440×1050 与手机 390×844 零横向溢出（CDP 实测）。
 - **桌面工具现代化（LCL .lfm + .pas 成对）**：新增共享单元 `demos/pascal/Common/Wiki.UiKit.pas`（语言持久化 `%LOCALAPPDATA%\zWiki-LF\desktop_ui.ini`、统一配色与按钮样式）；`zWiki Studio`、`zWiki 提交台`、`zWiki 审核台` 统一浅色卡片设计、Z 品牌块、中文/EN 切换，保留原有 `--auto` 自动化与 LingoFuse 直连。
 - **控制中心现代化 + MCP/Z-AgentHub 一体化**：`zWiki 控制中心` 重写为白卡片 + 彩色顶边状态卡（Wiki / 本地模型 / Z-AgentHub / OpenAI 网关）、中文/EN 切换、三种使用方式分区（桌面 GUI、Web/手机编辑、外部智能体 MCP），继续支持一键启动/停止、模型下载校验、复制手机地址、复制 MCP 配置与 OpenAI 示例；控制台日志对用户目录做 `%LOCALAPPDATA%` 缩写。
-- **安装器现代化**：`zWiki-LF-Setup-0.7.0.exe`（SFX 提示、解压对话框与安装脚本均为中英双语；安装到 `%LOCALAPPDATA%\Programs\zWiki-LF`，免管理员）；`install.ps1` / `uninstall.ps1` / `build_installer.ps1` 统一 UTF-8 BOM，兼容 Windows PowerShell 5.1；构建管线支持完整桌面 Python 3.14 + PyInstaller 6.22 打包 Tkinter 控制中心；`zWiki-LF-Portable-0.7.0.zip` 解压即用。
+- **安装器现代化**：`zWiki-LF-Setup-0.8.0.exe`（SFX 提示、解压对话框与安装脚本均为中英双语；安装到 `%LOCALAPPDATA%\Programs\zWiki-LF`，免管理员）；`install.ps1` / `uninstall.ps1` / `build_installer.ps1` 统一 UTF-8 BOM，兼容 Windows PowerShell 5.1；构建管线支持完整桌面 Python 3.14 + PyInstaller 6.22 打包 Tkinter 控制中心；`zWiki-LF-Portable-0.8.0.zip` 解压即用。
 - **验证**：服务自测 **114/114 PASS**；双语 Web/MCP 检查脚本 `fails=0`；安装版端到端 **28/28 PASS**（健康检查 v0.7.0、中英文页面、`/api/demo`、`/llms.txt` 双语默认、Wiki MCP initialize + 21 工具英文描述 + 中英文搜索、Z-AgentHub 21 个 `mcp__zwiki__*` 工具与调用、relay `/v1/models` + chat、三款安装版桌面工具 `--auto --lang=en`、`zWiki-ctl --headless --status --json` 4/4 服务）。
 - **真实截图（`docs/screenshots/v07/`）**：`installer_prompt.png`、`icons_sheet.png`、`web_home_zh.png`、`web_home_en.png`、`web_page_en.png`、`web_console_en.png`、`web_editor_en.png`、`web_mobile_zh.png`、`web_mobile_en.png`、`web_mobile_editor_en.png`、`control_center_zh.png`、`control_center_en.png`、`studio_zh.png`、`studio_en.png`、`submitter_zh.png`、`submitter_en.png`、`review_zh.png`、`review_en.png`（内网 IP 已用 `<LAN-IP>` 脱敏；详见 [`docs/verification.md`](docs/verification.md) 的 v0.7.0 段）。
 
@@ -98,7 +106,7 @@ zWiki-LF 与 Z-AgentHub 的 RAG 子系统是两套**可各自独立运行、也�
 
 ## 快速开始
 
-**最快的 Windows 方式（无需装 Python）**：运行 `zWiki-LF-Setup-0.7.0.exe`（中英双语安装提示），安装后打开「zWiki 控制中心」→ 等待模型下载完成 → 点「一键启动」；首次启动已自动写入中英文演示数据，打开 Wiki 首页即可浏览、搜索、编辑。之后可从控制中心打开 zWiki Studio、Wiki 首页/在线编辑、提交台/审核台与 MCP 配置；控制中心右上角可切换 中文 / EN。详见 [`docs/INSTALLER.md`](docs/INSTALLER.md)。也可以解压 `zWiki-LF-Portable-0.7.0.zip` 直接运行 `zWiki 控制中心.exe`。
+**最快的 Windows 方式（无需装 Python）**：运行 `zWiki-LF-Setup-0.8.0.exe`（中英双语安装提示），安装后打开「zWiki 控制中心」→ 等待模型下载完成 → 点「一键启动」；首次启动已自动写入中英文演示数据，打开 Wiki 首页即可浏览、搜索、编辑。之后可从控制中心打开 zWiki Studio、Wiki 首页/在线编辑、提交台/审核台与 MCP 配置；控制中心右上角可切换 中文 / EN。详见 [`docs/INSTALLER.md`](docs/INSTALLER.md)。也可以解压 `zWiki-LF-Portable-0.8.0.zip` 直接运行 `zWiki 控制中心.exe`。
 
 从源码运行：
 

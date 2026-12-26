@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.8.0 — 2026-12-27
+
+Document conversion center, FTS5 knowledge-source upgrade, Ember & Slate Web UI and Search/Chat integration.
+
+### Added
+
+- `src/zwikilf/docimport.py` — `DocConverter` / `scan_documents` / `DocImportManager`: converts DOCX, PDF, PPTX, XLSX/XLSM, HTML, Markdown, TXT/RTF, CSV/TSV, JSON/XML and EPUB into Markdown Wiki pages. Prefers Microsoft MarkItDown (bundled under `app/vendor/markitdown`), with built-in fallbacks. Scans single files, folders, whole drives, server folders and UNC shares with extension/size/count limits and skip-directory protection. Background jobs (`publish` / `review`) expose live progress, dedupe by path + SHA-256, update changed files in place with a new revision, and record sources in `doc_sources` / `import_jobs`.
+- `web/templates/import.html` and routes `/import`, `/import/start`, `/import/upload`; APIs `/api/import/docs*`, `/api/import/upload`, `/api/import/preview`, `/api/convert/status`; CLI `wiki_cli.py import-docs`.
+- SQLite FTS5 trigram index (`pages_fts`) with triggers and search improvement: exact phrase first, then multi-term coverage filtering for natural-language questions and LIKE fallback. Search responses add `url=/wiki/<slug>`, `source=zWiki-LF`, `mode`; `/api/health` advertises `wiki_role=knowledge_source`.
+- Ember & Slate Web UI: new `base.html` shell (left rail, top global search, language/theme switch), knowledge-OS home page with pipeline / source / RAG cards, responsive import center and v0.8 CSS tokens.
+
+### Changed
+
+- Version 0.8.0 in service/config; install guide page mentions document import and ZSearch / Z-AgentChat linkage; demo reset clears the new tables.
+- Windows installer/portable bundle include the MarkItDown conversion engine (Python 3.12 cache) and bump the SFX version text to 0.8.0.
+
 ## v0.7.0 — 2026-12-27
 
 Bilingual (English + Chinese) modernization of the whole zWiki-LF product: modern Web UI / desktop LCL tools / Tkinter control center, bilingual demo datasets loaded automatically, localized MCP tools, rebuilt Windows installer and portable bundle.
