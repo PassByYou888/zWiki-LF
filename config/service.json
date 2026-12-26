@@ -1,15 +1,27 @@
 {
   "app": "Wiki",
   "endpoint": "ipc:wiki",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "host": "0.0.0.0",
   "port": 8790,
   "web_title": "zWiki-LF",
-  "web_subtitle": "Z 系 Wiki 信息系统 · 可编辑 · 可回溯 · 支持 LingoFuse 外部提交流 · 手机可浏览搜索 · 可与 Z-AgentHub RAG 协同",
+  "web_subtitle": "Z 系 Wiki 信息系统 · 可编辑 · 可回溯 · 支持 LingoFuse 与标准 MCP 外部提交流 · 手机可浏览搜索 · 可与 Z-AgentHub MCP / RAG 协同",
   "submit_token": "",
   "admin_token": "",
   "allow_direct_put": true,
   "demo_on_start": "",
+  "mcp": {
+    "http_enabled": true,
+    "token": "",
+    "server_name": "zwiki-lf-mcp",
+    "allow_writes": true,
+    "max_body_bytes": 8388608
+  },
+  "agenthub": {
+    "base_url": "",
+    "token": "",
+    "timeout_s": 8
+  },
   "rag": {
     "base_url": "",
     "token": "",

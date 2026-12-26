@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from . import __version__, config as cfgmod
 from .demo_data import DEMO_NAME, DEMO_PAGES, DEMO_SUBMISSIONS, DEMO_VERSION
+from .agenthub_mcp import AgentHubMCPClient, AgentHubMCPError
 from .markdown_view import extract_wikilinks, slugify, strip_markdown
 from .ragbridge import RagBridge, RagBridgeError
 from .proto import (
@@ -63,7 +64,26 @@ class WikiService:
         # Optional Z-AgentHub RAG bridge (standalone / no-op when rag.base_url is empty).
         self._rag = RagBridge(cfg)
         self._rag_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
+        # Optional Z-AgentHub MCP connection for the front-end maintenance console.
+        self._hub = AgentHubMCPClient(cfg)
+        self._hub_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
         self._seed_if_empty()
+
+    # ---------------------------------------------------- Z-AgentHub MCP client
+    def agenthub_client(self) -> AgentHubMCPClient:
+        return self._hub
+
+    def agenthub_status(self, probe: bool = True, force: bool = False, ttl: float = 5.0) -> Dict[str, Any]:
+        """Cached status of the Z-AgentHub MCP connection used by the web console."""
+        if not self._hub.configured or not probe:
+            return self._hub.status(probe=False)
+        now = time.time()
+        cached = self._hub_cache.get("data")
+        if (not force) and isinstance(cached, dict) and (now - float(self._hub_cache.get("ts") or 0.0)) < ttl:
+            return dict(cached)
+        data = self._hub.status(probe=True)
+        self._hub_cache = {"ts": time.time(), "data": data}
+        return dict(data)
 
     # --------------------------------------------------------- RAG bridge
     def rag_client(self) -> RagBridge:
@@ -247,13 +267,19 @@ class WikiService:
 
     def info(self) -> Dict[str, Any]:
         st = self.stats()
+        from .mcp import MCP_PROTOCOL_VERSION, build_tool_specs
+        mcp_cfg = cfgmod.mcp_settings(self.cfg)
+        host = str(self.cfg.get("host") or "127.0.0.1")
+        if host in ("0.0.0.0", "::", ""):
+            host = "127.0.0.1"
+        port = self.cfg.get("port", 8790)
         return {
             "service": cfgmod.SERVICE_NAME,
             "version": self.cfg.get("version") or __version__,
             "app": self.cfg.get("app") or cfgmod.SERVICE_APP_NAME,
             "endpoint": self.cfg.get("endpoint") or cfgmod.DEFAULT_ENDPOINT,
             "backend": "Flask + SQLite",
-            "web_url": "http://%s:%s/" % (self.cfg.get("host", "127.0.0.1"), self.cfg.get("port", 8790)),
+            "web_url": "http://%s:%s/" % (host, port),
             "db_path": self.cfg["db_path"],
             "apis": list(cfgmod.ALL_APIS),
             "stats": {k: st[k] for k in ("pages", "revisions", "pending", "approved", "rejected")},
@@ -263,6 +289,20 @@ class WikiService:
                 "base_url": self._rag.base_url,
                 "auto_push": self._rag.auto_push,
                 "category": self._rag.settings.get("category") or "",
+            },
+            "mcp": {
+                "http_enabled": bool(mcp_cfg.get("http_enabled", True)),
+                "endpoint": "http://%s:%s/mcp" % (host, port),
+                "stdio_command": "python wiki_mcp.py --stdio",
+                "protocol_version": MCP_PROTOCOL_VERSION,
+                "token_required": bool(mcp_cfg.get("token")),
+                "allow_writes": bool(mcp_cfg.get("allow_writes", True)),
+                "tool_count": len(build_tool_specs()),
+            },
+            "agenthub": {
+                "configured": self._hub.configured,
+                "mcp_url": self._hub.mcp_url,
+                "token_set": bool(self._hub.settings.get("token")),
             },
             "clients": 0,
         }
@@ -277,14 +317,19 @@ class WikiService:
             db_ok = False
         finally:
             c.close()
+        mcp_cfg = cfgmod.mcp_settings(self.cfg)
         return {
             "status": "ok" if db_ok else "degraded",
+            "version": __version__,
             "db_ok": db_ok,
             "pages": st["pages"],
             "revisions": st["revisions"],
             "pending": st["pending"],
             "demo_mode": self.demo_status()["mode"],
             "rag_configured": self._rag.configured,
+            "mcp_http": bool(mcp_cfg.get("http_enabled", True)),
+            "mcp_token_required": bool(mcp_cfg.get("token")),
+            "agenthub_configured": self._hub.configured,
             "uptime_s": round(time.time() - self.started_at, 1),
         }
 
@@ -367,7 +412,7 @@ class WikiService:
             existing = self.store.query_one("SELECT * FROM pages WHERE lower(title) = lower(?)", (title,))
         if existing is not None:
             slug = existing["slug"]
-            if source in ("lingofuse", "api", "cli", "submission") and existing["protected"] and not force:
+            if source in ("lingofuse", "api", "cli", "submission", "mcp") and existing["protected"] and not force:
                 raise ProtocolError(E_FORBIDDEN, "page is protected: %s" % slug)
             same = (existing["title"] == title and existing["content"] == content
                     and existing["summary"] == summary and existing["category"] == category

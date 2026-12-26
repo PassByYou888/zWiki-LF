@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 SERVICE_APP_NAME = "Wiki"
 SERVICE_DESCRIPTION = "zWiki-LF wiki system (web UI + revisions + external submission queue)"
 DEFAULT_ENDPOINT = "ipc:wiki"
-DEFAULT_VERSION = "0.3.0"
+DEFAULT_VERSION = "0.4.0"
 SERVICE_NAME = "zWiki-LF"
 
 API_INFO = "wiki.info"
@@ -66,6 +66,28 @@ ALL_APIS = (
     API_RAG_ASK,
 )
 
+# Native MCP server (Streamable HTTP at POST /mcp + stdio via wiki_mcp.py).
+DEFAULT_MCP = {
+    # Mount POST /mcp on the Flask HTTP server.
+    "http_enabled": True,
+    # Token for Authorization: Bearer / X-MCP-Token. Empty = local open mode.
+    "token": "",
+    "server_name": "zwiki-lf-mcp",
+    # When false, write tools return isError=true with FORBIDDEN.
+    "allow_writes": True,
+    # Request body cap for /mcp (bytes).
+    "max_body_bytes": 8 * 1024 * 1024,
+}
+
+# Z-AgentHub MCP connection used by the web maintenance console (front-end MCP panel).
+DEFAULT_AGENTHUB = {
+    # Example: http://127.0.0.1:19200. Empty = front-end MCP panel uses local Wiki MCP only.
+    "base_url": "",
+    # Z-AgentHub HTTP bearer token (or "env:Z_AGENTHUB_TOKEN").
+    "token": "",
+    "timeout_s": 8,
+}
+
 DEFAULT_RAG = {
     # Empty base_url = standalone Wiki (no RAG required). When set, e.g.
     # "http://127.0.0.1:19200", the Wiki can cooperate with Z-AgentHub RAG/Weaver.
@@ -109,6 +131,10 @@ def default_config() -> Dict[str, Any]:
         "demo_on_start": "",
         # Optional Z-AgentHub RAG collaboration; see DEFAULT_RAG
         "rag": dict(DEFAULT_RAG),
+        # Native MCP server (HTTP /mcp + stdio CLI)
+        "mcp": dict(DEFAULT_MCP),
+        # Z-AgentHub MCP endpoint for the front-end maintenance console
+        "agenthub": dict(DEFAULT_AGENTHUB),
     }
 
 
@@ -123,7 +149,8 @@ def load_config(path: Optional[str] = None) -> Dict[str, Any]:
         if isinstance(data, dict):
             cfg.update(data)
     local = os.path.join(root, "config", "service.local.json")
-    if os.path.isfile(local):
+    skip_local = os.environ.get("ZWIKI_LF_SKIP_LOCAL", "").strip().lower() in ("1", "true", "yes", "on")
+    if (not skip_local) and os.path.isfile(local):
         try:
             with open(local, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
@@ -175,6 +202,52 @@ def rag_settings(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "auto_push": _as_bool(merged.get("auto_push"), False),
         "wiki_url": str(merged.get("wiki_url") or "").strip().rstrip("/"),
         "category": category,
+    }
+
+
+def mcp_settings(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize the native MCP server section (``mcp``)."""
+    raw = cfg.get("mcp") if isinstance(cfg, dict) else None
+    section: Dict[str, Any] = raw if isinstance(raw, dict) else {}
+    merged = dict(DEFAULT_MCP)
+    merged.update(section)
+    try:
+        max_body = int(merged.get("max_body_bytes") or DEFAULT_MCP["max_body_bytes"])
+    except (TypeError, ValueError):
+        max_body = DEFAULT_MCP["max_body_bytes"]
+    max_body = max(64 * 1024, min(64 * 1024 * 1024, max_body))
+    name = str(merged.get("server_name") or DEFAULT_MCP["server_name"]).strip() or DEFAULT_MCP["server_name"]
+    return {
+        "http_enabled": _as_bool(merged.get("http_enabled"), True),
+        "token": resolve_token(merged.get("token")),
+        "server_name": name,
+        "allow_writes": _as_bool(merged.get("allow_writes"), True),
+        "max_body_bytes": max_body,
+    }
+
+
+def agenthub_settings(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize the Z-AgentHub MCP client section (``agenthub``)."""
+    raw = cfg.get("agenthub") if isinstance(cfg, dict) else None
+    section: Dict[str, Any] = raw if isinstance(raw, dict) else {}
+    merged = dict(DEFAULT_AGENTHUB)
+    merged.update(section)
+    # Convenience: if only rag.base_url/token is configured, reuse it for Hub MCP.
+    if not str(merged.get("base_url") or "").strip():
+        rag = cfg.get("rag") if isinstance(cfg, dict) and isinstance(cfg.get("rag"), dict) else {}
+        if str(rag.get("base_url") or "").strip():
+            merged["base_url"] = rag.get("base_url")
+            if not str(merged.get("token") or "").strip():
+                merged["token"] = rag.get("token") or ""
+    try:
+        timeout = float(merged.get("timeout_s") or DEFAULT_AGENTHUB["timeout_s"])
+    except (TypeError, ValueError):
+        timeout = float(DEFAULT_AGENTHUB["timeout_s"])
+    timeout = max(0.5, min(60.0, timeout))
+    return {
+        "base_url": str(merged.get("base_url") or "").strip().rstrip("/"),
+        "token": resolve_token(merged.get("token")),
+        "timeout_s": timeout,
     }
 
 

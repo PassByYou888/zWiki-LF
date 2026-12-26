@@ -196,6 +196,52 @@ def _selftest(cfg) -> int:
             if auth != "Bearer test-token":
                 self._send({"ok": False, "error": "缺少访问令牌"}, 401)
                 return
+            if path == "/mcp":
+                method = str(payload.get("method") or "")
+                rid = payload.get("id")
+                if method.startswith("notifications/"):
+                    self.send_response(202)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if method == "initialize":
+                    result = {
+                        "protocolVersion": "2025-06-18",
+                        "capabilities": {"tools": {"listChanged": False}},
+                        "serverInfo": {"name": "mock-z-agenthub", "version": "0.4.0"},
+                    }
+                elif method == "tools/list":
+                    result = {"tools": [
+                        {"name": "mcp__zwiki__wiki_search", "description": "经 Hub 调用 Wiki 搜索",
+                         "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}},
+                        {"name": "mcp__zwiki__wiki_submit", "description": "经 Hub 提交 Wiki 条目",
+                         "inputSchema": {"type": "object", "properties": {"title": {"type": "string"}}}},
+                        {"name": "builtin_echo", "description": "Mock Hub 内置工具",
+                         "inputSchema": {"type": "object", "properties": {}}},
+                    ]}
+                elif method == "tools/call":
+                    params = payload.get("params") or {}
+                    tname = str(params.get("name") or "")
+                    targs = params.get("arguments") or {}
+                    if tname == "mcp__zwiki__wiki_search":
+                        body = {"ok": True, "data": {"query": targs.get("q"), "results": [
+                            {"slug": "部署与发布手册", "title": "部署与发布手册"}]}}
+                        result = {"content": [{"type": "text", "text": json.dumps(body, ensure_ascii=False)}],
+                                  "isError": False, "structuredContent": body}
+                    elif tname == "builtin_echo":
+                        body = {"ok": True, "data": {"echo": targs}}
+                        result = {"content": [{"type": "text", "text": json.dumps(body, ensure_ascii=False)}],
+                                  "isError": False}
+                    else:
+                        body = {"ok": False, "error": {"code": "UNKNOWN_TOOL", "message": "unknown tool: %s" % tname}}
+                        result = {"content": [{"type": "text", "text": json.dumps(body, ensure_ascii=False)}],
+                                  "isError": True}
+                else:
+                    self._send({"jsonrpc": "2.0", "id": rid,
+                                "error": {"code": -32601, "message": "method not found: %s" % method}})
+                    return
+                self._send({"jsonrpc": "2.0", "id": rid, "result": result})
+                return
             if path == "/api/weaver/wiki/sync":
                 self._send({"ok": True, "total": 7, "ingested": 2, "unchanged": 5, "failed": 0, "documents": []})
             elif path == "/api/rag/search":
@@ -307,6 +353,213 @@ def _selftest(cfg) -> int:
         check("web rag card connected", "Z-AgentHub RAG 协同" in html_rag and "已连接" in html_rag)
         check("rag standalone default", svc.rag_status(probe=False)["configured"] is False
               and svc.rag_status(probe=False)["mode"] == "standalone")
+
+        # ---- v0.4: native MCP server (HTTP + stdio) + front-end maintenance console + Hub MCP
+        import io
+
+        from zwikilf.mcp import WikiMCPCore, stdio_main
+
+        c_mcp = dict(c)
+        c_mcp["db_path"] = os.path.join(tmp, "wiki_mcp.db")
+        c_mcp["mcp"] = {"http_enabled": True, "token": "mcp-secret", "server_name": "zwiki-lf-mcp",
+                        "allow_writes": True, "max_body_bytes": 2 * 1024 * 1024}
+        c_mcp["agenthub"] = {"base_url": "http://127.0.0.1:%d" % mock_port,
+                             "token": "test-token", "timeout_s": 3}
+        svc_mcp = _WikiService(c_mcp)
+        app_mcp = create_app(c_mcp, service=svc_mcp)
+        cl_mcp = app_mcp.test_client()
+        AUTH = {"Authorization": "Bearer mcp-secret"}
+        check("mcp GET 405", cl_mcp.get("/mcp").status_code == 405)
+        opt = cl_mcp.options("/mcp")
+        check("mcp OPTIONS 204", opt.status_code == 204 and "POST" in (opt.headers.get("Allow") or ""))
+        check("mcp unauthorized 401", cl_mcp.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 401)
+        init_r = cl_mcp.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                           "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                      "clientInfo": {"name": "selftest", "version": "1"}}},
+                             headers=AUTH)
+        init_j = init_r.get_json()
+        check("mcp initialize", init_r.status_code == 200 and init_j["result"]["protocolVersion"] == "2025-06-18"
+              and init_j["result"]["serverInfo"]["name"] == "zwiki-lf-mcp"
+              and "tools" in init_j["result"]["capabilities"])
+        note = cl_mcp.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+                           headers=AUTH)
+        check("mcp notification 202", note.status_code == 202 and not note.get_data())
+        ping = cl_mcp.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "ping"}, headers=AUTH).get_json()
+        check("mcp ping", ping.get("result") == {})
+        tlist = cl_mcp.post("/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/list"},
+                            headers=AUTH).get_json()
+        tool_names = [t["name"] for t in tlist["result"]["tools"]]
+        expected_tools = ["wiki_status", "wiki_list_pages", "wiki_get_page", "wiki_search", "wiki_history",
+                          "wiki_diff", "wiki_recent", "wiki_submissions", "wiki_submission", "wiki_demo_status",
+                          "wiki_save_page", "wiki_delete_page", "wiki_revert_page", "wiki_submit", "wiki_ingest",
+                          "wiki_review", "wiki_demo_load", "wiki_rag_status", "wiki_rag_sync", "wiki_rag_search",
+                          "wiki_rag_ask"]
+        check("mcp tools/list 21 tools", len(tool_names) == len(expected_tools)
+              and all(n in tool_names for n in expected_tools))
+        check("mcp tool schema shape", all(
+            t.get("inputSchema", {}).get("type") == "object" and t.get("description")
+            for t in tlist["result"]["tools"]))
+
+        def mcp_call(name, arguments=None, client=None, rid=10):
+            resp = (client or cl_mcp).post("/mcp", json={
+                "jsonrpc": "2.0", "id": rid, "method": "tools/call",
+                "params": {"name": name, "arguments": arguments or {}},
+            }, headers=AUTH).get_json()
+            result = resp["result"]
+            payload = json.loads(result["content"][0]["text"])
+            return result, payload
+
+        call_res, call_pay = mcp_call("wiki_search", {"q": "Wiki", "limit": 3})
+        check("mcp tools/call search", call_res["isError"] is False and call_pay["ok"] is True
+              and call_pay["data"]["total"] >= 1 and call_res.get("structuredContent", {}).get("ok") is True)
+        st_res, st_pay = mcp_call("wiki_status")
+        check("mcp tools/call status", st_pay["ok"] and st_pay["data"]["mcp"]["tool_count"] == len(expected_tools)
+              and st_pay["data"]["service"] == "zWiki-LF")
+        unk_res, unk_pay = mcp_call("no_such_tool")
+        check("mcp unknown tool isError", unk_res["isError"] is True
+              and unk_pay["error"]["code"] == "UNKNOWN_TOOL")
+        parse_resp = cl_mcp.post("/mcp", data="{not json", content_type="application/json", headers=AUTH).get_json()
+        check("mcp parse error -32700", parse_resp["error"]["code"] == -32700)
+        bad_req = cl_mcp.post("/mcp", json={"jsonrpc": "1.0", "id": 9, "method": "ping"}, headers=AUTH).get_json()
+        check("mcp invalid request -32600", bad_req["error"]["code"] == -32600)
+        batch_resp = cl_mcp.post("/mcp", json=[
+            {"jsonrpc": "2.0", "id": 21, "method": "ping"},
+            {"jsonrpc": "2.0", "id": 22, "method": "tools/list"},
+        ], headers=AUTH).get_json()
+        check("mcp batch", isinstance(batch_resp, list) and len(batch_resp) == 2
+              and batch_resp[0]["result"] == {} and len(batch_resp[1]["result"]["tools"]) == len(expected_tools))
+        too_big = cl_mcp.post("/mcp", data=b"x" * (2 * 1024 * 1024 + 10), content_type="application/json", headers=AUTH)
+        check("mcp body limit 400", too_big.status_code == 400)
+
+        save_res, save_pay = mcp_call("wiki_save_page", {
+            "title": "MCP 页面", "content": "# MCP 页面\n\n来自 MCP 正文，见 [[首页]]。",
+            "summary": "MCP selftest", "author": "mcp-tester", "category": "docs", "tags": "MCP,测试",
+        })
+        mcp_slug = (save_pay.get("data") or {}).get("slug") or ""
+        check("mcp save_page", save_res["isError"] is False and save_pay["data"]["created"] is True
+              and save_pay["data"]["rev"] == 1 and bool(mcp_slug))
+        get_res, get_pay = mcp_call("wiki_get_page", {"slug": mcp_slug, "with_history": True})
+        check("mcp get_page", get_pay["ok"] and "来自 MCP 正文" in get_pay["data"]["content"]
+              and len(get_pay["data"].get("history") or []) == 1)
+        hist_res, hist_pay = mcp_call("wiki_history", {"slug": mcp_slug})
+        check("mcp history", hist_pay["ok"] and len(hist_pay["data"]["history"]) == 1)
+        upd_res, upd_pay = mcp_call("wiki_save_page", {
+            "slug": mcp_slug, "title": "MCP 页面", "content": "# MCP 页面\n\n来自 MCP 正文第二版。",
+            "author": "mcp-tester", "comment": "MCP update",
+        })
+        check("mcp update_page rev2", upd_pay["ok"] and upd_pay["data"]["created"] is False
+              and upd_pay["data"]["rev"] == 2)
+        diff_res, diff_pay = mcp_call("wiki_diff", {"slug": mcp_slug, "from_rev": 1, "to_rev": 2})
+        check("mcp diff", diff_pay["ok"] and "第二版" in diff_pay["data"]["diff"] and diff_pay["data"]["added"] >= 1)
+        rev_res, rev_pay = mcp_call("wiki_revert_page", {"slug": mcp_slug, "rev": 1, "actor": "mcp-tester"})
+        check("mcp revert_page", rev_pay["ok"] and rev_pay["data"]["rev"] == 3)
+        pages_res, pages_pay = mcp_call("wiki_list_pages", {"category": "docs", "limit": 20})
+        check("mcp list_pages", pages_pay["ok"] and any(p["slug"] == mcp_slug for p in pages_pay["data"]["pages"]))
+        recent_res, recent_pay = mcp_call("wiki_recent", {"limit": 10})
+        check("mcp recent", recent_pay["ok"] and len(recent_pay["data"]["items"]) >= 1)
+
+        sub_res, sub_pay = mcp_call("wiki_submit", {
+            "title": "MCP 外部提交", "content": "来自 MCP 工具流的正文。", "source": "mcp-selftest",
+            "author": "mcp-crawler", "url": "https://example.org/mcp-submit", "category": "docs",
+            "tags": "MCP,爬虫",
+        })
+        mcp_sub_id = (sub_pay.get("data") or {}).get("submission", {}).get("id")
+        check("mcp submit pending", sub_res["isError"] is False and sub_pay["ok"] is True
+              and sub_pay["data"]["submission"]["status"] == "pending" and bool(mcp_sub_id))
+        subs_res, subs_pay = mcp_call("wiki_submissions", {"status": "pending", "limit": 50})
+        check("mcp submissions", subs_pay["ok"] and any(s["id"] == mcp_sub_id for s in subs_pay["data"]["submissions"]))
+        one_res, one_pay = mcp_call("wiki_submission", {"id": mcp_sub_id})
+        check("mcp submission detail", one_pay["ok"] and one_pay["data"]["title"] == "MCP 外部提交")
+        ing_res, ing_pay = mcp_call("wiki_ingest", {"items": [
+            {"title": "MCP 批量一", "content": "批量正文一"}, {"title": "MCP 批量二", "content": "批量正文二"},
+        ], "source": "mcp-batch"})
+        check("mcp ingest", ing_pay["ok"] and ing_pay["data"]["accepted"] == 2)
+        rev_res, rev_pay = mcp_call("wiki_review", {"id": mcp_sub_id, "action": "approve",
+                                                     "reviewer": "mcp-reviewer", "note": "ok via mcp"})
+        check("mcp review approve", rev_pay["ok"] and rev_pay["data"]["status"] == "approved")
+        demo_s_res, demo_s_pay = mcp_call("wiki_demo_status")
+        check("mcp demo_status", demo_s_pay["ok"] and "pages_total" in demo_s_pay["data"])
+        demo_l_res, demo_l_pay = mcp_call("wiki_demo_load", {"action": "load"})
+        demo_l2_res, demo_l2_pay = mcp_call("wiki_demo_load", {"action": "load"})
+        check("mcp demo_load append", demo_l_pay["ok"] and demo_l_pay["data"]["pages_created"] >= 1
+              and demo_l2_pay["ok"] and demo_l2_pay["data"]["pages_created"] == 0)
+        rag_s_res, rag_s_pay = mcp_call("wiki_rag_status", {"probe": False})
+        check("mcp rag_status", rag_s_pay["ok"] and rag_s_pay["data"]["configured"] is False)
+        rag_search_res, rag_search_pay = mcp_call("wiki_rag_search", {"query": "x"})
+        check("mcp rag_search not configured isError", rag_search_res["isError"] is True
+              and rag_search_pay["ok"] is False)
+
+        # read-only mode blocks write tools, keeps read tools working
+        c_ro = dict(c_mcp)
+        c_ro["db_path"] = os.path.join(tmp, "wiki_mcp_ro.db")
+        c_ro["mcp"] = dict(c_mcp["mcp"])
+        c_ro["mcp"]["allow_writes"] = False
+        svc_ro = _WikiService(c_ro)
+        app_ro = create_app(c_ro, service=svc_ro)
+        cl_ro = app_ro.test_client()
+        ro_res, ro_pay = mcp_call("wiki_save_page", {"title": "只读测试", "content": "x"},
+                                  client=cl_ro, rid=30)
+        check("mcp read-only blocks write", ro_res["isError"] is True and ro_pay["error"]["code"] == "FORBIDDEN")
+        ro_ok_res, ro_ok_pay = mcp_call("wiki_status", client=cl_ro, rid=31)
+        check("mcp read-only allows read", ro_ok_pay["ok"] and ro_ok_pay["data"]["mcp"]["allow_writes"] is False)
+
+        # stdio transport (same core, newline-delimited JSON-RPC)
+        core = WikiMCPCore(svc_mcp, c_mcp)
+        stdio_in = io.StringIO(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}) + "\n" +
+            json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n" +
+            json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}) + "\n" +
+            json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                        "params": {"name": "wiki_search", "arguments": {"q": "发布", "limit": 2}}}) + "\n"
+        )
+        stdio_out = io.StringIO()
+        stdio_main(core, stdin=stdio_in, stdout=stdio_out, stderr=io.StringIO())
+        lines = [json.loads(x) for x in stdio_out.getvalue().splitlines() if x.strip()]
+        stdio_payload = json.loads(lines[2]["result"]["content"][0]["text"])
+        check("mcp stdio transport", len(lines) == 3 and lines[0]["result"]["protocolVersion"] == "2025-06-18"
+              and len(lines[1]["result"]["tools"]) == len(expected_tools)
+              and lines[2]["id"] == 3 and stdio_payload["ok"] and stdio_payload["data"]["total"] >= 1)
+
+        # front-end workbench + MCP panel + submit page + Hub MCP proxy
+        console_html = cl_mcp.get("/console").get_data(as_text=True)
+        check("web console page", "MCP 工具调用" in console_html and "Z-AgentHub 工具" in console_html
+              and "本机 Wiki MCP" in console_html and "mcp__zwiki__wiki_search" in console_html)
+        check("web console connected card", "已连接 · 3 个工具" in console_html
+              and "Wiki 工具 2 个" in console_html)
+        check("web mcp status api", cl_mcp.get("/api/mcp/status?force=1").get_json()["data"]["server"]["tool_count"] == len(expected_tools))
+        local_call = cl_mcp.post("/api/mcp/local-call", json={"name": "wiki_search",
+                                                               "arguments": {"q": "发布", "limit": 2}}).get_json()
+        check("api local mcp call", local_call["ok"] and local_call["data"]["result"]["ok"]
+              and local_call["data"]["result"]["parsed"]["data"]["total"] >= 1)
+        hub_tools = cl_mcp.get("/api/agenthub/tools").get_json()
+        check("api agenthub tools", hub_tools["ok"] and hub_tools["data"]["tool_count"] == 3)
+        hub_call = cl_mcp.post("/api/agenthub/call", json={
+            "name": "mcp__zwiki__wiki_search", "arguments": {"q": "发布"}}).get_json()
+        check("api agenthub call", hub_call["ok"] and hub_call["data"]["result"]["ok"]
+              and hub_call["data"]["result"]["parsed"]["data"]["query"] == "发布")
+        hub_bad = cl_mcp.post("/api/agenthub/call", json={"name": "nope", "arguments": {}})
+        hub_bad_j = hub_bad.get_json()
+        check("api agenthub tool error envelope", hub_bad.status_code == 200
+              and hub_bad_j["ok"] and hub_bad_j["data"]["result"]["is_error"] is True)
+        check("api agenthub invalid args", cl_mcp.post("/api/agenthub/call", json={"name": "", "arguments": {}}).status_code == 400)
+        submit_page = cl_mcp.get("/submit")
+        submit_html = submit_page.get_data(as_text=True)
+        check("web submit page", submit_page.status_code == 200 and "提交到审核队列" in submit_html
+              and "wiki_submit" in submit_html and "用 MCP 提交" in submit_html)
+        bad_submit = cl_mcp.post("/submit", data={"title": "", "content": ""})
+        check("web submit validation 400", bad_submit.status_code == 400)
+        ok_submit = cl_mcp.post("/submit", data={
+            "source": "web-form-selftest", "author": "tester", "title": "网页表单提交条目",
+            "content": "## 网页提交\n\n来自网页表单的正文。", "category": "docs",
+            "tags": "网页,提交", "summary": "网页表单提交摘要",
+        })
+        loc = ok_submit.headers.get("Location", "")
+        check("web submit post redirect", ok_submit.status_code in (301, 302, 303)
+              and "/review/" in loc and "submitted=1" in loc)
+        detail_html = cl_mcp.get(loc.split("?")[0] + "?submitted=1").get_data(as_text=True) if loc else ""
+        check("web submit detail notice", "提交到审核队列" in detail_html and "已提交到审核队列" in detail_html)
+        llms = cl_mcp.get("/llms.txt").get_data(as_text=True)
+        check("llms mentions mcp", "/mcp" in llms and "wiki_mcp.py --stdio" in llms and "sources.mcp_servers" in llms)
     finally:
         mock.shutdown()
         mock.server_close()

@@ -1,0 +1,819 @@
+# -*- coding: utf-8 -*-
+"""Native Model Context Protocol (MCP) server for zWiki-LF.
+
+Transport matrix
+----------------
+* **Streamable HTTP**: ``POST /mcp`` on the Flask web service (single JSON-RPC
+  request -> single JSON response; notifications -> HTTP 202 empty body).
+* **stdio**: ``python wiki_mcp.py --stdio`` (newline-delimited JSON-RPC 2.0).
+
+Both transports share :class:`WikiMCPCore`, so every MCP client (Z-AgentHub,
+LM Studio, Claude Desktop, custom scripts) sees the same tools, schemas and
+error envelope. No third-party MCP SDK is required: only the Python stdlib.
+
+Protocol version: ``2025-06-18``.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import threading
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from . import __version__, config as cfgmod
+from .proto import ProtocolError
+
+MCP_PROTOCOL_VERSION = "2025-06-18"
+MCP_SERVER_VERSION = __version__
+JSONRPC_PARSE_ERROR = -32700
+JSONRPC_INVALID_REQUEST = -32600
+JSONRPC_METHOD_NOT_FOUND = -32601
+JSONRPC_INVALID_PARAMS = -32602
+JSONRPC_INTERNAL_ERROR = -32603
+JSONRPC_UNAUTHORIZED = -32001
+
+# Tool names allowed to mutate the Wiki when mcp.allow_writes is false.
+READ_ONLY_TOOLS = {
+    "wiki_status",
+    "wiki_list_pages",
+    "wiki_get_page",
+    "wiki_search",
+    "wiki_history",
+    "wiki_diff",
+    "wiki_recent",
+    "wiki_submissions",
+    "wiki_submission",
+    "wiki_demo_status",
+    "wiki_rag_status",
+    "wiki_rag_search",
+    "wiki_rag_ask",
+}
+
+
+def _obj(properties: Optional[Dict[str, Any]] = None,
+         required: Optional[List[str]] = None,
+         additional: bool = False) -> Dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties or {},
+        "required": list(required or []),
+        "additionalProperties": bool(additional),
+    }
+
+
+def _p(desc: str, **extra: Any) -> Dict[str, Any]:
+    item: Dict[str, Any] = {"description": desc}
+    item.update(extra)
+    return item
+
+
+def _ann(title: str, *, read_only: bool = False, destructive: bool = False,
+         idempotent: bool = False) -> Dict[str, Any]:
+    return {
+        "title": title,
+        "readOnlyHint": bool(read_only),
+        "destructiveHint": bool(destructive),
+        "idempotentHint": bool(idempotent),
+        "openWorldHint": False,
+    }
+
+
+def build_tool_specs() -> List[Dict[str, Any]]:
+    """Return the MCP tools/list entries (task-oriented, Chinese descriptions)."""
+    tags_schema = {
+        "oneOf": [
+            {"type": "string", "description": "逗号分隔的标签，例如：指南, LingoFuse"},
+            {"type": "array", "items": {"type": "string"}, "description": "标签数组"},
+        ],
+        "description": "标签：逗号分隔字符串或字符串数组",
+    }
+    return [
+        {
+            "name": "wiki_status",
+            "description": "查看 zWiki-LF 服务状态：健康检查、页面/修订/审核统计、演示数据模式、RAG 配置与 MCP 信息。",
+            "inputSchema": _obj({}),
+            "annotations": _ann("Wiki 服务状态", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_list_pages",
+            "description": "列出 Wiki 页面（可按分类、标签筛选，支持分页与排序）。",
+            "inputSchema": _obj({
+                "category": _p("分类过滤，例如 general / docs / python / lingofuse", type="string"),
+                "tag": _p("标签过滤（精确匹配某个标签）", type="string"),
+                "limit": _p("返回数量上限，默认 50，最大 500", type="integer", minimum=1, maximum=500),
+                "offset": _p("翻页偏移，默认 0", type="integer", minimum=0),
+                "sort": _p("排序：updated（最近更新，默认）或 title（标题）", type="string", enum=["updated", "title"]),
+            }),
+            "annotations": _ann("列出 Wiki 页面", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_get_page",
+            "description": "按 slug 或标题读取一个 Wiki 页面全文，包含元数据、标签、反链、摘要，可选择带修订历史。",
+            "inputSchema": _obj({
+                "slug": _p("页面 slug 或标题（例如：首页）", type="string"),
+                "with_history": _p("是否附带修订历史列表", type="boolean"),
+            }, required=["slug"]),
+            "annotations": _ann("读取 Wiki 页面", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_search",
+            "description": "在 Wiki 页面的标题、正文、摘要与标签中搜索关键词，返回命中页面与摘要片段。",
+            "inputSchema": _obj({
+                "q": _p("搜索关键词", type="string"),
+                "limit": _p("返回条数上限，默认 20，最大 100", type="integer", minimum=1, maximum=100),
+            }, required=["q"]),
+            "annotations": _ann("搜索 Wiki 页面", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_history",
+            "description": "查看指定页面的全部修订记录（版本号、作者、来源、摘要、时间与大小）。",
+            "inputSchema": _obj({
+                "slug": _p("页面 slug 或标题", type="string"),
+            }, required=["slug"]),
+            "annotations": _ann("查看页面修订历史", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_diff",
+            "description": "对比指定页面两个修订版本的 unified diff（默认对比上一版与当前版）。",
+            "inputSchema": _obj({
+                "slug": _p("页面 slug 或标题", type="string"),
+                "from_rev": _p("起始修订号；省略时取 to_rev 的上一版", type="integer", minimum=1),
+                "to_rev": _p("目标修订号；省略时为当前版本", type="integer", minimum=1),
+            }, required=["slug"]),
+            "annotations": _ann("对比页面修订", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_recent",
+            "description": "查看最近活动流（新建、编辑、审核、提交、RAG 同步等），可按活动类型过滤。",
+            "inputSchema": _obj({
+                "limit": _p("返回条数上限，默认 30，最大 200", type="integer", minimum=1, maximum=200),
+                "kind": _p("活动类型过滤，例如 create/update/approve/submit/rag_push", type="string"),
+            }),
+            "annotations": _ann("查看最近活动", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_submissions",
+            "description": "查看外部提交流审核队列（待审核 / 已批准 / 已驳回 / 全部）以及各状态计数。",
+            "inputSchema": _obj({
+                "status": _p("状态：pending（默认）/ approved / rejected / all", type="string", enum=["pending", "approved", "rejected", "all"]),
+                "limit": _p("返回条数上限，默认 100，最大 500", type="integer", minimum=1, maximum=500),
+            }),
+            "annotations": _ann("查看审核队列", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_submission",
+            "description": "查看单条外部提交的完整详情（正文、来源、原链接、去重键、审核结果等）。",
+            "inputSchema": _obj({
+                "id": _p("提交编号", type="integer", minimum=1),
+            }, required=["id"]),
+            "annotations": _ann("查看提交详情", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_demo_status",
+            "description": "查看内置中文演示数据的载入状态（演示页面与示例提交的已载入数量）。",
+            "inputSchema": _obj({}),
+            "annotations": _ann("查看演示数据状态", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_save_page",
+            "description": "新建或更新一个 Wiki 页面，自动生成新的修订版本。适合助手直接维护知识页、修订现有正文。",
+            "inputSchema": _obj({
+                "title": _p("页面标题（新建必填；更新已有页面时可传现有标题）", type="string"),
+                "content": _p("Markdown 正文", type="string"),
+                "slug": _p("指定已有页面 slug；省略时按标题定位或生成", type="string"),
+                "summary": _p("一句话摘要", type="string"),
+                "author": _p("作者署名，默认 mcp-client", type="string"),
+                "category": _p("分类，默认 general", type="string"),
+                "tags": tags_schema,
+                "comment": _p("修订说明，例如 MCP 更新", type="string"),
+                "force": _p("是否强制覆盖受保护页面，默认 false", type="boolean"),
+            }, required=["title", "content"]),
+            "annotations": _ann("新建或编辑页面"),
+        },
+        {
+            "name": "wiki_delete_page",
+            "description": "删除一个 Wiki 页面及其全部修订历史（不可恢复，请谨慎调用）。",
+            "inputSchema": _obj({
+                "slug": _p("页面 slug 或标题", type="string"),
+                "actor": _p("操作者署名，默认 mcp-client", type="string"),
+            }, required=["slug"]),
+            "annotations": _ann("删除页面", destructive=True),
+        },
+        {
+            "name": "wiki_revert_page",
+            "description": "把页面回退到指定历史修订，生成一条新的当前修订（保留完整历史，可再次回退）。",
+            "inputSchema": _obj({
+                "slug": _p("页面 slug 或标题", type="string"),
+                "rev": _p("要恢复到的修订号", type="integer", minimum=1),
+                "actor": _p("操作者署名，默认 mcp-client", type="string"),
+            }, required=["slug", "rev"]),
+            "annotations": _ann("回退页面修订"),
+        },
+        {
+            "name": "wiki_submit",
+            "description": "外部工具流（爬虫、远程系统、其他 Agent）提交一条内容进入审核队列，批准后建页或追加到已有页面。",
+            "inputSchema": _obj({
+                "title": _p("条目标题", type="string"),
+                "content": _p("Markdown 正文", type="string"),
+                "source": _p("来源工具名，默认 mcp-client", type="string"),
+                "author": _p("提交者署名，默认 mcp-client", type="string"),
+                "summary": _p("一句话摘要", type="string"),
+                "category": _p("分类，默认 general", type="string"),
+                "tags": tags_schema,
+                "url": _p("原始链接", type="string"),
+                "dedupe_key": _p("去重键；省略且提供 url 时自动用 url 去重", type="string"),
+                "target_slug": _p("目标页面 slug（可选）", type="string"),
+                "attach_mode": _p("批准入库方式：auto / append / replace", type="string", enum=["auto", "append", "replace"]),
+            }, required=["title", "content"]),
+            "annotations": _ann("提交外部条目到审核队列"),
+        },
+        {
+            "name": "wiki_ingest",
+            "description": "批量把多条外部内容提交到审核队列（爬虫批次、远程系统回传），单次最多 200 条。",
+            "inputSchema": _obj({
+                "items": _p("条目数组；每项支持 title/content/source/author/summary/category/tags/url/dedupe_key/target_slug/attach_mode", type="array", items={"type": "object"}),
+                "source": _p("默认来源工具名，默认 mcp-client", type="string"),
+                "author": _p("默认提交者，默认 mcp-client", type="string"),
+                "category": _p("默认分类，默认 general", type="string"),
+                "tags": tags_schema,
+            }, required=["items"]),
+            "annotations": _ann("批量提交外部条目"),
+        },
+        {
+            "name": "wiki_review",
+            "description": "审核一条待审核提交：approve 批准入库（自动建页或追加到已有页面）或 reject 驳回。",
+            "inputSchema": _obj({
+                "id": _p("提交编号", type="integer", minimum=1),
+                "action": _p("审核动作：approve 或 reject", type="string", enum=["approve", "reject"]),
+                "reviewer": _p("审核人署名，默认 mcp-reviewer", type="string"),
+                "note": _p("审核备注", type="string"),
+            }, required=["id", "action"]),
+            "annotations": _ann("审核外部提交"),
+        },
+        {
+            "name": "wiki_demo_load",
+            "description": "载入内置中文演示数据：load 只补充缺少的演示内容；reset 会清空当前库并只保留演示数据。",
+            "inputSchema": _obj({
+                "action": _p("load（加入，默认）或 reset（重置为演示数据）", type="string", enum=["load", "reset"]),
+                "actor": _p("操作者署名，默认 mcp-demo", type="string"),
+            }),
+            "annotations": _ann("载入演示数据", destructive=True),
+        },
+        {
+            "name": "wiki_rag_status",
+            "description": "查看与 Z-AgentHub RAG / Weaver 的协同状态（未配置时返回独立运行模式）。",
+            "inputSchema": _obj({
+                "probe": _p("是否探测 Z-AgentHub（默认 true）", type="boolean"),
+            }),
+            "annotations": _ann("查看 RAG 协同状态", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_rag_sync",
+            "description": "把单个 Wiki 页面推送到 Z-AgentHub RAG，或触发 Weaver 全量/增量同步（需要先配置 rag.base_url 与令牌）。",
+            "inputSchema": _obj({
+                "slug": _p("只推送单个页面时填写页面 slug；省略则触发 Weaver 同步", type="string"),
+                "full": _p("是否触发 Weaver 全量同步，默认 false", type="boolean"),
+                "category": _p("Weaver 同步的分类过滤", type="string"),
+                "max_pages": _p("Weaver 单次最大同步页面数，默认 2000", type="integer", minimum=1, maximum=2000),
+                "actor": _p("操作者署名，默认 mcp-client", type="string"),
+            }),
+            "annotations": _ann("同步 Wiki 到 RAG"),
+        },
+        {
+            "name": "wiki_rag_search",
+            "description": "调用 Z-AgentHub RAG 做混合检索，返回相关文档片段与来源。",
+            "inputSchema": _obj({
+                "query": _p("检索问题或关键词", type="string"),
+                "top_k": _p("返回条数，默认 5，最大 50", type="integer", minimum=1, maximum=50),
+                "alpha": _p("混合检索权重 0.0-1.0（可选）", type="number", minimum=0, maximum=1),
+                "hybrid": _p("是否启用混合检索（可选）", type="boolean"),
+            }, required=["query"]),
+            "annotations": _ann("检索 RAG 知识库", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_rag_ask",
+            "description": "调用 Z-AgentHub RAG 回答问题并返回答案与引用来源（需要 Hub 配置对话模型）。",
+            "inputSchema": _obj({
+                "question": _p("要向 RAG 提问的问题", type="string"),
+                "top_k": _p("引用片段数量，默认 5，最大 50", type="integer", minimum=1, maximum=50),
+            }, required=["question"]),
+            "annotations": _ann("向 RAG 提问", read_only=True, idempotent=True),
+        },
+    ]
+
+
+class WikiMCPCore:
+    """JSON-RPC 2.0 / MCP dispatcher over a :class:`WikiService` instance."""
+
+    def __init__(self, svc: Any, cfg: Dict[str, Any]) -> None:
+        self.svc = svc
+        self.cfg = cfg or {}
+        self.settings = cfgmod.mcp_settings(self.cfg)
+        self._tools = build_tool_specs()
+        self._tool_map = {t["name"]: t for t in self._tools}
+        self._handlers: Dict[str, Callable[[Dict[str, Any]], Any]] = {
+            "wiki_status": self._tool_status,
+            "wiki_list_pages": self._tool_list_pages,
+            "wiki_get_page": self._tool_get_page,
+            "wiki_search": self._tool_search,
+            "wiki_history": self._tool_history,
+            "wiki_diff": self._tool_diff,
+            "wiki_recent": self._tool_recent,
+            "wiki_submissions": self._tool_submissions,
+            "wiki_submission": self._tool_submission,
+            "wiki_demo_status": self._tool_demo_status,
+            "wiki_save_page": self._tool_save_page,
+            "wiki_delete_page": self._tool_delete_page,
+            "wiki_revert_page": self._tool_revert_page,
+            "wiki_submit": self._tool_submit,
+            "wiki_ingest": self._tool_ingest,
+            "wiki_review": self._tool_review,
+            "wiki_demo_load": self._tool_demo_load,
+            "wiki_rag_status": self._tool_rag_status,
+            "wiki_rag_sync": self._tool_rag_sync,
+            "wiki_rag_search": self._tool_rag_search,
+            "wiki_rag_ask": self._tool_rag_ask,
+        }
+        self._lock = threading.Lock()
+        self._counts = {"requests": 0, "tool_calls": 0, "errors": 0, "by_tool": {}}
+
+    # ------------------------------------------------------------- metadata
+    @property
+    def server_name(self) -> str:
+        return str(self.settings.get("server_name") or "zwiki-lf-mcp")
+
+    @property
+    def token(self) -> str:
+        return str(self.settings.get("token") or "")
+
+    @property
+    def token_required(self) -> bool:
+        return bool(self.token)
+
+    @property
+    def allow_writes(self) -> bool:
+        return bool(self.settings.get("allow_writes", True))
+
+    def tools(self) -> List[Dict[str, Any]]:
+        return copy.deepcopy(self._tools)
+
+    def tool_names(self) -> List[str]:
+        return [t["name"] for t in self._tools]
+
+    def stats(self) -> Dict[str, Any]:
+        with self._lock:
+            counts = copy.deepcopy(self._counts)
+        return counts
+
+    def public_info(self, endpoint_url: str = "") -> Dict[str, Any]:
+        return {
+            "enabled": bool(self.settings.get("http_enabled", True)),
+            "transport": ["http", "stdio"],
+            "endpoint": endpoint_url or "/mcp",
+            "stdio_command": "python wiki_mcp.py --stdio",
+            "protocol_version": MCP_PROTOCOL_VERSION,
+            "server_name": self.server_name,
+            "server_version": MCP_SERVER_VERSION,
+            "token_required": self.token_required,
+            "allow_writes": self.allow_writes,
+            "max_body_bytes": int(self.settings.get("max_body_bytes") or 0),
+            "tools": self.tool_names(),
+            "tool_count": len(self._tools),
+            "calls": self.stats(),
+        }
+
+    def auth_ok(self, headers: Any) -> bool:
+        """Check Bearer / X-MCP-Token headers when a token is configured."""
+        if not self.token:
+            return True
+        supplied = ""
+        try:
+            supplied = str(headers.get("Authorization") or "").strip()
+            if supplied.lower().startswith("bearer "):
+                supplied = supplied[7:].strip()
+            if not supplied:
+                supplied = str(headers.get("X-MCP-Token") or "").strip()
+        except Exception:  # noqa: BLE001
+            supplied = ""
+        return bool(supplied) and supplied == self.token
+
+    # -------------------------------------------------------- JSON-RPC layer
+    @staticmethod
+    def rpc_result(request_id: Any, result: Dict[str, Any]) -> Dict[str, Any]:
+        return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+    @staticmethod
+    def rpc_error(request_id: Any, code: int, message: str,
+                  data: Optional[Any] = None) -> Dict[str, Any]:
+        err: Dict[str, Any] = {"code": int(code), "message": str(message)}
+        if data is not None:
+            err["data"] = data
+        return {"jsonrpc": "2.0", "id": request_id, "error": err}
+
+    def _initialize_result(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "protocolVersion": MCP_PROTOCOL_VERSION,
+            "capabilities": {
+                "tools": {"listChanged": False},
+                "resources": {"subscribe": False, "listChanged": False},
+                "prompts": {"listChanged": False},
+            },
+            "serverInfo": {
+                "name": self.server_name,
+                "version": MCP_SERVER_VERSION,
+            },
+            "instructions": (
+                "zWiki-LF MCP 服务：用 wiki_list_pages/wiki_get_page/wiki_search 阅读 Wiki，"
+                "用 wiki_save_page 维护页面，用 wiki_submit/wiki_ingest 提交外部内容到审核队列，"
+                "用 wiki_submissions/wiki_review 审核，用 wiki_demo_status/wiki_demo_load 管理中文演示数据，"
+                "用 wiki_rag_* 与 Z-AgentHub RAG 协同。"
+            ),
+        }
+
+    def handle(self, message: Any) -> Optional[Dict[str, Any]]:
+        """Handle one JSON-RPC message. Returns None for notifications."""
+        if not isinstance(message, dict):
+            with self._lock:
+                self._counts["errors"] += 1
+            return self.rpc_error(None, JSONRPC_INVALID_REQUEST, "request must be a JSON object")
+        request_id = message.get("id")
+        has_id = "id" in message
+        if message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
+            if has_id:
+                with self._lock:
+                    self._counts["errors"] += 1
+                return self.rpc_error(request_id, JSONRPC_INVALID_REQUEST,
+                                      "invalid JSON-RPC 2.0 request: jsonrpc must be '2.0' and method a string")
+            return None
+        method = str(message.get("method") or "")
+        params = message.get("params")
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            if not has_id:
+                return None
+            with self._lock:
+                self._counts["errors"] += 1
+            return self.rpc_error(request_id, JSONRPC_INVALID_PARAMS, "params must be a JSON object")
+
+        with self._lock:
+            self._counts["requests"] += 1
+
+        if method.startswith("notifications/"):
+            return None
+
+        if method == "initialize":
+            return self.rpc_result(request_id, self._initialize_result(params))
+        if method == "ping":
+            return self.rpc_result(request_id, {})
+        if method == "tools/list":
+            return self.rpc_result(request_id, {"tools": self.tools()})
+        if method == "tools/call":
+            if not has_id:
+                return None
+            return self._handle_tools_call(request_id, params)
+        if method == "resources/list":
+            return self.rpc_result(request_id, {"resources": []})
+        if method == "prompts/list":
+            return self.rpc_result(request_id, {"prompts": []})
+        if not has_id:
+            return None
+        with self._lock:
+            self._counts["errors"] += 1
+        return self.rpc_error(request_id, JSONRPC_METHOD_NOT_FOUND,
+                              "method not found: %s" % method)
+
+    def _tool_envelope(self, payload: Dict[str, Any], is_error: bool = False) -> Dict[str, Any]:
+        text = json.dumps(payload, ensure_ascii=False, allow_nan=False, default=str)
+        return {
+            "content": [{"type": "text", "text": text}],
+            "structuredContent": payload,
+            "isError": bool(is_error),
+        }
+
+    def call_tool(self, name: str, arguments: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Execute one tool and return an MCP CallToolResult envelope."""
+        tool_name = str(name or "").strip()
+        args = arguments if isinstance(arguments, dict) else {}
+        if tool_name not in self._handlers:
+            with self._lock:
+                self._counts["tool_calls"] += 1
+                self._counts["errors"] += 1
+            return self._tool_envelope(
+                {"ok": False, "error": {"code": "UNKNOWN_TOOL",
+                                        "message": "unknown tool: %s (call tools/list to discover tools)" % tool_name}},
+                is_error=True)
+        if not self.allow_writes and tool_name not in READ_ONLY_TOOLS:
+            with self._lock:
+                self._counts["tool_calls"] += 1
+                self._counts["errors"] += 1
+            return self._tool_envelope(
+                {"ok": False, "error": {"code": "FORBIDDEN",
+                                        "message": "mcp.allow_writes=false：当前 MCP 服务只开放只读工具"}},
+                is_error=True)
+        try:
+            data = self._handlers[tool_name](args)
+            with self._lock:
+                self._counts["tool_calls"] += 1
+                by_tool = self._counts["by_tool"]
+                by_tool[tool_name] = int(by_tool.get(tool_name) or 0) + 1
+            return self._tool_envelope({"ok": True, "data": data})
+        except ProtocolError as exc:
+            with self._lock:
+                self._counts["tool_calls"] += 1
+                self._counts["errors"] += 1
+            payload: Dict[str, Any] = {"ok": False, "error": {"code": exc.code, "message": exc.message}}
+            if exc.detail:
+                payload["error"]["detail"] = exc.detail
+            return self._tool_envelope(payload, is_error=True)
+        except (TypeError, ValueError, KeyError) as exc:
+            with self._lock:
+                self._counts["tool_calls"] += 1
+                self._counts["errors"] += 1
+            return self._tool_envelope(
+                {"ok": False, "error": {"code": "INVALID_ARGUMENT",
+                                        "message": "参数不合法：%s" % exc}},
+                is_error=True)
+        except Exception as exc:  # noqa: BLE001 - tool errors must stay inside MCP envelope
+            with self._lock:
+                self._counts["tool_calls"] += 1
+                self._counts["errors"] += 1
+            return self._tool_envelope(
+                {"ok": False, "error": {"code": "INTERNAL",
+                                        "message": "%s: %s" % (type(exc).__name__, exc)}},
+                is_error=True)
+
+    def _handle_tools_call(self, request_id: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+        name = params.get("name")
+        if not isinstance(name, str) or not name.strip():
+            with self._lock:
+                self._counts["errors"] += 1
+            return self.rpc_error(request_id, JSONRPC_INVALID_PARAMS,
+                                  "tools/call requires a non-empty 'name'")
+        arguments = params.get("arguments")
+        if arguments is None:
+            arguments = {}
+        if not isinstance(arguments, dict):
+            with self._lock:
+                self._counts["errors"] += 1
+            return self.rpc_error(request_id, JSONRPC_INVALID_PARAMS,
+                                  "tools/call 'arguments' must be a JSON object")
+        return self.rpc_result(request_id, self.call_tool(name, arguments))
+
+    # ------------------------------------------------------ argument helpers
+    @staticmethod
+    def _req_str(args: Dict[str, Any], key: str) -> str:
+        val = args.get(key)
+        if val is None:
+            raise ProtocolError("INVALID_ARGUMENT", "%s is required" % key)
+        text = str(val).strip()
+        if not text:
+            raise ProtocolError("INVALID_ARGUMENT", "%s is required" % key)
+        return text
+
+    @staticmethod
+    def _opt_str(args: Dict[str, Any], key: str, default: str = "") -> str:
+        val = args.get(key)
+        if val is None:
+            return default
+        return str(val).strip()
+
+    @staticmethod
+    def _opt_int(args: Dict[str, Any], key: str, default: int,
+                 minimum: Optional[int] = None, maximum: Optional[int] = None) -> int:
+        val = args.get(key)
+        if val is None or val == "":
+            out = int(default)
+        elif isinstance(val, bool):
+            raise ProtocolError("INVALID_ARGUMENT", "%s must be an integer" % key)
+        else:
+            try:
+                out = int(val)
+            except (TypeError, ValueError) as exc:
+                raise ProtocolError("INVALID_ARGUMENT", "%s must be an integer" % key) from exc
+        if minimum is not None and out < minimum:
+            raise ProtocolError("INVALID_ARGUMENT", "%s must be >= %d" % (key, minimum))
+        if maximum is not None and out > maximum:
+            out = maximum
+        return out
+
+    @staticmethod
+    def _opt_float(args: Dict[str, Any], key: str) -> Optional[float]:
+        val = args.get(key)
+        if val is None or val == "":
+            return None
+        try:
+            return float(val)
+        except (TypeError, ValueError) as exc:
+            raise ProtocolError("INVALID_ARGUMENT", "%s must be a number" % key) from exc
+
+    @staticmethod
+    def _opt_bool(args: Dict[str, Any], key: str, default: bool = False) -> bool:
+        val = args.get(key)
+        if val is None:
+            return default
+        if isinstance(val, bool):
+            return val
+        return str(val).strip().lower() in ("1", "true", "yes", "on", "y")
+
+    # ------------------------------------------------------------ tool impls
+    def _tool_status(self, _args: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "service": cfgmod.SERVICE_NAME,
+            "version": __version__,
+            "health": self.svc.health(),
+            "stats": self.svc.stats(),
+            "demo": self.svc.demo_status(),
+            "rag": self.svc.rag_status(probe=False),
+            "mcp": {
+                "server_name": self.server_name,
+                "protocol_version": MCP_PROTOCOL_VERSION,
+                "tool_count": len(self._tools),
+                "token_required": self.token_required,
+                "allow_writes": self.allow_writes,
+                "calls": self.stats(),
+            },
+        }
+
+    def _tool_list_pages(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.list_pages(
+            category=self._opt_str(args, "category"),
+            tag=self._opt_str(args, "tag"),
+            limit=self._opt_int(args, "limit", 50, minimum=1, maximum=500),
+            offset=self._opt_int(args, "offset", 0, minimum=0),
+            sort=self._opt_str(args, "sort", "updated") or "updated",
+        )
+
+    def _tool_get_page(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.get_page(self._req_str(args, "slug"),
+                                 with_history=self._opt_bool(args, "with_history", False))
+
+    def _tool_search(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.search(self._req_str(args, "q"),
+                               limit=self._opt_int(args, "limit", 20, minimum=1, maximum=100))
+
+    def _tool_history(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        slug = self._req_str(args, "slug")
+        page = self.svc.get_page(slug)
+        return {"slug": page["slug"], "title": page["title"], "history": self.svc.history(slug)}
+
+    def _tool_diff(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        slug = self._req_str(args, "slug")
+        from_rev = args.get("from_rev")
+        to_rev = args.get("to_rev")
+        return self.svc.diff(
+            slug,
+            self._opt_int(args, "from_rev", 0, minimum=1) if from_rev not in (None, "") else None,
+            self._opt_int(args, "to_rev", 0, minimum=1) if to_rev not in (None, "") else None,
+        )
+
+    def _tool_recent(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        items = self.svc.recent(limit=self._opt_int(args, "limit", 30, minimum=1, maximum=200),
+                                kind=self._opt_str(args, "kind"))
+        return {"items": items, "total": len(items)}
+
+    def _tool_submissions(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.list_submissions(
+            status=self._opt_str(args, "status", "pending") or "pending",
+            limit=self._opt_int(args, "limit", 100, minimum=1, maximum=500),
+        )
+
+    def _tool_submission(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.get_submission(self._opt_int(args, "id", 0, minimum=1))
+
+    def _tool_demo_status(self, _args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.demo_status()
+
+    def _tool_save_page(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        title = self._req_str(args, "title")
+        if "content" not in args or args.get("content") is None:
+            raise ProtocolError("INVALID_ARGUMENT", "content is required")
+        return self.svc.save_page(
+            title=title,
+            content=args.get("content") if isinstance(args.get("content"), str) else str(args.get("content")),
+            summary=self._opt_str(args, "summary"),
+            author=self._opt_str(args, "author", "mcp-client") or "mcp-client",
+            tags=args.get("tags") or "",
+            category=self._opt_str(args, "category", "general") or "general",
+            comment=self._opt_str(args, "comment", "MCP save") or "MCP save",
+            source="mcp",
+            slug=self._opt_str(args, "slug"),
+            force=self._opt_bool(args, "force", False),
+        )
+
+    def _tool_delete_page(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.delete_page(self._req_str(args, "slug"),
+                                    actor=self._opt_str(args, "actor", "mcp-client") or "mcp-client",
+                                    source="mcp")
+
+    def _tool_revert_page(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.revert_page(self._req_str(args, "slug"),
+                                    self._opt_int(args, "rev", 0, minimum=1),
+                                    actor=self._opt_str(args, "actor", "mcp-client") or "mcp-client",
+                                    source="mcp")
+
+    def _tool_submit(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        title = self._req_str(args, "title")
+        if "content" not in args or args.get("content") is None:
+            raise ProtocolError("INVALID_ARGUMENT", "content is required")
+        return self.svc.submit(
+            title=title,
+            content=args.get("content") if isinstance(args.get("content"), str) else str(args.get("content")),
+            source=self._opt_str(args, "source", "mcp-client") or "mcp-client",
+            author=self._opt_str(args, "author", "mcp-client") or "mcp-client",
+            summary=self._opt_str(args, "summary"),
+            category=self._opt_str(args, "category", "general") or "general",
+            tags=args.get("tags") or "",
+            url=self._opt_str(args, "url"),
+            dedupe_key=self._opt_str(args, "dedupe_key"),
+            target_slug=self._opt_str(args, "target_slug"),
+            attach_mode=self._opt_str(args, "attach_mode", "auto") or "auto",
+        )
+
+    def _tool_ingest(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        items = args.get("items")
+        if not isinstance(items, list):
+            raise ProtocolError("INVALID_ARGUMENT", "items must be a list")
+        return self.svc.ingest(
+            items,
+            source=self._opt_str(args, "source", "mcp-client") or "mcp-client",
+            author=self._opt_str(args, "author", "mcp-client") or "mcp-client",
+            default_category=self._opt_str(args, "category", "general") or "general",
+            default_tags=args.get("tags") or "",
+        )
+
+    def _tool_review(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.review(
+            self._opt_int(args, "id", 0, minimum=1),
+            self._req_str(args, "action"),
+            reviewer=self._opt_str(args, "reviewer", "mcp-reviewer") or "mcp-reviewer",
+            note=self._opt_str(args, "note"),
+        )
+
+    def _tool_demo_load(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        action = (self._opt_str(args, "action", "load") or "load").lower()
+        if action not in ("load", "append", "add", "reset", "use", "replace"):
+            raise ProtocolError("INVALID_ARGUMENT", "action must be load or reset")
+        return self.svc.load_demo(reset=action in ("reset", "use", "replace"),
+                                  actor=self._opt_str(args, "actor", "mcp-demo") or "mcp-demo")
+
+    def _tool_rag_status(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.rag_status(probe=self._opt_bool(args, "probe", True))
+
+    def _tool_rag_sync(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.rag_sync(
+            slug=self._opt_str(args, "slug"),
+            full=self._opt_bool(args, "full", False),
+            category=self._opt_str(args, "category"),
+            max_pages=self._opt_int(args, "max_pages", 2000, minimum=1, maximum=2000),
+            actor=self._opt_str(args, "actor", "mcp-client") or "mcp-client",
+        )
+
+    def _tool_rag_search(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.rag_search(
+            self._req_str(args, "query"),
+            top_k=self._opt_int(args, "top_k", 5, minimum=1, maximum=50),
+            alpha=self._opt_float(args, "alpha"),
+            hybrid=self._opt_bool(args, "hybrid", False) if args.get("hybrid") is not None else None,
+        )
+
+    def _tool_rag_ask(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.rag_ask(
+            self._req_str(args, "question"),
+            top_k=self._opt_int(args, "top_k", 5, minimum=1, maximum=50),
+        )
+
+
+def stdio_main(core: WikiMCPCore, stdin: Any = None, stdout: Any = None, stderr: Any = None) -> int:
+    """Line-delimited JSON-RPC loop for ``wiki_mcp.py --stdio``."""
+    import sys
+
+    inp = stdin or sys.stdin
+    out = stdout or sys.stdout
+    err = stderr or sys.stderr
+    for raw in inp:
+        line = raw.lstrip("\ufeff").strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except Exception as exc:  # noqa: BLE001
+            response: Optional[Dict[str, Any]] = WikiMCPCore.rpc_error(
+                None, JSONRPC_PARSE_ERROR, "parse error: %s" % exc)
+        else:
+            try:
+                response = core.handle(message)
+            except Exception as exc:  # noqa: BLE001
+                response = WikiMCPCore.rpc_error(
+                    None, JSONRPC_INTERNAL_ERROR, "internal error: %s: %s" % (type(exc).__name__, exc))
+        if response is None:
+            continue
+        out.write(json.dumps(response, ensure_ascii=False, allow_nan=False) + "\n")
+        out.flush()
+    try:
+        err.write("[zwiki-mcp] stdio EOF, bye\n")
+        err.flush()
+    except Exception:  # noqa: BLE001
+        pass
+    return 0

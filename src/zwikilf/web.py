@@ -22,7 +22,14 @@ from flask import (
 from markupsafe import Markup, escape
 
 from . import __version__, config as cfgmod
+from .agenthub_mcp import AgentHubMCPError, normalize_mcp_tool_result
 from .markdown_view import render_markdown, slugify
+from .mcp import (
+    JSONRPC_INVALID_REQUEST,
+    JSONRPC_PARSE_ERROR,
+    JSONRPC_UNAUTHORIZED,
+    WikiMCPCore,
+)
 from .proto import ProtocolError
 from .service import DEFAULT_CATEGORIES, WikiService
 
@@ -43,6 +50,13 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
     app.json.ensure_ascii = False
     app.config["SERVICE"] = svc
     app.config["CFG"] = cfg
+    mcp_core = WikiMCPCore(svc, cfg)
+    app.config["MCP_CORE"] = mcp_core
+    mcp_cfg = cfgmod.mcp_settings(cfg)
+    _mcp_host = str(cfg.get("host") or "127.0.0.1")
+    if _mcp_host in ("0.0.0.0", "::", ""):
+        _mcp_host = "127.0.0.1"
+    mcp_http_url = "http://%s:%s/mcp" % (_mcp_host, cfg.get("port", 8790))
 
     def token_ok(expected_key: str) -> bool:
         expected = (cfg.get(expected_key) or "").strip()
@@ -79,6 +93,8 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
 
     @app.context_processor
     def inject_globals() -> Dict[str, Any]:
+        probe_hub = request.path.startswith("/console")
+        hub = svc.agenthub_status(probe=probe_hub)
         return {
             "site": {
                 "title": cfg.get("web_title") or "zWiki-LF",
@@ -102,6 +118,9 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
             "stats": svc.stats(),
             "demo": svc.demo_status(),
             "rag": svc.rag_status(probe=True),
+            "mcp": mcp_core.public_info(mcp_http_url),
+            "mcp_http_url": mcp_http_url,
+            "hub": hub,
             "current_path": request.path,
             "quote": quote,
         }
@@ -152,6 +171,74 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
             return jsonify({"ok": True, "data": res})
         except ProtocolError as exc:
             return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), 400
+
+    def _sub_payload(body: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "title": body.get("title") or "",
+            "content": body.get("content") or body.get("body") or body.get("text") or "",
+            "source": body.get("source") or "http-api",
+            "author": body.get("author") or "external-tool",
+            "summary": body.get("summary") or "",
+            "category": body.get("category") or "general",
+            "tags": body.get("tags") or "",
+            "url": body.get("url") or body.get("link") or "",
+            "dedupe_key": body.get("dedupe_key") or "",
+            "target_slug": body.get("target_slug") or "",
+            "attach_mode": body.get("attach_mode") or "auto",
+            "payload": body.get("payload") if isinstance(body.get("payload"), dict) else {},
+        }
+
+    # --------------------------------------------------- front-end workbench
+    @app.get("/submit")
+    def page_submit():
+        form = {
+            "title": (request.args.get("title") or "").strip(),
+            "source": (request.args.get("source") or "web-submit").strip() or "web-submit",
+            "author": "", "category": "general", "tags": "", "summary": "",
+            "url": "", "dedupe_key": "", "target_slug": "", "attach_mode": "auto",
+            "content": "",
+        }
+        return render_template("submit.html", form=form, error=None, submitted=False)
+
+    @app.post("/submit")
+    def page_submit_post():
+        payload = _sub_payload(request.form)
+        payload["source"] = payload.get("source") or "web-submit"
+        payload["author"] = payload.get("author") or "web-submitter"
+        form = {k: str(request.form.get(k) or "") for k in (
+            "title", "source", "author", "category", "tags", "summary", "url",
+            "dedupe_key", "target_slug", "attach_mode", "content")}
+        try:
+            res = svc.submit(**payload)
+        except ProtocolError as exc:
+            return render_template("submit.html", form=form, error=exc.message, submitted=False), 400
+        sub = res.get("submission") or {}
+        sid = int(sub.get("id") or 0)
+        if sid:
+            suffix = "&duplicate=1" if res.get("duplicate") else "&submitted=1"
+            return redirect("/review/%d?%s" % (sid, suffix.lstrip("&")))
+        return redirect("/review?submitted=1")
+
+    @app.get("/console")
+    def maintenance_console():
+        force = (request.args.get("refresh") or "0").strip().lower() in ("1", "true", "yes")
+        hub = svc.agenthub_status(probe=True, force=force)
+        hub_tools = []
+        hub_error = ""
+        if hub.get("configured") and hub.get("connected"):
+            try:
+                hub_tools = svc.agenthub_client().list_tools(timeout=min(3.0, float(hub.get("timeout_s") or 3.0)))
+            except AgentHubMCPError as exc:
+                hub_error = exc.message
+        console_data = {
+            "local_tools": mcp_core.tools(),
+            "hub_tools": hub_tools,
+            "hub_error": hub_error,
+            "mcp_url": mcp_http_url,
+        }
+        return render_template("console.html", tools=mcp_core.tools(), hub=hub,
+                               hub_tools=hub_tools, hub_error=hub_error,
+                               console_data=console_data)
 
     def _strip_dup_title(content: str, title: str) -> str:
         """Drop a leading ``# Title`` when it repeats the page title shown above."""
@@ -355,22 +442,6 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         _ = stats
         return jsonify({"ok": True, "html": html})
 
-    def _sub_payload(body: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "title": body.get("title") or "",
-            "content": body.get("content") or body.get("body") or body.get("text") or "",
-            "source": body.get("source") or "http-api",
-            "author": body.get("author") or "external-tool",
-            "summary": body.get("summary") or "",
-            "category": body.get("category") or "general",
-            "tags": body.get("tags") or "",
-            "url": body.get("url") or body.get("link") or "",
-            "dedupe_key": body.get("dedupe_key") or "",
-            "target_slug": body.get("target_slug") or "",
-            "attach_mode": body.get("attach_mode") or "auto",
-            "payload": body.get("payload") if isinstance(body.get("payload"), dict) else {},
-        }
-
     @app.post("/api/submit")
     def api_submit():
         if not token_ok("submit_token"):
@@ -491,6 +562,154 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         except (TypeError, ValueError) as exc:
             return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": str(exc)}}), 400
 
+    # ------------------------------------------------- MCP server + Hub console
+    def _hub_proto_error(exc: AgentHubMCPError):
+        if exc.status in (401, 403):
+            code = "FORBIDDEN"
+            status = 403
+        elif exc.status == 400:
+            code = "INVALID_ARGUMENT"
+            status = 400
+        elif exc.status == 404:
+            code = "NOT_FOUND"
+            status = 404
+        else:
+            code = "AGENTHUB_UNAVAILABLE"
+            status = 502
+        return jsonify({"ok": False, "error": {"code": code, "message": exc.message}}), status
+
+    @app.route("/mcp", methods=["POST", "OPTIONS", "GET"])
+    def mcp_endpoint():
+        if request.method == "OPTIONS":
+            return Response("", status=204, headers={"Allow": "POST, OPTIONS"})
+        if request.method != "POST":
+            payload = WikiMCPCore.rpc_error(None, JSONRPC_INVALID_REQUEST,
+                                            "method not allowed: use POST /mcp")
+            resp = jsonify(payload)
+            resp.status_code = 405
+            resp.headers["Allow"] = "POST, OPTIONS"
+            return resp
+        if not mcp_cfg.get("http_enabled", True):
+            return jsonify(WikiMCPCore.rpc_error(None, JSONRPC_INVALID_REQUEST,
+                                                 "MCP HTTP endpoint is disabled (mcp.http_enabled=false)")), 404
+        if not mcp_core.auth_ok(request.headers):
+            return jsonify(WikiMCPCore.rpc_error(None, JSONRPC_UNAUTHORIZED, "unauthorized")), 401
+        max_body = int(mcp_cfg.get("max_body_bytes") or 8 * 1024 * 1024)
+        if request.content_length and request.content_length > max_body:
+            return jsonify(WikiMCPCore.rpc_error(None, JSONRPC_INVALID_REQUEST,
+                                                 "request body too large (max %d bytes)" % max_body)), 400
+        raw = request.get_data(cache=False, as_text=False)
+        if len(raw) > max_body:
+            return jsonify(WikiMCPCore.rpc_error(None, JSONRPC_INVALID_REQUEST,
+                                                 "request body too large (max %d bytes)" % max_body)), 400
+        try:
+            message = json_mod.loads(raw.decode("utf-8-sig")) if raw.strip() else None
+        except Exception as exc:  # noqa: BLE001
+            return jsonify(WikiMCPCore.rpc_error(None, JSONRPC_PARSE_ERROR,
+                                                 "parse error: %s" % exc)), 200
+        if message is None:
+            return jsonify(WikiMCPCore.rpc_error(None, JSONRPC_INVALID_REQUEST,
+                                                 "empty JSON-RPC request")), 200
+        if isinstance(message, list):
+            responses = []
+            for item in message:
+                out = mcp_core.handle(item)
+                if out is not None:
+                    responses.append(out)
+            if not responses:
+                return Response("", status=202)
+            return jsonify(responses), 200
+        response = mcp_core.handle(message)
+        if response is None:
+            return Response("", status=202)
+        return jsonify(response), 200
+
+    @app.get("/api/mcp/status")
+    def api_mcp_status():
+        probe = (request.args.get("probe") or "1").strip().lower() not in ("0", "false", "off", "no", "")
+        force = (request.args.get("force") or "0").strip().lower() in ("1", "true", "yes", "on")
+        return jsonify({"ok": True, "data": {
+            "server": mcp_core.public_info(mcp_http_url),
+            "hub": svc.agenthub_status(probe=probe, force=force),
+            "web_url": "http://%s:%s/" % (
+                "127.0.0.1" if str(cfg.get("host")) in ("0.0.0.0", "::", "") else cfg.get("host", "127.0.0.1"),
+                cfg.get("port", 8790)),
+        }})
+
+    @app.get("/api/mcp/tools")
+    def api_mcp_tools():
+        return jsonify({"ok": True, "data": {"tools": mcp_core.tools(),
+                                             "tool_count": len(mcp_core.tool_names())}})
+
+    @app.post("/api/mcp/local-call")
+    def api_mcp_local_call():
+        body = request.get_json(silent=True) or {}
+        name = str(body.get("name") or "").strip()
+        arguments = body.get("arguments")
+        if arguments is None:
+            arguments = {}
+        if not name or not isinstance(arguments, dict):
+            return jsonify({"ok": False, "error": {
+                "code": "INVALID_ARGUMENT", "message": "name 必填，arguments 必须是 JSON 对象"}}), 400
+        started = time.time()
+        raw = mcp_core.call_tool(name, arguments)
+        envelope = normalize_mcp_tool_result(raw)
+        return jsonify({"ok": True, "data": {
+            "called_tool": name, "source": "local", "elapsed_ms": round((time.time() - started) * 1000.0, 1),
+            "result": envelope,
+        }})
+
+    @app.get("/api/agenthub/status")
+    def api_agenthub_status():
+        probe = (request.args.get("probe") or "1").strip().lower() not in ("0", "false", "off", "no", "")
+        force = (request.args.get("force") or "0").strip().lower() in ("1", "true", "yes", "on")
+        return jsonify({"ok": True, "data": svc.agenthub_status(probe=probe, force=force)})
+
+    @app.get("/api/agenthub/tools")
+    def api_agenthub_tools():
+        if not svc.agenthub_client().configured:
+            return jsonify({"ok": False, "error": {
+                "code": "INVALID_ARGUMENT",
+                "message": "尚未配置 Z-AgentHub MCP（config/service.json 的 agenthub.base_url）"}}), 400
+        try:
+            tools = svc.agenthub_client().list_tools(timeout=min(5.0, float(svc.agenthub_client().timeout_s)))
+        except AgentHubMCPError as exc:
+            svc.agenthub_client().reset()
+            return _hub_proto_error(exc)
+        return jsonify({"ok": True, "data": {"tools": tools, "tool_count": len(tools)}})
+
+    @app.post("/api/agenthub/call")
+    def api_agenthub_call():
+        body = request.get_json(silent=True) or {}
+        name = str(body.get("name") or "").strip()
+        arguments = body.get("arguments")
+        if arguments is None:
+            arguments = {}
+        if not name or not isinstance(arguments, dict):
+            return jsonify({"ok": False, "error": {
+                "code": "INVALID_ARGUMENT", "message": "name 必填，arguments 必须是 JSON 对象"}}), 400
+        if not svc.agenthub_client().configured:
+            return jsonify({"ok": False, "error": {
+                "code": "INVALID_ARGUMENT",
+                "message": "尚未配置 Z-AgentHub MCP（config/service.json 的 agenthub.base_url）"}}), 400
+        timeout_s = body.get("timeout_s")
+        try:
+            timeout = max(1.0, min(60.0, float(timeout_s))) if timeout_s is not None else None
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": {
+                "code": "INVALID_ARGUMENT", "message": "timeout_s 必须是数字"}}), 400
+        started = time.time()
+        try:
+            raw = svc.agenthub_client().call_tool(name, arguments, timeout=timeout)
+        except AgentHubMCPError as exc:
+            svc.agenthub_client().reset()
+            return _hub_proto_error(exc)
+        envelope = normalize_mcp_tool_result(raw)
+        return jsonify({"ok": True, "data": {
+            "called_tool": name, "source": "agenthub", "elapsed_ms": round((time.time() - started) * 1000.0, 1),
+            "result": envelope,
+        }})
+
     # -------------------------------------------- feed / llms.txt
     @app.get("/feed.xml")
     def feed_xml():
@@ -520,7 +739,11 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         lines += ["", "## Interfaces", "",
                   "- LingoFuse: App %s, endpoint %s (wiki.get/wiki.put/wiki.submit/wiki.ingest/wiki.review/wiki.search/wiki.demo/wiki.rag_status/wiki.rag_sync/wiki.rag_search/wiki.rag_ask)" % (
                       cfg.get("app") or "Wiki", cfg.get("endpoint") or "ipc:wiki"),
-                  "- HTTP API: /api/pages, /api/page/<slug>, /api/search, /api/submit, /api/submissions, /api/review, /api/demo, /api/rag",
+                  "- Native MCP (Streamable HTTP): POST %s (JSON-RPC 2.0; initialize, tools/list, tools/call, ping; %d tools)" % (
+                      mcp_http_url, len(mcp_core.tool_names())),
+                  "- Native MCP (stdio): python wiki_mcp.py --stdio",
+                  "- HTTP API: /api/pages, /api/page/<slug>, /api/search, /api/submit, /api/submissions, /api/review, /api/demo, /api/rag, /api/mcp/status, /api/agenthub/*",
+                  "- Z-AgentHub: add %s as sources.mcp_servers (id=zwiki) to expose mcp__zwiki__* tools in the Hub; set agenthub.base_url/agenthub.token to let the web maintenance console call Hub MCP tools." % mcp_http_url,
                   "- Z-AgentHub RAG cooperation: set rag.base_url (and rag.token) in config/service.json; Z-AgentHub Weaver can pull Wiki pages via /api/pages + /api/page/<slug>, and Wiki can sync/search/ask RAG via /api/rag/* and wiki.rag_*. Both run standalone when rag.base_url is empty.",
                   "- Mobile: responsive web UI; run with host 0.0.0.0 to browse and search from a phone on the same network."]
         demo = svc.demo_status()

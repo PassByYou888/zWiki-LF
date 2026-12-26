@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1f6feb">
+<meta name="theme-color" content="#1d4ed8">
 <meta name="format-detection" content="telephone=no">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,30 +16,33 @@
 <link rel="alternate" type="application/rss+xml" title="{{ site.title }}" href="/feed.xml">
 </head>
 <body>
+<a class="sr-only" href="#main">跳到正文</a>
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="/">
-      <span class="brand-mark">Z</span>
+    <a class="brand" href="/" aria-label="{{ site.title }} 首页">
+      <span class="brand-mark" aria-hidden="true">Z</span>
       <span class="brand-text">
         <strong>{{ site.title }}</strong>
-        <small>Wiki 信息系统 · LingoFuse App <code>{{ site.app }}</code></small>
+        <small>Wiki 信息系统 · App <code>{{ site.app }}</code></small>
       </span>
     </a>
     <nav class="mainnav" aria-label="主导航">
       <a href="/" class="{{ 'active' if current_path == '/' else '' }}">首页</a>
-      <a href="/recent" class="{{ 'active' if current_path.startswith('/recent') else '' }}">最近更改</a>
+      <a href="/console" class="{{ 'active' if current_path.startswith('/console') else '' }}">维护台</a>
+      <a href="/submit" class="{{ 'active' if current_path.startswith('/submit') else '' }}">外部提交</a>
       <a href="/review" class="{{ 'active' if current_path.startswith('/review') else '' }}">审核队列{% if stats.pending %}<span class="badge badge-warn">{{ stats.pending }}</span>{% endif %}</a>
-      <a href="/new" class="btn btn-primary btn-sm">＋ 新建页面</a>
+      <a href="/recent" class="{{ 'active' if current_path.startswith('/recent') else '' }}">最近更改</a>
+      <a href="/new" class="btn btn-primary btn-sm">新建页面</a>
     </nav>
     <form class="topsearch" action="/search" method="get" role="search">
       <input type="search" name="q" placeholder="搜索标题 / 正文 / 标签…" value="{{ q or '' }}" aria-label="搜索" enterkeyhint="search">
-      <button type="submit" title="搜索" aria-label="搜索">⌕</button>
+      <button type="submit" aria-label="搜索">搜索</button>
     </form>
-    <button id="themeToggle" class="theme-toggle" type="button" title="切换浅色 / 深色" aria-label="切换浅色或深色主题">◐</button>
+    <button id="themeToggle" class="theme-toggle" type="button" title="切换浅色 / 深色" aria-label="切换浅色或深色主题">主题</button>
   </div>
 </header>
 
-<main class="container">
+<main class="container" id="main">
   {% block content %}{% endblock %}
 </main>
 
@@ -49,9 +52,9 @@
       <strong>{{ site.title }}</strong> v{{ site.version }} · {{ site.subtitle }}
     </div>
     <div class="footer-meta">
-      跨语言接口：LingoFuse App <code>{{ site.app }}</code> · 端点 <code>{{ site.endpoint }}</code> ·
-      HTTP API：<code>/api/submit</code> <code>/api/submissions</code> <code>/api/review</code> <code>/api/demo</code> <code>/api/rag</code>
-      <br>支持手机浏览与搜索：监听 <code>{{ site.listen_host }}:{{ site.port }}</code>，手机与电脑连同一 Wi-Fi 打开 <code>http://&lt;本机局域网 IP&gt;:{{ site.port }}/</code>
+      MCP：<code>{{ mcp_http_url }}</code> · stdio：<code>python wiki_mcp.py --stdio</code> ·
+      LingoFuse：App <code>{{ site.app }}</code> / <code>{{ site.endpoint }}</code>
+      <br>手机与电脑连同一 Wi-Fi，打开 <code>http://&lt;本机局域网 IP&gt;:{{ site.port }}/</code> 即可浏览与搜索。
     </div>
   </div>
 </footer>

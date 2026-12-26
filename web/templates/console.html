@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}维护台{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>维护台</h1>
+    <p class="page-sub">维护 Wiki 页面、处理外部提交，并通过 MCP 直接调用本机 Wiki 工具或 Z-AgentHub 工具。后台服务器原生提供标准 MCP API，前台无需安装额外客户端。</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/console?refresh=1#mcp-panel">重新检测连接</a>
+    <a class="btn" href="/new">新建页面</a>
+    <a class="btn btn-primary" href="/submit">外部提交</a>
+  </div>
+</div>
+
+<div class="status-grid console-status">
+  <div class="status-item is-ok">
+    <div class="status-item-head"><span class="status-dot"></span><span class="status-label">本机 MCP 服务</span></div>
+    <div class="status-value">{{ mcp.tool_count }} 个工具 · HTTP + stdio</div>
+    <div class="status-meta">{{ mcp_http_url }} · {{ '需要令牌' if mcp.token_required else '本机免令牌' }} · {{ '允许写操作' if mcp.allow_writes else '只读模式' }}</div>
+  </div>
+  <div class="status-item {{ 'is-ok' if hub.connected else ('is-danger' if hub.configured else 'is-warn') }}">
+    <div class="status-item-head"><span class="status-dot"></span><span class="status-label">Z-AgentHub MCP</span></div>
+    {% if not hub.configured %}
+    <div class="status-value">未配置 · 可用本机 MCP</div>
+    <div class="status-meta">设置 <code>agenthub.base_url</code> 后绑定 Hub</div>
+    {% elif hub.connected %}
+    <div class="status-value">已连接 · {{ hub.tool_count }} 个工具</div>
+    <div class="status-meta">{{ hub.mcp_url }} · Wiki 工具 {{ hub.wiki_tools|length }} 个</div>
+    {% else %}
+    <div class="status-value">未连接</div>
+    <div class="status-meta">{{ hub.error or hub.message }}</div>
+    {% endif %}
+  </div>
+  <div class="status-item {{ 'is-ok' if rag.connected else ('is-danger' if rag.configured else 'is-warn') }}">
+    <div class="status-item-head"><span class="status-dot"></span><span class="status-label">Z-AgentHub RAG 协同</span></div>
+    {% if not rag.configured %}
+    <div class="status-value">独立运行</div>
+    <div class="status-meta">未配置 <code>rag.base_url</code></div>
+    {% elif rag.connected %}
+    <div class="status-value">已连接</div>
+    <div class="status-meta">{{ rag.rag_documents }} 文档 · {{ rag.rag_chunks }} 切块</div>
+    {% else %}
+    <div class="status-value">未连接 · 可独立运行</div>
+    <div class="status-meta">{{ rag.error or rag.base_url }}</div>
+    {% endif %}
+  </div>
+  <div class="status-item {{ 'is-ok' if demo.mode == 'demo' else ('is-warn' if demo.mode == 'partial' else '') }}">
+    <div class="status-item-head"><span class="status-dot"></span><span class="status-label">演示数据与审核</span></div>
+    <div class="status-value">{{ demo.pages_present }}/{{ demo.pages_total }} 演示页 · {{ stats.pending }} 待审核</div>
+    <div class="status-meta">模式：{{ demo.mode }} · 共 {{ stats.pages }} 页 / {{ stats.revisions }} 修订</div>
+  </div>
+</div>
+
+<div class="workbench-grid">
+  <section class="panel" id="mcp-panel">
+    <div class="panel-head">
+      <div>
+        <h2>MCP 工具调用</h2>
+        <p class="panel-sub">左侧选工具，右侧填 JSON 参数并调用。结果会显示返回的 JSON 与耗时。</p>
+      </div>
+      <div class="segmented" role="group" aria-label="MCP 工具来源">
+        <button type="button" id="toolSourceHub" aria-pressed="false">Z-AgentHub 工具</button>
+        <button type="button" id="toolSourceLocal" aria-pressed="true">本机 Wiki MCP</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="tool-layout">
+        <div>
+          <label class="sr-only" for="toolFilter">筛选工具</label>
+          <input id="toolFilter" class="tool-search" type="search" placeholder="筛选工具名 / 描述…" autocomplete="off">
+          <div id="toolList" class="tool-list" role="list"></div>
+          <div id="toolCount" class="page-sub" style="font-size:12px;margin-top:8px"></div>
+        </div>
+        <div class="tool-detail" id="toolDetail">
+          <h3 class="tool-detail-title" id="toolName">请选择工具</h3>
+          <p class="tool-detail-desc" id="toolDesc">从左侧列表选择一个 MCP 工具；也可以用上方搜索快速筛选。</p>
+          <ul class="schema-list" id="toolSchema"></ul>
+          <label class="info-label" for="toolArgs">参数（JSON 对象）</label>
+          <textarea id="toolArgs" class="code-area" spellcheck="false" autocomplete="off" placeholder="{}">{}</textarea>
+          <div class="tool-actions">
+            <button class="btn btn-primary" id="callToolBtn" type="button">调用工具</button>
+            <button class="btn btn-sm" id="resetArgsBtn" type="button">重置参数</button>
+            <span class="result-meta" id="callHint" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="result-panel" id="resultPanel">
+        <div class="result-head">
+          <strong>调用结果</strong>
+          <div class="result-head-right" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span class="result-meta" id="resultMeta">尚未调用</span>
+            <button class="btn btn-sm" id="copyResultBtn" type="button" disabled>复制结果</button>
+          </div>
+        </div>
+        <div id="resultBody" class="result-empty">选择工具并点击「调用工具」后，结果 JSON 会显示在这里。</div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="stack">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>运行与接入</h2>
+        <span class="badge badge-ok">v{{ site.version }}</span>
+      </div>
+      <div class="panel-body">
+        <ul class="info-list">
+          <li><span class="info-label">本机 MCP HTTP 地址</span><span class="info-value"><code>POST {{ mcp_http_url }}</code></span></li>
+          <li><span class="info-label">本机 MCP stdio 启动</span><span class="info-value"><code>python wiki_mcp.py --stdio</code></span></li>
+          <li><span class="info-label">协议 / 鉴权</span><span class="info-value">JSON-RPC 2.0 · MCP {{ mcp.protocol_version }} · {{ 'Bearer / X-MCP-Token' if mcp.token_required else '本机未启用令牌' }}</span></li>
+          <li><span class="info-label">Z-AgentHub 接入</span><span class="info-value">{% if hub.configured %}已配置 <code>{{ hub.mcp_url }}</code>{% else %}在 <code>config/service.json</code> 设置 <code>agenthub.base_url</code> 与 <code>agenthub.token</code>；并把 <code>{{ mcp_http_url }}</code> 注册到 Hub 的 <code>sources.mcp_servers</code>{% endif %}</span></li>
+          <li><span class="info-label">LingoFuse 接口</span><span class="info-value">App <code>{{ site.app }}</code> · <code>{{ site.endpoint }}</code> · {{ site.web_url }}</span></li>
+        </ul>
+        {% if hub_error %}<div class="notice notice-danger" style="margin:12px 0 0">{{ hub_error }}</div>{% endif %}
+        {% if hub.connected and hub.wiki_tools %}
+        <div class="notice notice-ok" style="margin:12px 0 0">
+          Hub 已发现 <b>{{ hub.wiki_tools|length }}</b> 个 Wiki MCP 工具（<code>mcp__zwiki__wiki_*</code>），可直接在左侧选择调用。
+          <details><summary>查看全部工具名</summary>
+            <div style="margin-top:6px;line-height:1.9">{% for n in hub.wiki_tools %}<code>{{ n }}</code>{% if not loop.last %} {% endif %}{% endfor %}</div>
+          </details>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>怎么用</h2></div>
+      <div class="panel-body">
+        <ol class="howto-list">
+          <li><b>自己用</b>：选「本机 Wiki MCP」，直接调用后台 MCP 工具读取、搜索、维护页面或审核外部提交。</li>
+          <li><b>接 Hub</b>：Z-AgentHub 配好 <code>sources.mcp_servers</code> 后，选「Z-AgentHub 工具」，可看到 <code>mcp__zwiki__*</code> 与 Hub 其他工具。</li>
+          <li><b>外部系统提交</b>：远程工具流 / 爬虫调用 <code>wiki_submit</code> 或 <code>wiki_ingest</code>，内容先进入审核队列，再在审核队列里批准入库。</li>
+        </ol>
+        <div class="quick-links" style="margin-top:12px">
+          <a href="/review">审核队列 <span>{{ stats.pending }} 待审核 →</span></a>
+          <a href="/recent">最近更改 <span>{{ stats.activity }} 条活动 →</span></a>
+          <a href="/">首页与演示数据 <span>演示模式 {{ demo.mode }} →</span></a>
+        </div>
+      </div>
+    </section>
+  </aside>
+</div>
+<script id="consoleData" type="application/json">{{ console_data|tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script>window.initWikiConsole && window.initWikiConsole();</script>
+{% endblock %}
