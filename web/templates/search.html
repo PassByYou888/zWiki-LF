@@ -1,29 +1,39 @@
 {% extends "base.html" %}
-{% block title %}搜索：{{ q }}{% endblock %}
+{% block title %}{{ t('搜索') }}: {{ q }}{% endblock %}
 {% block content %}
-<div class="card">
-  <h1 style="margin-top:0">搜索</h1>
-  <form action="/search" method="get" style="display:flex;gap:8px;margin-bottom:18px">
-    <input type="search" name="q" value="{{ q }}" placeholder="标题 / 正文 / 标签…" style="flex:1;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:15px">
-    <button class="btn btn-primary" type="submit">搜索</button>
+<div class="page-head">
+  <div>
+    <div class="eyebrow-sm">SEARCH</div>
+    <h1>{{ t('搜索') }}</h1>
+  </div>
+</div>
+<section class="card search-card">
+  <form action="/search" method="get" class="search-hero" role="search">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+    <input type="search" name="q" value="{{ q }}" placeholder="{{ t('标题 / 正文 / 标签…') }}" aria-label="{{ t('搜索') }}" autofocus>
+    <button class="btn btn-primary" type="submit">{{ t('搜索') }}</button>
   </form>
   {% if q %}
-  <p style="color:var(--text-soft)">“{{ q }}” 找到 {{ res.total }} 条结果。</p>
-  {% for r in res.results %}
-  <div class="sub-card">
-    <h3><a href="/wiki/{{ r.slug|urlencode }}">{{ r.title }}</a></h3>
-    <div class="sub-meta">
-      <span class="badge badge-accent">{{ category_labels.get(r.category, r.category) }}</span>
-      {% for t in r.tags %}<span class="badge">#{{ t }}</span>{% endfor %}
-      <span>r{{ r.current_rev }} · {{ r.updated_at }}</span>
-    </div>
-    <div class="sub-excerpt">{{ r.snippet_html }}</div>
+  <p class="result-summary">{{ t('“{q}” 找到 {n} 条结果。', q=q, n=res.total) }}</p>
+  {% if res.results %}
+  <div class="stack stack-sm">
+    {% for r in res.results %}
+    <article class="sub-card">
+      <h3><a href="/wiki/{{ r.slug|urlencode }}">{{ r.title }}</a></h3>
+      <div class="sub-meta">
+        <span class="badge badge-accent">{{ category_labels.get(r.category, r.category) }}</span>
+        {% for tag in r.tags %}<span class="badge">#{{ tag }}</span>{% endfor %}
+        <span>r{{ r.current_rev }} · {{ r.updated_at }}</span>
+      </div>
+      <div class="sub-excerpt">{{ r.snippet_html }}</div>
+    </article>
+    {% endfor %}
   </div>
   {% else %}
-  <div class="empty">没有匹配的页面。</div>
-  {% endfor %}
-  {% else %}
-  <div class="empty">输入关键词开始搜索。</div>
+  <div class="empty"><div class="empty-icon" aria-hidden="true">∅</div><strong>{{ t('没有匹配的页面。') }}</strong></div>
   {% endif %}
-</div>
+  {% else %}
+  <div class="empty"><div class="empty-icon" aria-hidden="true">⌕</div><strong>{{ t('输入关键词开始搜索。') }}</strong></div>
+  {% endif %}
+</section>
 {% endblock %}

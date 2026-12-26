@@ -1,29 +1,32 @@
 {% extends "base.html" %}
-{% block title %}对比：{{ page.title }} r{{ d.from_rev }} → r{{ d.to_rev }}{% endblock %}
+{% block title %}{{ t('对比：{title} r{from} → r{to}', title=page.title, from=d.from_rev, to=d.to_rev) }}{% endblock %}
 {% block content %}
-<div class="card">
-  <div class="article-head">
+<section class="card">
+  <header class="article-head compact-head">
     <div>
-      <h1 style="font-size:24px">{{ page.title }} · 修订对比</h1>
+      <div class="eyebrow-sm">DIFF</div>
+      <h1>{{ t('{title} · 修订对比', title=page.title) }}</h1>
       <div class="meta-line">
-        <span>r{{ d.from_rev }}（{{ d.from_meta.author }} · {{ d.from_meta.created_at }}）</span>
-        <span>→ r{{ d.to_rev }}（{{ d.to_meta.author }} · {{ d.to_meta.created_at }}）</span>
+        <span class="meta-pill">r{{ d.from_rev }}</span>
+        <span>{{ d.from_meta.author }} · {{ d.from_meta.created_at }}</span>
+        <span aria-hidden="true">→</span>
+        <span class="meta-pill">r{{ d.to_rev }}</span>
+        <span>{{ d.to_meta.author }} · {{ d.to_meta.created_at }}</span>
         <span class="badge badge-ok">+{{ d.added }}</span>
         <span class="badge badge-danger">-{{ d.removed }}</span>
       </div>
     </div>
-    <div class="actions" style="margin:0">
-      <a class="btn" href="/history/{{ page.slug|urlencode }}">修订历史</a>
-      <a class="btn" href="/wiki/{{ page.slug|urlencode }}">返回页面</a>
+    <div class="page-actions">
+      <a class="btn" href="/history/{{ page.slug|urlencode }}">{{ t('修订历史') }}</a>
+      <a class="btn" href="/wiki/{{ page.slug|urlencode }}">{{ t('返回页面') }}</a>
     </div>
-  </div>
+  </header>
   {% if d.identical %}
-  <div class="notice">两个修订完全一致。</div>
+  <div class="notice">{{ t('两个修订完全一致。') }}</div>
   {% else %}
-  <div class="diff-box">
-    {% for ln in diff_lines %}<div class="diff-line {{ ln.cls }}">{{ ln.text }}</div>
-    {% endfor %}
+  <div class="diff-box" role="region" aria-label="{{ t('修订对比') }}">
+    {% for ln in diff_lines %}<div class="diff-line {{ ln.cls }}">{{ ln.text }}</div>{% endfor %}
   </div>
   {% endif %}
-</div>
+</section>
 {% endblock %}

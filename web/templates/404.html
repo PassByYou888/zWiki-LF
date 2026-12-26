@@ -1,10 +1,15 @@
 {% extends "base.html" %}
-{% block title %}404{% endblock %}
+{% block title %}404 · {{ t('页面不存在') }}{% endblock %}
 {% block content %}
-<div class="card">
-  <h1 style="margin-top:0">页面不存在</h1>
-  <p>{% if slug %}没有找到《{{ slug }}》对应的页面。{% else %}你访问的地址不存在。{% endif %}</p>
-  <p><a class="btn btn-primary" href="/new{% if slug %}?title={{ slug|urlencode }}{% endif %}">创建这个页面</a>
-     <a class="btn" href="/">回到首页</a></p>
-</div>
+<section class="card empty-state-card">
+  <div class="error-code" aria-hidden="true">404</div>
+  <h1>{{ t('页面不存在') }}</h1>
+  <p class="page-sub">
+    {% if slug %}{{ t('没有找到《{slug}》对应的页面。', slug=slug) }}{% else %}{{ t('你访问的地址不存在。') }}{% endif %}
+  </p>
+  <div class="page-actions center">
+    <a class="btn btn-primary" href="/new{% if slug %}?title={{ slug|urlencode }}{% endif %}">{{ t('创建这个页面') }}</a>
+    <a class="btn" href="/">{{ t('回到首页') }}</a>
+  </div>
+</section>
 {% endblock %}

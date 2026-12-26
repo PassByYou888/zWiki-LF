@@ -1,68 +1,69 @@
 {% extends "base.html" %}
-{% block title %}提交 #{{ sub.id }}：{{ sub.title }}{% endblock %}
+{% block title %}{{ t('提交 #{id}：{title}', id=sub.id, title=sub.title) }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
+    <div class="eyebrow-sm">REVIEW · #{{ sub.id }}</div>
     <h1>{{ sub.title }}</h1>
     <div class="meta-line">
-      <span>提交 <b>#{{ sub.id }}</b></span>
+      <span>{{ t('提交') }} <b>#{{ sub.id }}</b></span>
       <span class="badge {{ 'badge-warn' if sub.status == 'pending' else ('badge-ok' if sub.status == 'approved' else 'badge-danger') }}">{{ status_labels.get(sub.status, sub.status) }}</span>
-      <span>来源 {{ sub.source }}</span>
-      <span>作者 {{ sub.author }}</span>
-      <span>分类 {{ category_labels.get(sub.category, sub.category) }}</span>
-      <span>提交于 {{ sub.created_at }}</span>
-      {% if sub.reviewed_at %}<span>审核于 {{ sub.reviewed_at }}（{{ sub.reviewer }}）</span>{% endif %}
+      <span>{{ t('来源') }} {{ sub.source }}</span>
+      <span>{{ t('作者') }} {{ sub.author }}</span>
+      <span>{{ t('分类') }} {{ category_labels.get(sub.category, sub.category) }}</span>
+      <span>{{ t('提交于') }} {{ sub.created_at }}</span>
+      {% if sub.reviewed_at %}<span>{{ t('审核于') }} {{ sub.reviewed_at }} ({{ sub.reviewer }})</span>{% endif %}
     </div>
   </div>
   <div class="page-actions">
-    <a class="btn" href="/review">返回审核队列</a>
-    {% if sub.result_slug %}<a class="btn btn-primary" href="/wiki/{{ sub.result_slug|urlencode }}">查看入库页面</a>{% endif %}
+    <a class="btn" href="/review">← {{ t('返回审核队列') }}</a>
+    {% if sub.result_slug %}<a class="btn btn-primary" href="/wiki/{{ sub.result_slug|urlencode }}">{{ t('查看入库页面') }}</a>{% endif %}
   </div>
 </div>
 
-{% if request.args.get('submitted') %}<div class="notice notice-ok">已提交到审核队列，当前状态为待审核。确认无误后可在下方批准入库。</div>{% endif %}
-{% if request.args.get('duplicate') %}<div class="notice notice-warn">命中已有去重记录：这条提交之前已经存在，下面是已有条目的详情。</div>{% endif %}
+{% if request.args.get('submitted') %}<div class="notice notice-ok" role="status">{{ t('已提交到审核队列，当前状态为待审核。确认无误后可在下方批准入库。') }}</div>{% endif %}
+{% if request.args.get('duplicate') %}<div class="notice notice-warn">{{ t('命中已有去重记录：这条提交之前已经存在，下面是已有条目的详情。') }}</div>{% endif %}
 {% if error %}<div class="notice notice-danger" role="alert">{{ error }}</div>{% endif %}
 
 <div class="card">
-  {% if sub.summary %}<div class="notice">摘要：{{ sub.summary }}</div>{% endif %}
+  {% if sub.summary %}<div class="notice card-notice">{{ t('摘要：') }}{{ sub.summary }}</div>{% endif %}
   <div class="sub-meta">
-    {% if sub.url %}<span>原链接：<a href="{{ sub.url }}" target="_blank" rel="noopener">{{ sub.url }}</a></span>{% endif %}
-    {% if sub.dedupe_key %}<span>去重键：<code>{{ sub.dedupe_key }}</code></span>{% endif %}
-    <span>目标 slug：<code>{{ sub.target_slug }}</code></span>
-    <span>入库方式：<code>{{ sub.attach_mode }}</code></span>
-    {% for t in sub.tags %}<span class="badge">#{{ t }}</span>{% endfor %}
+    {% if sub.url %}<span>{{ t('原链接：') }}<a href="{{ sub.url }}" target="_blank" rel="noopener">{{ sub.url }}</a></span>{% endif %}
+    {% if sub.dedupe_key %}<span>{{ t('去重键：') }}<code>{{ sub.dedupe_key }}</code></span>{% endif %}
+    {% if sub.target_slug %}<span>{{ t('目标 slug：') }}<code>{{ sub.target_slug }}</code></span>{% endif %}
+    <span>{{ t('入库方式：') }}<code>{{ sub.attach_mode }}</code></span>
+    {% for tag in sub.tags %}<span class="badge">#{{ tag }}</span>{% endfor %}
   </div>
 
   {% if sub.status == 'pending' %}
-  <div class="review-actions">
+  <div class="review-actions review-actions-lg">
     <form method="post" action="/review/{{ sub.id }}" class="form-inline">
       <input type="hidden" name="action" value="approve">
-      <label class="sr-only" for="approveReviewer">审核人</label>
-      <input id="approveReviewer" type="text" name="reviewer" value="web-reviewer" placeholder="审核人">
-      <label class="sr-only" for="approveNote">审核备注</label>
-      <input id="approveNote" type="text" name="note" placeholder="审核备注（可选）">
-      <button class="btn btn-ok" type="submit">批准入库</button>
+      <label class="sr-only" for="approveReviewer">{{ t('审核人') }}</label>
+      <input id="approveReviewer" type="text" name="reviewer" value="web-reviewer" placeholder="{{ t('审核人') }}">
+      <label class="sr-only" for="approveNote">{{ t('审核备注') }}</label>
+      <input id="approveNote" type="text" name="note" placeholder="{{ t('审核备注（可选）') }}">
+      <button class="btn btn-ok" type="submit">{{ t('批准入库') }}</button>
     </form>
     <form method="post" action="/review/{{ sub.id }}" class="form-inline">
       <input type="hidden" name="action" value="reject">
-      <label class="sr-only" for="rejectReviewer">审核人</label>
-      <input id="rejectReviewer" type="text" name="reviewer" value="web-reviewer" placeholder="审核人">
-      <label class="sr-only" for="rejectNote">驳回理由</label>
-      <input id="rejectNote" type="text" name="note" placeholder="驳回理由（可选）">
-      <button class="btn btn-danger" type="submit">驳回</button>
+      <label class="sr-only" for="rejectReviewer">{{ t('审核人') }}</label>
+      <input id="rejectReviewer" type="text" name="reviewer" value="web-reviewer" placeholder="{{ t('审核人') }}">
+      <label class="sr-only" for="rejectNote">{{ t('驳回理由') }}</label>
+      <input id="rejectNote" type="text" name="note" placeholder="{{ t('驳回理由（可选）') }}">
+      <button class="btn btn-danger" type="submit">{{ t('驳回') }}</button>
     </form>
   </div>
   {% elif sub.review_note %}
-  <div class="notice" style="margin-top:14px">审核备注：{{ sub.review_note }}</div>
+  <div class="notice">{{ t('审核备注：') }}{{ sub.review_note }}</div>
   {% endif %}
 
-  <h2>渲染预览</h2>
-  <div class="article-body" style="border:1px solid var(--border);border-radius:8px;padding:14px 18px">{{ preview_html }}</div>
+  <h2>{{ t('渲染预览') }}</h2>
+  <div class="article-body preview-surface">{{ preview_html }}</div>
 
-  <details>
-    <summary>查看原始 Markdown 正文（{{ sub.content|length }} 字符）</summary>
-    <pre><code>{{ sub.content }}</code></pre>
+  <details class="raw-markdown">
+    <summary>{{ t('查看原始 Markdown 正文（{n} 字符）', n=sub.content|length) }}</summary>
+    <pre class="code-block"><code>{{ sub.content }}</code></pre>
   </details>
 </div>
 {% endblock %}

@@ -1,75 +1,122 @@
 {% extends "base.html" %}
-{% block title %}首页{% endblock %}
+{% block title %}{{ t('首页') }}{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>Z 系 Wiki 信息系统</h1>
-    <p class="page-sub">{{ site.subtitle }}</p>
+<section class="hero">
+  <div class="hero-copy">
+    <div class="eyebrow">
+      <span class="eyebrow-dot"></span>
+      {{ t('团队知识库 · 智能体接口 · 一体化安装') }}
+    </div>
+    <h1>{{ t('Z 系 Wiki 信息系统') }}</h1>
+    <p class="hero-sub">{{ t('在浏览器里浏览、搜索与协作编辑；通过 LingoFuse 与 MCP 接入你的智能体和自动化工具流。中英双语、桌面与手机同享、可独立运行，也可与 Z-AgentHub RAG 协同。') }}</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary btn-lg" href="/new">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        {{ t('新建页面') }}
+      </a>
+      <a class="btn btn-lg" href="/console">{{ t('打开维护台') }}</a>
+      <a class="btn btn-ghost btn-lg" href="#pages">{{ t('浏览页面') }} <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="hero-tags" aria-hidden="true">
+      <span>Markdown</span><span>LingoFuse</span><span>MCP</span><span>Z-AgentHub RAG</span><span>EN / 中文</span>
+    </div>
   </div>
-  <div class="page-actions">
-    <a class="btn btn-primary" href="/new">新建页面</a>
-    <a class="btn" href="/console">打开维护台</a>
-    <a class="btn" href="/submit">外部提交</a>
+  <div class="hero-stats" aria-label="{{ t('站点统计') }}">
+    <div class="metric">
+      <span class="metric-label">{{ t('页面') }}</span>
+      <b>{{ stats.pages }}</b>
+    </div>
+    <div class="metric">
+      <span class="metric-label">{{ t('修订版本') }}</span>
+      <b>{{ stats.revisions }}</b>
+    </div>
+    <div class="metric">
+      <span class="metric-label">{{ t('待审核提交') }}</span>
+      <b>{{ stats.pending }}</b>
+    </div>
+    <div class="metric">
+      <span class="metric-label">{{ t('活动记录') }}</span>
+      <b>{{ stats.activity }}</b>
+    </div>
   </div>
-</div>
-
-<div class="stat-strip" aria-label="站点统计">
-  <div class="stat"><b>{{ stats.pages }}</b><span>页面</span></div>
-  <div class="stat"><b>{{ stats.revisions }}</b><span>修订版本</span></div>
-  <div class="stat"><b>{{ stats.pending }}</b><span>待审核提交</span></div>
-  <div class="stat"><b>{{ stats.approved }}</b><span>已批准提交</span></div>
-  <div class="stat"><b>{{ stats.activity }}</b><span>活动记录</span></div>
-</div>
+</section>
 
 {% if demo_notice == 'reset' %}
-<div class="notice notice-ok">已切换到演示数据：当前 Wiki 只保留内置中文演示内容（{{ demo.pages_total }} 篇演示页面 + {{ demo.submissions_total }} 条外部提交示例）。</div>
+<div class="notice notice-ok" role="status">{{ t('已切换到演示数据：当前 Wiki 只保留内置中文演示内容（{pages} 篇演示页面 + {subs} 条外部提交示例）。', pages=demo.pages_total, subs=demo.submissions_total) }}</div>
+{% elif demo_notice == 'reset_en' %}
+<div class="notice notice-ok" role="status">{{ t('已切换到英文演示数据：当前 Wiki 只保留内置英文演示内容（{pages} 篇演示页面 + {subs} 条外部提交示例）。', pages=demo.pages_total, subs=demo.submissions_total) }}</div>
 {% elif demo_notice == 'appended' %}
-<div class="notice notice-ok">已加入演示数据：保留原有页面，并补充了缺少的演示页面与外部提交示例。</div>
-{% elif demo_notice == 'unchanged' %}
-<div class="notice">演示数据已存在，无需重复加入。</div>
+<div class="notice notice-ok" role="status">{{ t('已加入演示数据：保留原有页面，并补充了缺少的演示页面与外部提交示例。') }}</div>
+{% elif demo_notice == 'appended_en' %}
+<div class="notice notice-ok" role="status">{{ t('已加入英文演示数据：保留原有页面，并补充了缺少的英文演示页面与外部提交示例。') }}</div>
+{% elif demo_notice in ('unchanged', 'unchanged_en') %}
+<div class="notice" role="status">{{ t('演示数据已存在，无需重复加入。') }}</div>
 {% endif %}
 
 <div class="grid grid-sidebar">
   <div class="stack">
     <section class="card demo-card" id="demo-card">
-      <div class="demo-head">
-        <h2>演示数据
-          {% if demo.mode == 'demo' %}<span class="badge badge-ok">已载入演示数据</span>
-          {% elif demo.mode == 'partial' %}<span class="badge badge-warn">部分载入</span>
-          {% else %}<span class="badge">未载入</span>{% endif %}
-        </h2>
-        <p class="demo-desc">内置一套中文演示站点「星云科技团队知识库」：{{ demo.pages_total }} 篇文章（含多版本修订）、审核队列里的爬虫回传示例。当前已载入 <b>{{ demo.pages_present }}/{{ demo.pages_total }}</b> 个演示页面、<b>{{ demo.submissions_present }}/{{ demo.submissions_total }}</b> 条演示提交。点一下按钮，马上就能看到完整效果。</p>
+      <div class="card-head">
+        <div>
+          <span class="eyebrow-sm">DEMO</span>
+          <h2>{{ t('演示数据') }}
+            {% if demo.mode == 'demo' %}<span class="badge badge-ok">{{ t('已载入演示数据') if not is_en else t('已载入英文演示数据') }}</span>
+            {% elif demo.mode == 'partial' %}<span class="badge badge-warn">{{ t('部分载入') }}</span>
+            {% else %}<span class="badge">{{ t('未载入') }}</span>{% endif %}
+          </h2>
+        </div>
+        <div class="demo-progress" aria-label="{{ t('演示数据') }} {{ demo.pages_present }}/{{ demo.pages_total }}">
+          <span><b>{{ demo.pages_present }}/{{ demo.pages_total }}</b> {{ t('页面') }}</span>
+          <span><b>{{ demo.submissions_present }}/{{ demo.submissions_total }}</b> {{ t('外部提交') }}</span>
+        </div>
       </div>
+      {% if is_en %}
+      <p class="card-sub">{{ t('内置一套英文演示站点「Nebula Labs International Team」：{pages} 篇文章（含多版本修订）、审核队列里的爬虫回传示例。当前已载入 {present}/{pages} 个演示页面、{sub_present}/{sub_total} 条演示提交。点一下按钮，马上就能看到完整效果。', pages=demo.pages_total, present=demo.pages_present, sub_present=demo.submissions_present, sub_total=demo.submissions_total) }}</p>
+      {% else %}
+      <p class="card-sub">{{ t('内置一套中文演示站点「星云科技团队知识库」：{pages} 篇文章（含多版本修订）、审核队列里的爬虫回传示例。当前已载入 {present}/{pages} 个演示页面、{sub_present}/{sub_total} 条演示提交。点一下按钮，马上就能看到完整效果。', pages=demo.pages_total, present=demo.pages_present, sub_present=demo.submissions_present, sub_total=demo.submissions_total) }}</p>
+      {% endif %}
       <div class="demo-actions">
         <form method="post" action="/demo">
           <input type="hidden" name="action" value="append">
-          <button class="btn btn-primary" type="submit">加入演示数据</button>
+          <button class="btn btn-primary" type="submit">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            {{ t('加入演示数据') }}
+          </button>
         </form>
-        <form method="post" action="/demo" data-confirm="“使用演示数据”会清空当前 Wiki 的全部页面、修订与提交记录，并替换为内置演示数据。确定继续吗？">
+        <form method="post" action="/demo" data-confirm="{{ t('“使用演示数据”会清空当前 Wiki 的全部页面、修订与提交记录，并替换为内置演示数据。确定继续吗？') }}">
           <input type="hidden" name="action" value="reset">
-          <button class="btn" type="submit">使用演示数据（重置）</button>
+          <button class="btn" type="submit">{{ t('使用演示数据（重置）') }}</button>
         </form>
       </div>
-      <p class="demo-hint"><b>加入演示数据</b>：保留现有页面，只补充缺少的演示内容；<b>使用演示数据</b>：清空并只保留演示内容，适合拿到就马上跑起来看效果。命令行同样支持：<code>python wiki_lf_service.py --demo</code>（加入）或 <code>--demo-reset</code>（使用演示数据）。</p>
+      <div class="hint-grid">
+        <div><b>{{ t('加入演示数据') }}</b>：{{ t('保留现有页面，只补充缺少的演示内容') }}</div>
+        <div><b>{{ t('使用演示数据') }}</b>：{{ t('清空并只保留演示内容，适合拿到就马上跑起来看效果') }}</div>
+      </div>
+      <p class="card-foot">{{ t('命令行同样支持') }}：<code>python wiki_lf_service.py --demo</code>（{{ t('加入') }}） / <code>--demo-reset</code>（{{ t('使用演示数据。') }}）</p>
       <div class="lan-box">
-        <strong>手机访问</strong>
+        <div class="lan-box-title">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+          {{ t('手机访问') }}
+        </div>
         {% if site.listen_host in ('0.0.0.0', '::', '') %}
-        <span>手机与这台电脑连同一 Wi-Fi，浏览器打开：</span>
-        {% for u in site.lan_urls %}<code>{{ u }}</code>{% if not loop.last %} 或 {% endif %}{% endfor %}
-        <span class="muted">服务监听 {{ site.listen_host }}:{{ site.port }}，手机端可浏览、搜索与在线编辑；若打不开请在防火墙放行 TCP {{ site.port }}。</span>
+        <p>{{ t('手机与这台电脑连同一 Wi-Fi，打开：') }}{% for u in site.lan_urls %}<code>{{ u }}</code>{% if not loop.last %} {{ t('或') }} {% endif %}{% endfor %}</p>
+        <p class="muted">{{ t('服务监听 {host}:{port}，手机端可浏览、搜索与在线编辑；若打不开请在防火墙放行 TCP {port}。', host=site.listen_host, port=site.port) }}</p>
         {% else %}
-        <span>当前只监听 {{ site.listen_host }}:{{ site.port }}。将配置里的 <code>host</code> 改为 <code>0.0.0.0</code> 并重启，手机连同一 Wi-Fi 即可浏览、搜索与在线编辑。</span>
+        <p>{{ t('当前只监听 {host}:{port}。把配置里的 host 改为 0.0.0.0 并重启，手机连同一 Wi-Fi 即可浏览、搜索与在线编辑。', host=site.listen_host, port=site.port) }}</p>
         {% endif %}
       </div>
     </section>
 
-    <section class="card">
-      <div class="panel-head" style="padding:0 0 8px;border-bottom:0">
-        <h2>页面目录 <span class="badge">{{ listing.total }}</span></h2>
-        <a class="btn btn-sm" href="/new">新建页面</a>
+    <section class="card" id="pages">
+      <div class="card-head">
+        <div>
+          <span class="eyebrow-sm">DIRECTORY</span>
+          <h2>{{ t('页面目录') }} <span class="badge">{{ listing.total }}</span></h2>
+        </div>
+        <a class="btn btn-sm" href="/new">{{ t('新建页面') }}</a>
       </div>
-      <div class="filter-row">
-        <a href="/" class="{{ 'active' if not active_category else '' }}">全部</a>
+      <div class="filter-row" role="navigation" aria-label="{{ t('分类') }}">
+        <a href="/" class="{{ 'active' if not active_category else '' }}">{{ t('全部') }}</a>
         {% for c in categories %}
         <a href="/?category={{ c }}" class="{{ 'active' if active_category == c else '' }}">{{ category_labels.get(c, c) }}</a>
         {% endfor %}
@@ -78,120 +125,142 @@
       <ul class="page-list">
         {% for p in listing.pages %}
         <li>
-          <div>
+          <div class="page-list-main">
             <div class="ptitle"><a href="/wiki/{{ p.slug|urlencode }}">{{ p.title }}</a>
-              {% if p.protected %}<span class="badge badge-warn">受保护</span>{% endif %}
-              {% if p.source == 'submission' %}<span class="badge badge-accent">外部入站</span>{% endif %}
+              {% if p.protected %}<span class="badge badge-warn">{{ t('受保护') }}</span>{% endif %}
+              {% if p.source == 'submission' %}<span class="badge badge-accent">{{ t('外部入站') }}</span>{% endif %}
             </div>
             {% if p.summary %}<div class="psum">{{ p.summary }}</div>{% endif %}
-            {% if p.tags %}<div class="psum">{% for t in p.tags %}<span class="badge">#{{ t }}</span> {% endfor %}</div>{% endif %}
+            {% if p.tags %}<div class="tag-list">{% for tag in p.tags %}<span class="badge">#{{ tag }}</span>{% endfor %}</div>{% endif %}
           </div>
-          <div class="pmeta">r{{ p.current_rev }} · {{ p.updated_at[:16] }}</div>
+          <div class="pmeta"><span>r{{ p.current_rev }}</span><span>{{ p.updated_at[:16] }}</span></div>
         </li>
         {% endfor %}
       </ul>
       {% else %}
-      <div class="empty"><strong>该分类下还没有页面</strong>可以切换分类，或新建第一篇页面。<div><a class="btn btn-sm btn-primary" href="/new">新建页面</a></div></div>
+      <div class="empty">
+        <div class="empty-icon" aria-hidden="true">∅</div>
+        <strong>{{ t('该分类下还没有页面') }}</strong>
+        <p>{{ t('可以切换分类，或新建第一篇页面。') }}</p>
+        <a class="btn btn-sm btn-primary" href="/new">{{ t('新建页面') }}</a>
+      </div>
       {% endif %}
     </section>
   </div>
 
-  <div class="stack">
+  <aside class="stack">
     <section class="card" id="mcp-card">
-      <div class="demo-head">
-        <h2>MCP 与 Z-AgentHub
-          {% if hub.configured %}<span class="badge badge-ok">已配置 Hub</span>
-          {% else %}<span class="badge">仅本机 MCP</span>{% endif %}
-        </h2>
-        <p class="demo-desc">后台服务器原生提供 MCP（HTTP + stdio）；前台维护台可经 Z-AgentHub 的 <code>/mcp</code> 发现并调用工具。</p>
+      <div class="card-head">
+        <div>
+          <span class="eyebrow-sm">MCP</span>
+          <h2>{{ t('MCP 与 Z-AgentHub') }}
+            {% if hub.configured %}<span class="badge badge-ok">{{ t('已配置 Hub') }}</span>
+            {% else %}<span class="badge">{{ t('仅本机 MCP') }}</span>{% endif %}
+          </h2>
+        </div>
       </div>
-      <div class="status-grid">
+      <p class="card-sub">{{ t('后台服务器原生提供 MCP（HTTP + stdio）；前台维护台可经 Z-AgentHub 的 /mcp 发现并调用工具。') }}</p>
+      <div class="status-grid status-grid-2">
         <div class="status-item is-ok">
-          <div class="status-item-head"><span class="status-dot"></span><span class="status-label">本机 MCP 服务</span></div>
-          <div class="status-value">{{ mcp.tool_count }} 个工具</div>
-          <div class="status-meta">{{ mcp.endpoint }} · {{ '需要令牌' if mcp.token_required else '本机免令牌' }}</div>
+          <div class="status-item-head"><span class="status-dot"></span><span class="status-label">{{ t('本机 MCP 服务') }}</span></div>
+          <div class="status-value">{{ t('{n} 个工具', n=mcp.tool_count) }}</div>
+          <div class="status-meta"><code>{{ mcp.endpoint }}</code> · {{ t('需要令牌') if mcp.token_required else t('本机免令牌') }}</div>
         </div>
         <div class="status-item {{ 'is-ok' if hub.configured else 'is-warn' }}">
           <div class="status-item-head"><span class="status-dot"></span><span class="status-label">Z-AgentHub</span></div>
-          <div class="status-value">{{ '已配置' if hub.configured else '未配置' }}</div>
-          <div class="status-meta">{{ hub.mcp_url if hub.configured else '在维护台查看配置方法' }}</div>
+          <div class="status-value">{{ t('已配置') if hub.configured else t('未配置') }}</div>
+          <div class="status-meta">{{ hub.mcp_url if hub.configured else t('在维护台查看配置方法') }}</div>
         </div>
       </div>
-      <div class="actions" style="margin:12px 0 0">
-        <a class="btn btn-primary btn-sm" href="/console">进入维护台 · MCP 工具</a>
-        <a class="btn btn-sm" href="/submit">外部提交</a>
+      <div class="card-actions">
+        <a class="btn btn-primary btn-sm" href="/console">{{ t('进入维护台 · MCP 工具') }}</a>
+        <a class="btn btn-sm" href="/submit">{{ t('外部提交') }}</a>
       </div>
     </section>
 
-    <section class="card rag-card" id="rag-card">
-      <div class="demo-head">
-        <h2>Z-AgentHub RAG 协同
-          {% if not rag.configured %}<span class="badge">独立运行</span>
-          {% elif rag.connected %}<span class="badge badge-ok">已连接</span>
-          {% else %}<span class="badge badge-danger">未连接 · Wiki 仍可独立运行</span>{% endif %}
-        </h2>
-        {% if not rag.configured %}
-        <p class="demo-desc">当前 Wiki 独立运行，不依赖外部 RAG。若要和 Z-AgentHub 的 RAG / Weaver 一起运行，在 <code>config/service.json</code> 设置 <code>rag.base_url</code>（如 <code>http://127.0.0.1:19200</code>）与 <code>rag.token</code> 后重启即可。</p>
-        {% elif rag.connected %}
-        <p class="demo-desc">已连接 <code>{{ rag.base_url }}</code>：RAG 负责混合检索与问答，Wiki 负责结构化页面与修订审核。</p>
-        <div class="lan-box">
-          <strong>RAG 索引</strong>
-          <span>{{ rag.rag_documents }} 篇文档 · {{ rag.rag_chunks }} 个切块{% if rag.embedding_mode %} · {{ rag.embedding_mode }}{% endif %}</span>
-          <span class="muted">Weaver 同步或自动推送；RAG 文档可回写审核队列</span>
+    <section class="card" id="rag-card">
+      <div class="card-head">
+        <div>
+          <span class="eyebrow-sm">RAG</span>
+          <h2>{{ t('Z-AgentHub RAG 协同') }}
+            {% if not rag.configured %}<span class="badge">{{ t('独立运行') }}</span>
+            {% elif rag.connected %}<span class="badge badge-ok">{{ t('已连接') }}</span>
+            {% else %}<span class="badge badge-danger">{{ t('未连接 · Wiki 仍可独立运行') }}</span>{% endif %}
+          </h2>
         </div>
-        {% else %}
-        <p class="demo-desc">已配置 <code>{{ rag.base_url }}</code>，但当前未连接：{{ rag.error or '请确认 Z-AgentHub 服务已启动' }}。Wiki 编辑、浏览、搜索、提交与审核不受影响。</p>
-        {% endif %}
       </div>
-      <p class="demo-hint" style="margin-top:10px">双向协同：<code>/api/pages</code> + <code>/api/page/&lt;slug&gt;</code> 供 Weaver 拉取，<code>wiki.rag_*</code> 与 <code>/api/rag/*</code> 使用 RAG；MCP 工具 <code>wiki_rag_*</code> 同样可用。</p>
+      {% if not rag.configured %}
+      <p class="card-sub">{{ t('当前 Wiki 独立运行，不依赖外部 RAG。若要和 Z-AgentHub 的 RAG / Weaver 一起运行，在 config/service.json 设置 rag.base_url（如 http://127.0.0.1:19200）与 rag.token 后重启即可。') }}</p>
+      {% elif rag.connected %}
+      <p class="card-sub">{{ t('已连接 {url}：RAG 负责混合检索与问答，Wiki 负责结构化页面与修订审核。', url=rag.base_url) }}</p>
+      <div class="lan-box">
+        <div class="lan-box-title">{{ t('RAG 索引') }}</div>
+        <p>{{ t('{docs} 篇文档 · {chunks} 个切块', docs=rag.rag_documents, chunks=rag.rag_chunks) }}{% if rag.embedding_mode %} · {{ rag.embedding_mode }}{% endif %}</p>
+        <p class="muted">{{ t('Weaver 同步或自动推送；RAG 文档可回写审核队列') }}</p>
+      </div>
+      {% else %}
+      <p class="card-sub">{{ t('已配置 {url}，但当前未连接：{err}。Wiki 编辑、浏览、搜索、提交与审核不受影响。', url=rag.base_url, err=rag.error or t('请确认 Z-AgentHub 服务已启动')) }}</p>
+      {% endif %}
+      <p class="card-foot">{{ t('双向协同：') }}<code>/api/pages</code> + <code>/api/page/&lt;slug&gt;</code> {{ t('供 Weaver 拉取，') }}<code>wiki.rag_*</code> {{ t('与') }} <code>/api/rag/*</code> {{ t('使用 RAG；MCP 工具') }} <code>wiki_rag_*</code> {{ t('同样可用。') }}</p>
     </section>
 
     <section class="card">
-      <div class="demo-head">
-        <h2>外部提交流 <span class="badge badge-warn">{{ stats.pending }} 待审核</span></h2>
-        <p class="demo-desc">爬虫、远程系统、脚本与 MCP 客户端通过 <code>wiki_submit</code> / <code>wiki_ingest</code> 或 <code>POST /api/submit</code> 提交内容；批准后自动建页或追加到已有页面。</p>
-      </div>
-      {% if pending.submissions %}
-      {% for s in pending.submissions %}
-      <div class="sub-card">
-        <h3><a href="/review/{{ s.id }}">{{ s.title }}</a></h3>
-        <div class="sub-meta">
-          <span class="badge badge-warn">待审核 #{{ s.id }}</span>
-          <span>来源：{{ s.source }}</span>
-          <span>作者：{{ s.author }}</span>
-          <span>{{ s.created_at[:16] }}</span>
+      <div class="card-head">
+        <div>
+          <span class="eyebrow-sm">INBOX</span>
+          <h2>{{ t('外部提交流') }} <span class="badge badge-warn">{{ t('{n} 待审核', n=stats.pending) }}</span></h2>
         </div>
-        <div class="sub-excerpt">{{ s.summary or '（无摘要）' }}</div>
       </div>
-      {% endfor %}
-      <a class="btn btn-sm" href="/review">进入审核队列</a>
+      <p class="card-sub">{{ t('爬虫、远程系统、脚本与 MCP 客户端通过') }} <code>wiki_submit</code> / <code>wiki_ingest</code> {{ t('或') }} <code>POST /api/submit</code> {{ t('提交内容；批准后自动建页或追加到已有页面。') }}</p>
+      {% if pending.submissions %}
+      <div class="stack stack-sm">
+        {% for s in pending.submissions %}
+        <div class="sub-card">
+          <h3><a href="/review/{{ s.id }}">{{ s.title }}</a></h3>
+          <div class="sub-meta">
+            <span class="badge badge-warn">{{ t('待审核 #{id}', id=s.id) }}</span>
+            <span>{{ t('来源：') }}{{ s.source }}</span>
+            <span>{{ t('作者：') }}{{ s.author }}</span>
+            <span>{{ s.created_at[:16] }}</span>
+          </div>
+          <div class="sub-excerpt">{{ s.summary or t('（无摘要）') }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="card-actions"><a class="btn btn-sm" href="/review">{{ t('进入审核队列') }}</a></div>
       {% else %}
-      <div class="empty"><strong>当前没有待审核的外部提交</strong>可以从「外部提交」或 MCP 工具 <code>wiki_submit</code> 提交一条。</div>
+      <div class="empty compact">
+        <strong>{{ t('当前没有待审核的外部提交') }}</strong>
+        <p>{{ t('可以从「外部提交」或 MCP 工具') }} <code>wiki_submit</code> {{ t('提交一条。') }}</p>
+      </div>
       {% endif %}
     </section>
 
     <section class="card">
-      <div class="demo-head">
-        <h2>最近更改</h2>
-        <a class="btn btn-sm" href="/recent">全部活动</a>
+      <div class="card-head">
+        <div>
+          <span class="eyebrow-sm">ACTIVITY</span>
+          <h2>{{ t('最近更改') }}</h2>
+        </div>
+        <a class="btn btn-sm btn-ghost" href="/recent">{{ t('全部活动') }} →</a>
       </div>
       {% if recent_changes %}
-      <ul class="page-list">
+      <ul class="activity-list">
         {% for a in recent_changes %}
         <li>
-          <div>
+          <div class="activity-main">
             {% if a.slug %}<a class="ptitle" href="/wiki/{{ a.slug|urlencode }}">{{ a.title or a.slug }}</a>{% else %}<span class="ptitle">{{ a.title or '—' }}</span>{% endif %}
             <span class="badge">{{ kind_labels.get(a.kind, a.kind) }}</span>
-            <div class="psum">{{ a.detail or '' }}</div>
+            {% if a.detail %}<div class="psum">{{ a.detail }}</div>{% endif %}
           </div>
           <div class="pmeta">{{ a.source }} · {{ a.actor }}<br>{{ a.ts[:16] }}</div>
         </li>
         {% endfor %}
       </ul>
       {% else %}
-      <div class="empty">暂无活动记录。</div>
+      <div class="empty compact">{{ t('暂无活动记录。') }}</div>
       {% endif %}
     </section>
-  </div>
+  </aside>
 </div>
 {% endblock %}

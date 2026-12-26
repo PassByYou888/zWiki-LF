@@ -1,117 +1,130 @@
 {% extends "base.html" %}
-{% block title %}外部提交{% endblock %}
+{% block title %}{{ t('外部提交') }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>外部提交</h1>
-    <p class="page-sub">爬虫、远程系统、其他 Agent 或你自己提交一条内容到审核队列。提交后不会直接改公开页面，需在审核队列批准后才会建页或追加到目标页面。</p>
+    <div class="eyebrow-sm">SUBMIT</div>
+    <h1>{{ t('外部提交') }}</h1>
+    <p class="page-sub">{{ t('爬虫、远程系统、其他 Agent 或你自己提交一条内容到审核队列。提交后不会直接改公开页面，需在审核队列批准后才会建页或追加到目标页面。') }}</p>
   </div>
   <div class="page-actions">
-    <a class="btn" href="/review">审核队列 <span class="badge badge-warn">{{ stats.pending }}</span></a>
-    <a class="btn" href="/console">维护台 · MCP</a>
+    <a class="btn" href="/review">{{ t('审核队列') }} <span class="badge badge-warn">{{ stats.pending }}</span></a>
+    <a class="btn" href="/console">{{ t('维护台 · MCP') }}</a>
   </div>
 </div>
 
-{% if error %}<div class="notice notice-danger" role="alert">提交未成功：{{ error }}</div>{% endif %}
+{% if error %}<div class="notice notice-danger" role="alert">{{ t('提交未成功：') }}{{ error }}</div>{% endif %}
 
 <div class="submit-layout">
   <section class="card">
     <form method="post" action="/submit" id="submitForm">
       <div class="field-row">
         <div class="field">
-          <label for="sourceInput">来源工具名 <span aria-hidden="true">*</span></label>
-          <input id="sourceInput" type="text" name="source" value="{{ form.source }}" required maxlength="120" placeholder="例如：crawler / remote-sync / web-submit" autocomplete="off">
-          <div class="field-hint">记录这条内容由哪个工具流提交，方便审核时溯源。</div>
+          <label for="sourceInput">{{ t('来源工具名') }} <span aria-hidden="true">*</span></label>
+          <input id="sourceInput" type="text" name="source" value="{{ form.source }}" required maxlength="120" placeholder="{{ t('例如：crawler / remote-sync / web-submit') }}" autocomplete="off">
+          <div class="field-hint">{{ t('记录这条内容由哪个工具流提交，方便审核时溯源。') }}</div>
         </div>
         <div class="field">
-          <label for="authorInput">提交者署名</label>
-          <input id="authorInput" type="text" name="author" value="{{ form.author }}" maxlength="120" placeholder="例如：外部同步任务 / 张三" autocomplete="name">
+          <label for="authorInput">{{ t('提交者署名') }}</label>
+          <input id="authorInput" type="text" name="author" value="{{ form.author }}" maxlength="120" placeholder="{{ t('例如：外部同步任务 / 张三') }}" autocomplete="name">
         </div>
       </div>
       <div class="field">
-        <label for="titleInput">标题 <span aria-hidden="true">*</span></label>
-        <input id="titleInput" type="text" name="title" value="{{ form.title }}" required maxlength="300" placeholder="例如：LingoFuse 提交流说明" autocomplete="off">
+        <label for="titleInput">{{ t('标题') }} <span aria-hidden="true">*</span></label>
+        <input id="titleInput" type="text" name="title" value="{{ form.title }}" required maxlength="300" placeholder="{{ t('例如：LingoFuse 提交流说明') }}" autocomplete="off">
       </div>
       <div class="field-row">
         <div class="field">
-          <label for="categorySelect">分类</label>
+          <label for="categorySelect">{{ t('分类') }}</label>
           <select id="categorySelect" name="category">
             {% for c in categories %}
-            <option value="{{ c }}" {{ 'selected' if form.category == c else '' }}>{{ category_labels.get(c, c) }}（{{ c }}）</option>
+            <option value="{{ c }}" {{ 'selected' if form.category == c else '' }}>{{ category_labels.get(c, c) }}</option>
             {% endfor %}
           </select>
         </div>
         <div class="field">
-          <label for="tagsInput">标签（逗号分隔）</label>
-          <input id="tagsInput" type="text" name="tags" value="{{ form.tags }}" placeholder="例如：爬虫, 资料入站" autocomplete="off">
+          <label for="tagsInput">{{ t('标签（逗号分隔）') }}</label>
+          <input id="tagsInput" type="text" name="tags" value="{{ form.tags }}" placeholder="{{ t('例如：爬虫, 资料入站') }}" autocomplete="off">
         </div>
       </div>
       <div class="field-row">
         <div class="field">
-          <label for="urlInput">原始链接</label>
+          <label for="urlInput">{{ t('原始链接') }}</label>
           <input id="urlInput" type="url" name="url" value="{{ form.url }}" placeholder="https://…" autocomplete="off">
-          <div class="field-hint">提供链接且未填去重键时，自动按链接去重。</div>
+          <div class="field-hint">{{ t('提供链接且未填去重键时，自动按链接去重。') }}</div>
         </div>
         <div class="field">
-          <label for="dedupeInput">去重键</label>
-          <input id="dedupeInput" type="text" name="dedupe_key" value="{{ form.dedupe_key }}" maxlength="300" placeholder="同一去重键的待审核提交不会重复入队" autocomplete="off">
+          <label for="dedupeInput">{{ t('去重键') }}</label>
+          <input id="dedupeInput" type="text" name="dedupe_key" value="{{ form.dedupe_key }}" maxlength="300" placeholder="{{ t('同一去重键的待审核提交不会重复入队') }}" autocomplete="off">
         </div>
       </div>
       <div class="field">
-        <label for="summaryInput">一句话摘要</label>
-        <input id="summaryInput" type="text" name="summary" value="{{ form.summary }}" maxlength="300" placeholder="审核队列里显示的一行摘要" autocomplete="off">
+        <label for="summaryInput">{{ t('一句话摘要') }}</label>
+        <input id="summaryInput" type="text" name="summary" value="{{ form.summary }}" maxlength="300" placeholder="{{ t('审核队列里显示的一行摘要') }}" autocomplete="off">
       </div>
       <div class="field-row">
         <div class="field">
-          <label for="targetSlugInput">目标页面 slug（可选）</label>
-          <input id="targetSlugInput" type="text" name="target_slug" value="{{ form.target_slug }}" placeholder="留空则由审核结果自动建页或按标题匹配" autocomplete="off">
+          <label for="targetSlugInput">{{ t('目标页面 slug（可选）') }}</label>
+          <input id="targetSlugInput" type="text" name="target_slug" value="{{ form.target_slug }}" placeholder="{{ t('留空则由审核结果自动建页或按标题匹配') }}" autocomplete="off">
         </div>
         <div class="field">
-          <label for="attachModeSelect">入库方式</label>
+          <label for="attachModeSelect">{{ t('入库方式') }}</label>
           <select id="attachModeSelect" name="attach_mode">
-            <option value="auto" {{ 'selected' if form.attach_mode == 'auto' else '' }}>auto：同名页面追加，否则新建</option>
-            <option value="append" {{ 'selected' if form.attach_mode == 'append' else '' }}>append：追加到目标页面末尾</option>
-            <option value="replace" {{ 'selected' if form.attach_mode == 'replace' else '' }}>replace：替换目标页面正文</option>
+            <option value="auto" {{ 'selected' if form.attach_mode == 'auto' else '' }}>{{ t('auto：同名页面追加，否则新建') }}</option>
+            <option value="append" {{ 'selected' if form.attach_mode == 'append' else '' }}>{{ t('append：追加到目标页面末尾') }}</option>
+            <option value="replace" {{ 'selected' if form.attach_mode == 'replace' else '' }}>{{ t('replace：替换目标页面正文') }}</option>
           </select>
         </div>
       </div>
-      <div class="editor-grid">
+      <div class="editor-grid submit-preview-grid">
         <div class="field">
-          <label for="submitContent">正文（Markdown）<span aria-hidden="true">*</span></label>
-          <textarea id="submitContent" name="content" required spellcheck="false" placeholder="粘贴或填写要提交的 Markdown 正文…">{{ form.content }}</textarea>
-          <div class="field-hint" id="submitPreviewStatus" role="status" aria-live="polite">输入正文后自动预览。</div>
+          <label for="submitContent">{{ t('正文（Markdown）') }} <span aria-hidden="true">*</span></label>
+          <textarea id="submitContent" name="content" required spellcheck="false" placeholder="{{ t('粘贴或填写要提交的 Markdown 正文…') }}">{{ form.content }}</textarea>
+          <div class="field-hint" id="submitPreviewStatus" role="status" aria-live="polite">{{ t('输入正文后自动预览。') }}</div>
         </div>
         <div class="field">
-          <label>正文预览</label>
-          <div id="submitPreview" class="preview-pane" aria-live="polite"><div class="empty">预览会显示在这里。</div></div>
+          <label>{{ t('正文预览') }}</label>
+          <div id="submitPreview" class="preview-pane article-body" aria-live="polite"><div class="empty compact">{{ t('预览会显示在这里。') }}</div></div>
         </div>
       </div>
       <div class="form-actions">
-        <button class="btn btn-primary" type="submit" id="submitBtn">提交到审核队列</button>
-        <a class="btn" href="/submit">清空重填</a>
-        <span class="page-sub" style="font-size:12.5px">提交成功后跳到该条目的审核详情，可直接批准或驳回。</span>
+        <button class="btn btn-primary" type="submit" id="submitBtn">{{ t('提交到审核队列') }}</button>
+        <a class="btn" href="/submit">{{ t('清空重填') }}</a>
+        <span class="form-hint">{{ t('提交成功后跳到该条目的审核详情，可直接批准或驳回。') }}</span>
       </div>
     </form>
   </section>
 
   <aside class="stack">
-    <section class="panel">
-      <div class="panel-head"><h2>用 MCP 提交</h2><span class="badge badge-accent">推荐给工具流</span></div>
+    <section class="card panel">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow-sm">MCP</span>
+          <h2>{{ t('用 MCP 提交') }}</h2>
+        </div>
+        <span class="badge badge-accent">{{ t('推荐给工具流') }}</span>
+      </div>
       <div class="panel-body">
         <ul class="info-list">
-          <li><span class="info-label">MCP HTTP 地址</span><span class="info-value"><code>POST {{ mcp_http_url }}</code></span></li>
-          <li><span class="info-label">本机 stdio</span><span class="info-value"><code>python wiki_mcp.py --stdio</code></span></li>
-          <li><span class="info-label">提交工具</span><span class="info-value"><code>wiki_submit</code>（单条） · <code>wiki_ingest</code>（批量）</span></li>
-          <li><span class="info-label">查询与审核</span><span class="info-value"><code>wiki_submissions</code> · <code>wiki_submission</code> · <code>wiki_review</code></span></li>
-          <li><span class="info-label">传统 HTTP API</span><span class="info-value"><code>POST /api/submit</code>（items 批量）· 支持 <code>X-Wiki-Token</code></span></li>
+          <li><span class="info-label">{{ t('MCP HTTP 地址') }}</span><span class="info-value"><code>POST {{ mcp_http_url }}</code></span></li>
+          <li><span class="info-label">{{ t('本机 stdio') }}</span><span class="info-value"><code>python wiki_mcp.py --stdio</code></span></li>
+          <li><span class="info-label">{{ t('提交工具') }}</span><span class="info-value"><code>wiki_submit</code> {{ t('（单条）') }} · <code>wiki_ingest</code> {{ t('（批量）') }}</span></li>
+          <li><span class="info-label">{{ t('查询与审核') }}</span><span class="info-value"><code>wiki_submissions</code> · <code>wiki_submission</code> · <code>wiki_review</code></span></li>
+          <li><span class="info-label">{{ t('传统 HTTP API') }}</span><span class="info-value"><code>POST /api/submit</code> {{ t('（items 批量）') }} · {{ t('支持') }} <code>X-Wiki-Token</code></span></li>
         </ul>
       </div>
     </section>
 
-    <section class="panel">
-      <div class="panel-head"><h2>MCP 调用示例</h2><span class="badge">JSON-RPC 2.0</span></div>
+    <section class="card panel">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow-sm">EXAMPLE</span>
+          <h2>{{ t('MCP 调用示例') }}</h2>
+        </div>
+        <span class="badge">JSON-RPC 2.0</span>
+      </div>
       <div class="panel-body">
-        <pre><code>{
+        <pre class="code-block"><code>{
   "jsonrpc": "2.0", "id": 1,
   "method": "tools/call",
   "params": {
@@ -119,18 +132,18 @@
     "arguments": {
       "source": "my-crawler",
       "author": "my-crawler",
-      "title": "条目标题",
-      "content": "## 正文\n…",
+      "title": "{{ t('条目标题') }}",
+      "content": "## {{ t('正文') }}\n…",
       "url": "https://example.com/item/1",
       "category": "docs",
-      "tags": "爬虫,资料入站"
+      "tags": "crawler,ingestion"
     }
   }
 }</code></pre>
-        <p class="page-sub" style="font-size:12.5px;margin:8px 0 0">若后台启用了 <code>mcp.token</code>，请求头加 <code>Authorization: Bearer &lt;token&gt;</code>。在维护台里可以直接试用 <code>wiki_submit</code> 工具。</p>
-        <div class="quick-links" style="margin-top:12px">
-          <a href="/console#mcp-panel">打开维护台试用工具 <span>MCP 面板 →</span></a>
-          <a href="/review">查看审核队列 <span>{{ stats.pending }} 待审核 →</span></a>
+        <p class="card-foot">{{ t('若后台启用了 mcp.token，请在请求头加 Authorization: Bearer 令牌。在维护台里可以直接试用 wiki_submit 工具。') }}</p>
+        <div class="quick-links">
+          <a href="/console#mcp-panel">{{ t('打开维护台试用工具') }} <span>{{ t('MCP 面板') }} →</span></a>
+          <a href="/review">{{ t('查看审核队列') }} <span>{{ t('{n} 待审核 →', n=stats.pending) }}</span></a>
         </div>
       </div>
     </section>

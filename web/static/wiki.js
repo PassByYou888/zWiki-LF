@@ -1,5 +1,10 @@
 (function () {
   "use strict";
+  function tr(key, vars) {
+    if (typeof window.ZWIKI_TR === "function") return window.ZWIKI_TR(key, vars || {});
+    return key;
+  }
+  var IS_EN = window.ZWIKI_LANG === "en";
   var KEY = "zwiki-theme";
   var root = document.documentElement;
 
@@ -7,7 +12,9 @@
     root.setAttribute("data-theme", t);
     try { localStorage.setItem(KEY, t); } catch (e) {}
     var btn = document.getElementById("themeToggle");
-    if (btn) btn.setAttribute("aria-label", t === "dark" ? "切换到浅色主题" : "切换到深色主题");
+    if (btn) btn.setAttribute("aria-label", t === "dark" ? tr("theme.toDark") : tr("theme.toLight"));
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", t === "dark" ? "#0b1020" : "#4f46e5");
   }
   try {
     var saved = localStorage.getItem(KEY);
@@ -19,21 +26,36 @@
   } catch (e) {}
   var themeBtn = document.getElementById("themeToggle");
   if (themeBtn) {
+    themeBtn.setAttribute("aria-label", root.getAttribute("data-theme") === "dark" ? tr("theme.toDark") : tr("theme.toLight"));
     themeBtn.addEventListener("click", function () {
       apply(root.getAttribute("data-theme") === "dark" ? "light" : "dark");
     });
   }
 
-  // Confirm destructive forms (demo reset, delete page, revert).
+  // Keyboard shortcut "/" focuses the global search box.
+  var globalSearch = document.getElementById("globalSearch");
+  if (globalSearch) {
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      var el = document.activeElement;
+      var tag = el ? String(el.tagName || "").toLowerCase() : "";
+      if (tag === "input" || tag === "textarea" || tag === "select" || (el && el.isContentEditable)) return;
+      ev.preventDefault();
+      globalSearch.focus();
+      if (typeof globalSearch.select === "function") globalSearch.select();
+    });
+  }
+
+  // Confirm destructive forms (demo reset, delete page, revert, overwrite).
   var confirms = document.querySelectorAll("form[data-confirm]");
   Array.prototype.forEach.call(confirms, function (form) {
     form.addEventListener("submit", function (ev) {
-      var msg = form.getAttribute("data-confirm") || "确定继续吗？";
+      var msg = form.getAttribute("data-confirm") || tr("confirm.default");
       if (!window.confirm(msg)) ev.preventDefault();
     });
   });
 
-  // Restore author name in editors.
+  // Restore author name in editors and submission form.
   var authorKey = "zwiki-author";
   var authorInput = document.querySelector('input[name="author"]');
   if (authorInput) {
@@ -48,6 +70,13 @@
   function jsonPretty(value) {
     try { return JSON.stringify(value, null, 2); } catch (e) { return String(value); }
   }
+  function setEmpty(container, text, compact) {
+    container.innerHTML = "";
+    var d = document.createElement("div");
+    d.className = compact ? "empty compact" : "empty";
+    d.textContent = text;
+    container.appendChild(d);
+  }
 
   function initPreview(opts) {
     var textarea = document.getElementById(opts.textarea);
@@ -61,18 +90,18 @@
     function render() {
       var text = textarea.value;
       if (!text.trim()) {
-        pane.innerHTML = '<div class="empty">预览会显示在这里。</div>';
-        setStatus("输入正文后自动预览。");
+        setEmpty(pane, tr("preview.empty"), true);
+        setStatus(tr("preview.placeholderStatus"));
         return;
       }
       if (cache[text] !== undefined) {
         pane.innerHTML = cache[text];
-        setStatus("预览已更新（来自缓存）");
+        setStatus(tr("preview.updatedCache"));
         return;
       }
       var my = ++seq;
       pane.classList.add("is-loading");
-      setStatus("预览生成中…");
+      setStatus(tr("preview.generating"));
       fetch("/api/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -85,13 +114,13 @@
         if (data && data.ok && typeof data.html === "string") {
           cache[text] = data.html;
           pane.innerHTML = data.html;
-          setStatus("预览已更新");
+          setStatus(tr("preview.updated"));
         } else {
-          setStatus("预览失败：" + ((data && data.error && data.error.message) || "返回格式异常"));
+          setStatus(tr("preview.failed", { msg: (data && data.error && data.error.message) || tr("preview.badResponse") }));
         }
       }).catch(function (err) {
         if (my !== seq) return;
-        setStatus("预览失败：" + err.message + "（正文仍可保存）");
+        setStatus(tr("preview.failedSave", { msg: err.message }));
       }).finally(function () {
         if (my === seq) pane.classList.remove("is-loading");
       });
@@ -104,7 +133,7 @@
     if (opts.counter) {
       var counter = document.getElementById(opts.counter);
       var updateCount = function () {
-        if (counter) counter.textContent = textarea.value.length + " 字";
+        if (counter) counter.textContent = tr("editor.counterShort", { chars: textarea.value.length });
       };
       textarea.addEventListener("input", updateCount);
       updateCount();
@@ -144,7 +173,7 @@
     var previewToggleBtn = document.getElementById("previewToggleBtn");
     var tabs = document.querySelectorAll("[data-editor-tab]");
 
-    if (metaDetails && window.matchMedia && window.matchMedia("(max-width: 640px)").matches) {
+    if (metaDetails && window.matchMedia && window.matchMedia("(max-width: 720px)").matches) {
       metaDetails.removeAttribute("open");
     }
 
@@ -197,18 +226,20 @@
       var chars = text.length;
       var lines = chars ? text.split("\n").length : 0;
       var minutes = chars ? Math.max(1, Math.ceil(chars / 350)) : 0;
-      charCount.textContent = chars + " 字 · " + lines + " 行" + (minutes ? " · 约 " + minutes + " 分钟" : "");
+      charCount.textContent = minutes
+        ? tr("editor.counterFullMin", { chars: chars, lines: lines, minutes: minutes })
+        : tr("editor.counterFull", { chars: chars, lines: lines });
     }
     function updateStateText() {
       var dirty = dirtyNow();
       if (stateEl) {
-        stateEl.textContent = dirty ? "未保存的修改" : "未修改";
+        stateEl.textContent = dirty ? tr("editor.unsaved") : tr("editor.clean");
         stateEl.className = "editor-state " + (dirty ? "is-dirty" : "is-clean");
       }
       if (savebarState) {
         savebarState.textContent = dirty
-          ? (lastDraftAt ? "草稿已存本机 " + timeHM(lastDraftAt) : "有未保存修改，正在自动保存草稿…")
-          : "草稿会自动保存到本机浏览器";
+          ? (lastDraftAt ? tr("editor.draftSavedAt", { time: timeHM(lastDraftAt) }) : tr("editor.draftSaving"))
+          : tr("editor.draftHint");
       }
     }
     function scheduleDraft() {
@@ -246,9 +277,9 @@
       var text = textarea.value;
       if (force) previewDirty = true;
       if (!text.trim()) {
-        previewPane.innerHTML = '<div class="empty">预览会显示在这里。</div>';
-        setPreviewStatus("输入正文后自动预览");
-        if (previewUpdatedAt) previewUpdatedAt.textContent = "等待输入";
+        setEmpty(previewPane, tr("preview.empty"), true);
+        setPreviewStatus(tr("preview.placeholderStatusShort"));
+        if (previewUpdatedAt) previewUpdatedAt.textContent = tr("preview.waiting");
         previewText = text;
         previewDirty = false;
         return;
@@ -258,13 +289,13 @@
         previewPane.innerHTML = previewCache[text];
         previewText = text;
         previewDirty = false;
-        setPreviewStatus("预览已更新（来自缓存）");
-        if (previewUpdatedAt) previewUpdatedAt.textContent = "更新于 " + timeHM();
+        setPreviewStatus(tr("preview.updatedCache"));
+        if (previewUpdatedAt) previewUpdatedAt.textContent = tr("preview.updatedAt", { time: timeHM() });
         return;
       }
       var my = ++previewSeq;
       previewPane.classList.add("is-loading");
-      setPreviewStatus("预览生成中…");
+      setPreviewStatus(tr("preview.generating"));
       fetch("/api/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -279,14 +310,14 @@
           previewPane.innerHTML = data.html;
           previewText = text;
           previewDirty = false;
-          setPreviewStatus("预览已更新");
-          if (previewUpdatedAt) previewUpdatedAt.textContent = "更新于 " + timeHM();
+          setPreviewStatus(tr("preview.updated"));
+          if (previewUpdatedAt) previewUpdatedAt.textContent = tr("preview.updatedAt", { time: timeHM() });
         } else {
-          setPreviewStatus("预览失败：" + ((data && data.error && data.error.message) || "返回格式异常"));
+          setPreviewStatus(tr("preview.failed", { msg: (data && data.error && data.error.message) || tr("preview.badResponse") }));
         }
       }).catch(function (err) {
         if (my !== previewSeq) return;
-        setPreviewStatus("预览失败：" + err.message + "（正文仍可保存）");
+        setPreviewStatus(tr("preview.failedSave", { msg: err.message }));
       }).finally(function () {
         if (my === previewSeq) previewPane.classList.remove("is-loading");
       });
@@ -339,9 +370,9 @@
         case "h2":
           prefixLines(function (line) { return "## " + line.replace(/^\s{0,3}#{1,6}\s*/, ""); });
           break;
-        case "bold": wrap("**", "**", "粗体文字"); break;
-        case "italic": wrap("*", "*", "斜体文字"); break;
-        case "code": wrap("`", "`", "代码"); break;
+        case "bold": wrap("**", "**", tr("editor.ph.bold")); break;
+        case "italic": wrap("*", "*", tr("editor.ph.italic")); break;
+        case "code": wrap("`", "`", tr("editor.ph.code")); break;
         case "quote":
           prefixLines(function (line) { return "> " + line; });
           break;
@@ -353,11 +384,11 @@
           break;
         case "codeblock": {
           var pre = (start > 0 && v.slice(start - 1, start) !== "\n") ? "\n" : "";
-          wrap(pre + "```\n", "\n```\n", "在这里写代码");
+          wrap(pre + "```\n", "\n```\n", tr("editor.ph.codeblock"));
           break;
         }
         case "link": {
-          var label = sel || "链接文字";
+          var label = sel || tr("editor.ph.linkText");
           var url = "https://";
           var urlStart = start + label.length + 3;
           commitChange(v.slice(0, start) + "[" + label + "](" + url + ")" + v.slice(end),
@@ -365,13 +396,13 @@
           break;
         }
         case "wikilink": {
-          var target = sel || "页面标题";
+          var target = sel || tr("editor.ph.pageTitle");
           commitChange(v.slice(0, start) + "[[" + target + "]]" + v.slice(end),
             start + 2, start + 2 + target.length);
           break;
         }
         case "image": {
-          var alt = sel || "图片说明";
+          var alt = sel || tr("editor.ph.imageAlt");
           var imgUrl = "https://";
           var imgStart = start + alt.length + 4;
           commitChange(v.slice(0, start) + "![" + alt + "](" + imgUrl + ")" + v.slice(end),
@@ -379,7 +410,10 @@
           break;
         }
         case "table": {
-          var table = "\n| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |\n";
+          var c1 = tr("editor.ph.col1");
+          var c2 = tr("editor.ph.col2");
+          var cv = tr("editor.ph.cell");
+          var table = "\n| " + c1 + " | " + c2 + " |\n| --- | --- |\n| " + cv + " | " + cv + " |\n";
           commitChange(v.slice(0, start) + table + v.slice(end), start + table.length, start + table.length);
           break;
         }
@@ -398,7 +432,7 @@
         var active = tab.getAttribute("data-editor-tab") === view;
         tab.setAttribute("aria-selected", active ? "true" : "false");
       });
-      if (previewToggleBtn) previewToggleBtn.textContent = view === "preview" ? "继续编辑" : "预览";
+      if (previewToggleBtn) previewToggleBtn.textContent = view === "preview" ? tr("editor.viewEdit") : tr("editor.viewPreview");
       if (view === "preview" && (previewDirty || previewText !== textarea.value)) renderPreview(false);
     }
 
@@ -418,7 +452,7 @@
         btn.disabled = saving;
         btn.classList.toggle("is-loading", saving);
         if (saving) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy");
-        btn.textContent = saving ? "正在保存…" : btn.getAttribute("data-label");
+        btn.textContent = saving ? tr("editor.saving") : btn.getAttribute("data-label");
       });
     }
     function submitForm() {
@@ -448,13 +482,13 @@
       var t = val(titleInput).trim();
       if (!t) {
         ev.preventDefault();
-        showError("请填写页面标题后再保存。");
+        showError(tr("editor.errTitle"));
         if (titleInput) titleInput.focus();
         return;
       }
       if (!textarea.value.trim()) {
         ev.preventDefault();
-        showError("正文不能为空：请输入 Markdown 内容后再保存。");
+        showError(tr("editor.errContent"));
         textarea.focus();
         return;
       }
@@ -520,7 +554,7 @@
       pendingDraft = loadedDraft;
       if (draftBanner) {
         if (draftBannerText) {
-          draftBannerText.textContent = "（" + timeHM(loadedDraft.saved_at) + " 自动保存，内容与当前页面不同）";
+          draftBannerText.textContent = tr("editor.draftNotice", { time: timeHM(loadedDraft.saved_at) });
         }
         draftBanner.hidden = false;
       }
@@ -535,14 +569,15 @@
   };
 
   window.initWikiSubmit = function () {
-    initPreview({ textarea: "submitContent", pane: "submitPreview", status: "submitPreviewStatus" });
+    initPreview({ textarea: "submitContent", pane: "submitPreview", status: "submitPreviewStatus", counter: "submitCharCount" });
     var form = document.getElementById("submitForm");
     var btn = document.getElementById("submitBtn");
     if (form && btn) {
       form.addEventListener("submit", function () {
+        if (!btn.getAttribute("data-label")) btn.setAttribute("data-label", btn.textContent);
         btn.classList.add("is-loading");
         btn.setAttribute("aria-busy", "true");
-        btn.textContent = "正在提交…";
+        btn.textContent = tr("submit.submitting");
       });
     }
   };
@@ -555,9 +590,9 @@
     var localTools = Array.isArray(data.local_tools) ? data.local_tools : [];
     var hubTools = Array.isArray(data.hub_tools) ? data.hub_tools : [];
     var DEFAULT_ARGS = {
-      wiki_search: { q: "演示", limit: 5 },
+      wiki_search: { q: IS_EN ? "onboarding" : "演示", limit: 5 },
       wiki_list_pages: { limit: 20 },
-      wiki_get_page: { slug: "首页" },
+      wiki_get_page: { slug: IS_EN ? "Home" : "首页" },
       wiki_submissions: { status: "pending", limit: 20 },
       wiki_recent: { limit: 20 }
     };
@@ -570,6 +605,7 @@
     };
     var sourceHubBtn = document.getElementById("toolSourceHub");
     var sourceLocalBtn = document.getElementById("toolSourceLocal");
+    var sourceBadge = document.getElementById("toolSourceBadge");
     var filterInput = document.getElementById("toolFilter");
     var listEl = document.getElementById("toolList");
     var countEl = document.getElementById("toolCount");
@@ -593,6 +629,9 @@
       state.lastText = text || "";
       if (copyBtn) copyBtn.disabled = !state.lastText;
     }
+    function sourceLabel() {
+      return state.source === "hub" ? tr("console.sourceHub") : tr("console.sourceLocal");
+    }
     function sourceTools() {
       var tools = state.source === "hub" ? hubTools : localTools;
       if (state.source !== "hub") return tools;
@@ -611,22 +650,28 @@
       }
       return null;
     }
+    function baseToolName(name) {
+      var key = String(name || "");
+      var m = key.match(/(wiki_[a-z_]+)$/);
+      return m ? m[1] : key;
+    }
     function defaultArgsFor(name) {
-      return jsonPretty(DEFAULT_ARGS[name] || {});
+      return jsonPretty(DEFAULT_ARGS[baseToolName(name)] || {});
     }
     function renderDetail() {
       var tool = selectedTool();
+      if (sourceBadge) sourceBadge.textContent = sourceLabel();
       if (!tool) {
-        nameEl.textContent = state.source === "hub" && !hubTools.length ? "Z-AgentHub 暂无可列出工具" : "请选择工具";
+        nameEl.textContent = state.source === "hub" && !hubTools.length ? tr("console.hubEmptyTitle") : tr("console.selectTool");
         descEl.textContent = state.source === "hub" && !hubTools.length
-          ? "未配置或无法连接 Z-AgentHub。可以切换到「本机 Wiki MCP」直接使用后台工具。"
-          : "从左侧列表选择一个 MCP 工具；也可以用上方搜索快速筛选。";
+          ? tr("console.hubEmptyDesc")
+          : tr("console.selectDesc");
         schemaEl.innerHTML = "";
         argsEl.value = "{}";
         return;
       }
       nameEl.textContent = tool.name || "";
-      descEl.textContent = tool.description || tool.title || "（无描述）";
+      descEl.textContent = tool.description || tool.title || tr("console.noDesc");
       schemaEl.innerHTML = "";
       var schema = tool.inputSchema || tool.input_schema || {};
       var props = schema.properties || {};
@@ -634,7 +679,7 @@
       var names = Object.keys(props);
       if (!names.length) {
         var li0 = document.createElement("li");
-        li0.textContent = "无需参数，直接点击「调用工具」。";
+        li0.textContent = tr("console.noParams");
         schemaEl.appendChild(li0);
       }
       names.forEach(function (prop) {
@@ -642,7 +687,7 @@
         var li = document.createElement("li");
         if (required.indexOf(prop) >= 0) {
           var req = document.createElement("strong");
-          req.textContent = "必填 ";
+          req.textContent = tr("console.required");
           li.appendChild(req);
         }
         var code = document.createElement("code");
@@ -665,20 +710,19 @@
       listEl.innerHTML = "";
       if (!tools.length) {
         var empty = document.createElement("div");
-        empty.className = "empty";
+        empty.className = "empty compact";
         var strong = document.createElement("strong");
-        strong.textContent = state.source === "hub" ? "Z-AgentHub 未连接或未配置" : "没有可用工具";
+        strong.textContent = state.source === "hub" ? tr("console.hubEmptyStrong") : tr("console.noTools");
         empty.appendChild(strong);
         var msg = document.createElement("div");
-        msg.textContent = state.source === "hub"
-          ? "在 config/service.json 设置 agenthub.base_url 与 agenthub.token 并重启，或先使用本机 Wiki MCP。"
-          : "请检查后台 MCP 配置。";
+        msg.textContent = state.source === "hub" ? tr("console.hubEmptyMsg") : tr("console.noToolsMsg");
         empty.appendChild(msg);
         if (state.source === "hub") {
           var switchBtn = document.createElement("button");
           switchBtn.type = "button";
           switchBtn.className = "btn btn-sm";
-          switchBtn.textContent = "改用本机 Wiki MCP";
+          switchBtn.style.marginTop = "8px";
+          switchBtn.textContent = tr("console.switchLocal");
           switchBtn.addEventListener("click", function () {
             state.source = "local";
             state.selected = "";
@@ -689,8 +733,8 @@
         listEl.appendChild(empty);
       } else if (!filtered.length) {
         var none = document.createElement("div");
-        none.className = "empty";
-        none.textContent = "没有匹配“" + state.filter + "”的工具。";
+        none.className = "empty compact";
+        none.textContent = tr("console.noMatch", { q: state.filter });
         listEl.appendChild(none);
       } else {
         filtered.forEach(function (tool) {
@@ -716,8 +760,10 @@
         });
       }
       if (countEl) {
-        var prefix = state.source === "hub" ? "来源：Z-AgentHub" : "来源：本机 Wiki MCP";
-        countEl.textContent = prefix + " · " + tools.length + " 个工具" + (q ? "，筛选后 " + filtered.length + " 个" : "") + (state.source === "hub" ? " · Wiki 工具优先" : "");
+        countEl.textContent = q
+          ? tr("console.countFiltered", { source: sourceLabel(), n: tools.length, m: filtered.length })
+          : tr("console.count", { source: sourceLabel(), n: tools.length });
+        if (state.source === "hub") countEl.textContent += tr("console.countHubSuffix");
       }
       var pressed = listEl.querySelector('.tool-item[aria-pressed="true"]');
       if (pressed && pressed.getBoundingClientRect && listEl.getBoundingClientRect) {
@@ -731,6 +777,7 @@
     function syncSourceUi() {
       if (sourceHubBtn) sourceHubBtn.setAttribute("aria-pressed", state.source === "hub" ? "true" : "false");
       if (sourceLocalBtn) sourceLocalBtn.setAttribute("aria-pressed", state.source === "local" ? "true" : "false");
+      if (sourceBadge) sourceBadge.textContent = sourceLabel();
       var tools = sourceTools();
       if (!tools.some(function (t) { return t.name === state.selected; })) {
         var preferred = state.source === "hub" ? "mcp__zwiki__wiki_search" : "wiki_search";
@@ -753,7 +800,7 @@
     function callTool() {
       var tool = selectedTool();
       if (!tool) {
-        setHint("请先选择一个工具");
+        setHint(tr("console.pickFirst"));
         return;
       }
       var argsText = argsEl.value.trim() || "{}";
@@ -761,15 +808,16 @@
       try {
         args = JSON.parse(argsText);
       } catch (e) {
-        setResult("参数不是合法 JSON：" + e.message, true);
-        setResultMeta("未调用");
-        setHint("参数解析失败，请检查 JSON 格式。");
+        setResult(tr("console.argsNotJson", { msg: e.message }), true);
+        setResultMeta(tr("console.notCalled"));
+        setHint(tr("console.argsParseFail"));
         return;
       }
       if (!args || typeof args !== "object" || Array.isArray(args)) {
-        setResult("参数必须是 JSON 对象，例如 {\"q\":\"演示\"}", true);
-        setResultMeta("未调用");
-        setHint("参数格式不正确。");
+        var example = IS_EN ? '{"q":"onboarding"}' : '{"q":"演示"}';
+        setResult(tr("console.argsMustObject", { example: example }), true);
+        setResultMeta(tr("console.notCalled"));
+        setHint(tr("console.argsFormatBad"));
         return;
       }
       var isHub = state.source === "hub";
@@ -779,9 +827,9 @@
       callBtn.disabled = true;
       callBtn.classList.add("is-loading");
       callBtn.setAttribute("aria-busy", "true");
-      callBtn.textContent = "调用中…";
-      setHint("正在通过 " + (isHub ? "Z-AgentHub" : "本机 Wiki MCP") + " 调用 " + tool.name + " …");
-      setResultMeta("调用中…");
+      callBtn.textContent = tr("console.calling");
+      setHint(tr("console.callingHint", { source: sourceLabel(), name: tool.name }));
+      setResultMeta(tr("console.calling"));
       var started = Date.now();
       fetch(url, {
         method: "POST",
@@ -809,23 +857,23 @@
         }
         setResult(text, !ok);
         var elapsed = d.elapsed_ms !== undefined ? d.elapsed_ms : (Date.now() - started);
-        var statusText = ok ? "成功" : "工具返回错误";
-        setResultMeta(tool.name + " · " + (isHub ? "Z-AgentHub" : "本机 Wiki MCP") + " · " + elapsed + " ms · " + statusText);
-        setHint(ok ? "调用完成。" : "调用完成，但工具返回了错误，请查看结果。");
+        var statusText = ok ? tr("console.success") : tr("console.toolError");
+        setResultMeta(tool.name + " · " + sourceLabel() + " · " + elapsed + " ms · " + statusText);
+        setHint(ok ? tr("console.callDone") : tr("console.callDoneError"));
         if (!ok) {
           // Surface a compact error in the hint for quick scanning.
           var err = res.error;
-          if (err && err.message) setHint("错误：" + err.message);
+          if (err && err.message) setHint(tr("console.errorPrefix", { msg: err.message }));
         }
       }).catch(function (err) {
-        setResult("调用失败：" + err.message, true);
-        setResultMeta(tool.name + " · " + (Date.now() - started) + " ms · 失败");
-        setHint("调用失败：" + err.message);
+        setResult(tr("console.callFailed", { msg: err.message }), true);
+        setResultMeta(tool.name + " · " + (Date.now() - started) + " ms · " + tr("console.failed"));
+        setHint(tr("console.callFailed", { msg: err.message }));
       }).finally(function () {
         callBtn.disabled = false;
         callBtn.classList.remove("is-loading");
         callBtn.removeAttribute("aria-busy");
-        callBtn.textContent = "调用工具";
+        callBtn.textContent = tr("console.callTool");
       });
     }
 
@@ -854,15 +902,15 @@
       resetBtn.addEventListener("click", function () {
         var tool = selectedTool();
         if (tool) argsEl.value = defaultArgsFor(tool.name);
-        setHint("已重置为默认参数。");
+        setHint(tr("console.resetDone"));
       });
     }
     if (copyBtn) {
       copyBtn.addEventListener("click", function () {
         if (!state.lastText) return;
         var done = function () {
-          copyBtn.textContent = "已复制";
-          setTimeout(function () { copyBtn.textContent = "复制结果"; }, 1400);
+          copyBtn.textContent = tr("console.copied");
+          setTimeout(function () { copyBtn.textContent = tr("console.copyResult"); }, 1400);
         };
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(state.lastText).then(done).catch(function () {});

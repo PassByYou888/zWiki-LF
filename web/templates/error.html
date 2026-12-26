@@ -1,9 +1,12 @@
 {% extends "base.html" %}
-{% block title %}出错了{% endblock %}
+{% block title %}{{ t('出错了') }}{% endblock %}
 {% block content %}
-<div class="card">
-  <h1 style="margin-top:0">操作未完成</h1>
-  <p><span class="badge badge-danger">{{ code }}</span> {{ message }}</p>
-  <p><a class="btn" href="/">回到首页</a></p>
-</div>
+<section class="card empty-state-card">
+  <div class="error-code" aria-hidden="true">!</div>
+  <h1>{{ t('操作未完成') }}</h1>
+  <p class="page-sub"><span class="badge badge-danger">{{ code }}</span> {{ message }}</p>
+  <div class="page-actions center">
+    <a class="btn btn-primary" href="/">{{ t('回到首页') }}</a>
+  </div>
+</section>
 {% endblock %}

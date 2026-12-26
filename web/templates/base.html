@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light">
+<html lang="{{ html_lang }}" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1d4ed8">
+<meta name="theme-color" content="#4f46e5">
 <meta name="format-detection" content="telephone=no">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,32 +16,62 @@
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="{{ url_for('static', filename='wiki.css') }}?v={{ site.version }}">
+<link rel="alternate" hreflang="zh-CN" href="{{ lang_url('zh-CN') }}">
+<link rel="alternate" hreflang="en" href="{{ lang_url('en') }}">
+<link rel="alternate" hreflang="x-default" href="{{ lang_url('en') }}">
 <link rel="alternate" type="application/rss+xml" title="{{ site.title }}" href="/feed.xml">
+<script>
+(function () {
+  try {
+    var saved = localStorage.getItem("zwiki-theme");
+    var dark = saved ? saved === "dark" : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    var theme = dark ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", theme);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#0b1020" : "#4f46e5");
+  } catch (e) {}
+})();
+</script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
-<a class="sr-only" href="#main">跳到正文</a>
+<a class="skip-link" href="#main">{{ t('跳转到正文') }}</a>
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="/" aria-label="{{ site.title }} 首页">
-      <span class="brand-mark" aria-hidden="true">Z</span>
+    <a class="brand" href="/" aria-label="{{ site.title }} {{ t('首页') }}">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5h12l-8 8h8"/><path d="M6 19h6"/></svg>
+      </span>
       <span class="brand-text">
         <strong>{{ site.title }}</strong>
-        <small>Wiki 信息系统 · App <code>{{ site.app }}</code></small>
+        <small>{{ t('Wiki 信息系统') }} · App <code>{{ site.app }}</code></small>
       </span>
     </a>
-    <nav class="mainnav" aria-label="主导航">
-      <a href="/" class="{{ 'active' if current_path == '/' else '' }}">首页</a>
-      <a href="/console" class="{{ 'active' if current_path.startswith('/console') else '' }}">维护台</a>
-      <a href="/submit" class="{{ 'active' if current_path.startswith('/submit') else '' }}">外部提交</a>
-      <a href="/review" class="{{ 'active' if current_path.startswith('/review') else '' }}">审核队列{% if stats.pending %}<span class="badge badge-warn">{{ stats.pending }}</span>{% endif %}</a>
-      <a href="/recent" class="{{ 'active' if current_path.startswith('/recent') else '' }}">最近更改</a>
-      <a href="/new" class="btn btn-primary btn-sm">新建页面</a>
+    <nav class="mainnav" aria-label="{{ t('主导航') }}">
+      <a href="/" class="{{ 'active' if current_path == '/' else '' }}">{{ t('首页') }}</a>
+      <a href="/console" class="{{ 'active' if current_path.startswith('/console') else '' }}">{{ t('维护台') }}</a>
+      <a href="/submit" class="{{ 'active' if current_path.startswith('/submit') else '' }}">{{ t('外部提交') }}</a>
+      <a href="/review" class="{{ 'active' if current_path.startswith('/review') else '' }}">{{ t('审核队列') }}{% if stats.pending %}<span class="badge badge-warn">{{ stats.pending }}</span>{% endif %}</a>
+      <a href="/recent" class="{{ 'active' if current_path.startswith('/recent') else '' }}">{{ t('最近更改') }}</a>
+      <a href="/new" class="nav-cta">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        {{ t('新建页面') }}
+      </a>
     </nav>
-    <form class="topsearch" action="/search" method="get" role="search">
-      <input type="search" name="q" placeholder="搜索标题 / 正文 / 标签…" value="{{ q or '' }}" aria-label="搜索" enterkeyhint="search">
-      <button type="submit" aria-label="搜索">搜索</button>
-    </form>
-    <button id="themeToggle" class="theme-toggle" type="button" title="切换浅色 / 深色" aria-label="切换浅色或深色主题">主题</button>
+    <div class="topbar-tools">
+      <form class="topsearch" action="/search" method="get" role="search">
+        <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+        <input id="globalSearch" type="search" name="q" placeholder="{{ t('搜索标题 / 正文 / 标签…') }}" value="{{ q or '' }}" aria-label="{{ t('搜索') }}" enterkeyhint="search" autocomplete="off">
+        <kbd aria-hidden="true">/</kbd>
+      </form>
+      <div class="lang-switch" role="group" aria-label="{{ t('切换语言') }}">
+        <a href="{{ lang_url('zh-CN') }}" class="{{ 'active' if lang == 'zh-CN' else '' }}" hreflang="zh-CN" lang="zh-CN">中文</a>
+        <a href="{{ lang_url('en') }}" class="{{ 'active' if lang == 'en' else '' }}" hreflang="en" lang="en">EN</a>
+      </div>
+      <button id="themeToggle" class="icon-btn" type="button" title="{{ t('切换到浅色 / 深色') }}" aria-label="{{ t('切换浅色或深色主题') }}">
+        <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 7 7 0 1 0 20 14.5Z"/></svg>
+      </button>
+    </div>
   </div>
 </header>
 
@@ -51,16 +81,33 @@
 
 <footer class="footer">
   <div class="footer-inner">
-    <div>
-      <strong>{{ site.title }}</strong> v{{ site.version }} · {{ site.subtitle }}
+    <div class="footer-brand">
+      <strong>{{ site.title }}</strong> <span class="badge">v{{ site.version }}</span>
+      <p>{{ site.subtitle }}</p>
     </div>
-    <div class="footer-meta">
-      MCP：<code>{{ mcp_http_url }}</code> · stdio：<code>python wiki_mcp.py --stdio</code> ·
-      LingoFuse：App <code>{{ site.app }}</code> / <code>{{ site.endpoint }}</code>
-      <br>手机与电脑连同一 Wi-Fi，打开 <code>http://&lt;本机局域网 IP&gt;:{{ site.port }}/</code> 即可浏览、搜索与在线编辑。
+    <div class="footer-col">
+      <span class="footer-label">{{ t('本机') }} MCP</span>
+      <code>{{ mcp_http_url }}</code>
+      <span class="footer-muted">stdio · <code>python wiki_mcp.py --stdio</code></span>
+    </div>
+    <div class="footer-col">
+      <span class="footer-label">LingoFuse</span>
+      <code>App {{ site.app }} · {{ site.endpoint }}</code>
+      <span class="footer-muted">{{ t('手机与电脑连同一 Wi-Fi，打开') }} <code>http://&lt;{{ t('本机局域网 IP') }}&gt;:{{ site.port }}/</code> {{ t('即可浏览、搜索与在线编辑。') }}</span>
+    </div>
+    <div class="footer-col footer-links">
+      <span class="footer-label">{{ t('开源仓库') }}</span>
+      <a href="{{ site.github_url }}" target="_blank" rel="noopener">GitHub ↗</a>
+      <a href="{{ site.gitee_url }}" target="_blank" rel="noopener">Gitee ↗</a>
     </div>
   </div>
 </footer>
+<script id="wikiI18n" type="application/json">{{ js_i18n|tojson }}</script>
+<script>window.ZWIKI_LANG = {{ lang|tojson }}; window.ZWIKI_TR = function (k, vars) {
+  var dict = window.ZWIKI_I18N || {}; var s = Object.prototype.hasOwnProperty.call(dict, k) ? dict[k] : k;
+  if (vars) { for (var p in vars) { if (Object.prototype.hasOwnProperty.call(vars, p)) s = s.replace(new RegExp("\\{" + p + "\\}", "g"), vars[p]); } }
+  return s;
+}; window.ZWIKI_I18N = JSON.parse(document.getElementById("wikiI18n").textContent || "{}");</script>
 <script src="{{ url_for('static', filename='wiki.js') }}?v={{ site.version }}"></script>
 {% block scripts %}{% endblock %}
 </body>
