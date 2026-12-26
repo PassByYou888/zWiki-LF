@@ -2,25 +2,27 @@
 #
 #   powershell -ExecutionPolicy Bypass -File installer\build_installer.ps1
 #
-# Prerequisites on the build machine:
-#   * C:\Python314\python.exe with PyInstaller 6.x (for the control center EXE)
-#   * Lazarus / FPC + windres (compiles the three LCL tools with icons)
-#   * R:\zCore with Z core units, R:\LingoFuse / deploy DLLs in the repo
+# Prerequisites on the build machine (pass paths via parameters or ZWIKI_* env vars):
+#   * Python with PyInstaller 6.x (SystemPython / ZWIKI_SYSTEM_PYTHON)
+#   * Lazarus / FPC + windres (LazBuild / ZWIKI_LAZBUILD, optional WinRes / ZWIKI_WINRES)
+#   * Z core units (ZCoreDir / ZWIKI_ZCORE_DIR), repo deploy DLLs and LingoFuse package
 #   * sibling repos or parameters: Z-AgentChat runtime (py312 + llama.cpp),
 #     Z-AgentHub source (bundled MCP hub) and a local `lingofuse` package.
+#   * a 7zS SFX stub EXE (SfxStubSource / ZWIKI_SFX_STUB_SOURCE) or cached installer\tools\7zS.sfx
 # All assets/outputs stay out of Git (installer\stage, installer\build, dist).
 param(
     [string]$OutputDir = '',
-    [string]$PythonRuntime = 'R:\Z-AgentChat\bin\runtime\python',
-    [string]$LlamaRuntime = 'R:\Z-AgentChat\bin\runtime\llama',
-    [string]$ZAgentHubDir = 'R:\Z-AgentHub',
-    [string]$ZCoreDir = 'R:\zCore\src',
-    [string]$LingoFusePython = 'C:\Python314\Lib\site-packages\lingofuse',
-    [string]$SystemPython = 'C:\Python314\python.exe',
-    [string]$LazBuild = 'C:\lazarus\lazbuild.exe',
-    [string]$WinRes = 'C:\lazarus\fpc\3.2.2\bin\x86_64-win64\windres.exe',
-    [string]$SevenZip = 'C:\Program Files\7-Zip\7z.exe',
-    [string]$SfxStubSource = 'R:\ZSearch-Studio\dist\ZSearchStudio-Setup-1.2.0.exe',
+    [string]$PythonRuntime = '',
+    [string]$LlamaRuntime = '',
+    [string]$ZAgentHubDir = '',
+    [string]$ZCoreDir = '',
+    [string]$LingoFusePython = '',
+    [string]$SystemPython = '',
+    [string]$LazBuild = '',
+    [string]$WinRes = '',
+    [string]$SevenZip = '',
+    [string]$SfxStubSource = '',
+    [string]$LingoFuseLicense = '',
     [int]$Compression = 5,
     [switch]$RegenerateIcons,
     [switch]$SkipPascal,
@@ -31,6 +33,73 @@ $repo = Split-Path -Parent $PSScriptRoot
 $version = '0.6.0'
 if (-not $OutputDir) { $OutputDir = Join-Path $repo 'dist' }
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+
+# Resolve optional inputs from environment variables, PATH or sibling repos so the
+# script contains no machine-specific paths.
+function Get-EnvOrEmpty([string]$Name) {
+    $v = [Environment]::GetEnvironmentVariable($Name)
+    if ($v) { return $v }
+    return ''
+}
+if (-not $PythonRuntime) { $PythonRuntime = Get-EnvOrEmpty 'ZWIKI_PYTHON_RUNTIME' }
+if (-not $LlamaRuntime) { $LlamaRuntime = Get-EnvOrEmpty 'ZWIKI_LLAMA_RUNTIME' }
+if (-not $ZAgentHubDir) { $ZAgentHubDir = Get-EnvOrEmpty 'ZWIKI_AGENTHUB_DIR' }
+if (-not $ZCoreDir) { $ZCoreDir = Get-EnvOrEmpty 'ZWIKI_ZCORE_DIR' }
+if (-not $LingoFusePython) { $LingoFusePython = Get-EnvOrEmpty 'ZWIKI_LINGOFUSE_PYTHON' }
+if (-not $SystemPython) { $SystemPython = Get-EnvOrEmpty 'ZWIKI_SYSTEM_PYTHON' }
+if (-not $LazBuild) { $LazBuild = Get-EnvOrEmpty 'ZWIKI_LAZBUILD' }
+if (-not $WinRes) { $WinRes = Get-EnvOrEmpty 'ZWIKI_WINRES' }
+if (-not $SevenZip) { $SevenZip = Get-EnvOrEmpty 'ZWIKI_SEVENZIP' }
+if (-not $SfxStubSource) { $SfxStubSource = Get-EnvOrEmpty 'ZWIKI_SFX_STUB_SOURCE' }
+if (-not $LingoFuseLicense) { $LingoFuseLicense = Get-EnvOrEmpty 'ZWIKI_LINGOFUSE_LICENSE' }
+
+$repoParent = Split-Path -Parent $repo
+if (-not $SystemPython) {
+    $cmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($cmd) { $SystemPython = $cmd.Source }
+}
+if (-not $LazBuild) {
+    $cmd = Get-Command lazbuild -ErrorAction SilentlyContinue
+    if ($cmd) { $LazBuild = $cmd.Source }
+}
+if (-not $WinRes -and $LazBuild) {
+    $candidate = Join-Path (Split-Path -Parent $LazBuild) 'fpc\3.2.2\bin\x86_64-win64\windres.exe'
+    if (Test-Path -LiteralPath $candidate) { $WinRes = $candidate }
+}
+if (-not $SevenZip) {
+    $cmd = Get-Command 7z -ErrorAction SilentlyContinue
+    if ($cmd) { $SevenZip = $cmd.Source }
+}
+if (-not $SevenZip -and $env:ProgramFiles) {
+    $candidate = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+    if (Test-Path -LiteralPath $candidate) { $SevenZip = $candidate }
+}
+if (-not $ZAgentHubDir) {
+    $candidate = Join-Path $repoParent 'Z-AgentHub'
+    if (Test-Path -LiteralPath (Join-Path $candidate 'src')) { $ZAgentHubDir = $candidate }
+}
+if (-not $ZCoreDir) {
+    $candidate = Join-Path $repoParent 'zCore\src'
+    if (Test-Path -LiteralPath $candidate) { $ZCoreDir = $candidate }
+}
+if (-not $PythonRuntime) {
+    $candidate = Join-Path $repoParent 'Z-AgentChat\bin\runtime\python'
+    if (Test-Path -LiteralPath $candidate) { $PythonRuntime = $candidate }
+}
+if (-not $LlamaRuntime) {
+    $candidate = Join-Path $repoParent 'Z-AgentChat\bin\runtime\llama'
+    if (Test-Path -LiteralPath $candidate) { $LlamaRuntime = $candidate }
+}
+if (-not $LingoFusePython -and $SystemPython) {
+    try {
+        $probe = & $SystemPython -c "import os, lingofuse; print(os.path.dirname(os.path.abspath(lingofuse.__file__)))" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $probe) { $LingoFusePython = ($probe | Select-Object -First 1).Trim() }
+    } catch { }
+}
+if (-not $LingoFuseLicense) {
+    $candidate = Join-Path $repo 'LICENSES\lingofuse-MIT.txt'
+    if (Test-Path -LiteralPath $candidate) { $LingoFuseLicense = $candidate }
+}
 
 $stage = Join-Path $repo 'installer\stage'
 $payload = Join-Path $stage 'payload'
@@ -56,6 +125,14 @@ function Patch-Icon([string]$Exe, [string]$Icon) {
     if ($LASTEXITCODE -ne 0) { throw "图标写入失败：$Exe" }
 }
 
+$missing = @()
+if (-not $SystemPython) { $missing += 'SystemPython / ZWIKI_SYSTEM_PYTHON' }
+if (-not $PythonRuntime) { $missing += 'PythonRuntime / ZWIKI_PYTHON_RUNTIME' }
+if (-not $LlamaRuntime) { $missing += 'LlamaRuntime / ZWIKI_LLAMA_RUNTIME' }
+if (-not $LingoFusePython) { $missing += 'LingoFusePython / ZWIKI_LINGOFUSE_PYTHON' }
+if (-not $SevenZip) { $missing += 'SevenZip / ZWIKI_SEVENZIP' }
+if (-not $ZAgentHubDir) { $missing += 'ZAgentHubDir / ZWIKI_AGENTHUB_DIR' }
+if ($missing.Count -gt 0) { throw ("缺少构建参数（请传参数或设置环境变量）：" + ($missing -join ', ')) }
 foreach ($req in @($PythonRuntime, $LlamaRuntime, (Join-Path $ZAgentHubDir 'src'), $LingoFusePython, $SevenZip)) {
     if (-not (Test-Path -LiteralPath $req)) { throw "缺少构建依赖：$req" }
 }
@@ -239,8 +316,8 @@ if (Test-Path -LiteralPath (Join-Path $repo 'LICENSES')) {
 # license copies gathered into LICENSES/lingofuse + llama notices
 $lingLic = Join-Path $payload 'LICENSES\LingoFuse'
 New-Item -ItemType Directory -Force -Path $lingLic | Out-Null
-if (Test-Path -LiteralPath 'R:\LingoFuse\LICENSE') {
-    Copy-Item -LiteralPath 'R:\LingoFuse\LICENSE' -Destination (Join-Path $lingLic 'LICENSE') -Force
+if ($LingoFuseLicense -and (Test-Path -LiteralPath $LingoFuseLicense)) {
+    Copy-Item -LiteralPath $LingoFuseLicense -Destination (Join-Path $lingLic 'LICENSE') -Force
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'uninstall.ps1') -Destination (Join-Path $payload 'uninstall.ps1') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1') -Destination (Join-Path $stage 'install.ps1') -Force
@@ -266,7 +343,7 @@ $manifest = [ordered]@{
 $sfxCache = Join-Path $repo 'installer\tools\7zS.sfx'
 if (-not (Test-Path -LiteralPath $sfxCache)) {
     if (-not (Test-Path -LiteralPath $SfxStubSource)) {
-        throw "未找到 7zS.sfx：请用 -SfxStubSource 指定一个包含 7zS.sfx 安装器 stub 的自解压 EXE（或预先放到 installer\\tools\\7zS.sfx）。7z.sfx 只解压、不执行安装脚本。"
+        throw "未找到 7zS.sfx：请用 -SfxStubSource 指定一个包含 7zS.sfx 安装器 stub 的自解压 EXE（或预先放到 installer/tools/7zS.sfx）。7z.sfx 只解压、不执行安装脚本。"
     }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $sfxCache) | Out-Null
     $srcBytes = [System.IO.File]::ReadAllBytes($SfxStubSource)

@@ -135,7 +135,7 @@ zWiki-LF 安装程序把「Wiki 服务器 + 桌面编辑/提交/审核工具 + Z
 pwsh -NoProfile -ExecutionPolicy Bypass -File installer\build_installer.ps1
 ```
 
-脚本会依次：生成图标（如缺失）→ 为 3 个 Pascal 工具生成 `appicon.res` 并编译、补图标 → 复制 Wiki 应用与嵌入 Python 依赖 → 复制 llama.cpp 与 Z-AgentHub 源码 → 用 PyInstaller 构建 `zWiki 控制中心.exe`（`--windowed`，无控制台）与命令行孪生 `zWiki-ctl.exe`（`--console`，无界面自动化）→ 取 `7zS.sfx` 安装器模块（`installer\tools\7zS.sfx`，缺失时用 `-SfxStubSource` 指定的现有 7zS 自解压 EXE 截取 stub；`7z.sfx` 仅解压、不执行安装脚本）、写入图标并拼接 `dist\zWiki-LF-Setup-0.6.0.exe` 与 `dist\zWiki-LF-Portable-0.6.0.zip`。可用参数：`-SkipPascal`（仅测试打包）、`-SkipPip`、`-OutputDir`、`-PythonRuntime`、`-LlamaRuntime`、`-ZAgentHubDir`、`-SfxStubSource` 等。
+脚本会依次：生成图标（如缺失）→ 为 3 个 Pascal 工具生成 `appicon.res` 并编译、补图标 → 复制 Wiki 应用与嵌入 Python 依赖 → 复制 llama.cpp 与 Z-AgentHub 源码 → 用 PyInstaller 构建 `zWiki 控制中心.exe`（`--windowed`，无控制台）与命令行孪生 `zWiki-ctl.exe`（`--console`，无界面自动化）→ 取 `7zS.sfx` 安装器模块（`installer\tools\7zS.sfx`，缺失时用 `-SfxStubSource` 指定的现有 7zS 自解压 EXE 截取 stub；`7z.sfx` 仅解压、不执行安装脚本）、写入图标并拼接 `dist\zWiki-LF-Setup-0.6.0.exe` 与 `dist\zWiki-LF-Portable-0.6.0.zip`。可用参数：`-SkipPascal`（仅测试打包）、`-SkipPip`、`-OutputDir`、`-PythonRuntime`、`-LlamaRuntime`、`-ZAgentHubDir`、`-SfxStubSource` 等。未传参数时脚本会尝试从 PATH、`ZWIKI_*` 环境变量和同级仓库自动解析依赖；无法解析时用上述参数或 `ZWIKI_SYSTEM_PYTHON` / `ZWIKI_LAZBUILD` / `ZWIKI_WINRES` / `ZWIKI_SEVENZIP` 等环境变量显式指定。
 
 v0.6.0 在 Windows x64 上实测（最终产物 `dist\zWiki-LF-Setup-0.6.0.exe` 49.6 MB、`dist\zWiki-LF-Portable-0.6.0.zip` 67.6 MB）：
 
