@@ -1,0 +1,307 @@
+{% extends "base.html" %}
+{% block title %}{{ t('文档转换与导入') }}{% endblock %}
+{% block content %}
+<section class="page-head import-head">
+  <div>
+    <div class="eyebrow"><span class="eyebrow-dot"></span> DOCUMENT INGESTION CENTER</div>
+    <h1>{{ t('文档转换中心') }}</h1>
+    <p class="hero-sub">{{ t('把 Word、PDF、PPT、Excel、HTML 等现有文档转换为 Markdown 并一键写入 Wiki；支持单文件、整目录、整盘、服务器目录与网络共享（UNC）批量扫描。') }}</p>
+  </div>
+  <div class="head-status">
+    <span class="badge {{ 'badge-ok' if caps.markitdown else 'badge-warn' }}">
+      <span class="pulse-dot"></span>
+      {{ t('转换引擎') }}：{{ 'MarkItDown' if caps.markitdown else t('内置解析器') }}
+    </span>
+    <span class="badge">FTS5 {{ t('检索索引') }}</span>
+    <span class="badge">Wiki v{{ site.version }}</span>
+  </div>
+</section>
+
+{% if error %}<div class="notice notice-danger" role="alert">{{ error }}</div>{% endif %}
+{% if not caps.markitdown %}
+<div class="notice notice-warn">{{ t('未检测到 MarkItDown，当前使用内置解析器（支持文本 / Markdown / HTML / CSV / JSON / DOCX / PPTX / XLSX / EPUB 等）；PDF 建议安装 MarkItDown 或 pdfplumber，或设置环境变量 ZWIKI_MARKITDOWN_PATH 指向 Python 依赖目录。') }}</div>
+{% endif %}
+
+<section class="stat-strip" aria-label="{{ t('文档导入统计') }}">
+  <div class="stat-cell"><span>{{ t('文档来源') }}</span><b>{{ doc_stats.sources }}</b><small>tracked files</small></div>
+  <div class="stat-cell"><span>{{ t('已入库页面') }}</span><b>{{ doc_stats.imported_pages }}</b><small>Markdown pages</small></div>
+  <div class="stat-cell"><span>{{ t('活跃任务') }}</span><b>{{ doc_stats.active_jobs }}</b><small>background jobs</small></div>
+  <div class="stat-cell"><span>{{ t('转换引擎') }}</span><b class="stat-text">{{ 'MarkItDown' if caps.markitdown else 'Builtin' }}</b><small>{{ caps.formats|length }} {{ t('种格式') }}</small></div>
+  <div class="stat-cell"><span>{{ t('大小上限') }}</span><b>{{ caps.default_max_file_mb }}<small>MB</small></b><small>{{ t('每批最多') }} {{ caps.default_max_files }} {{ t('个文件') }}</small></div>
+</section>
+
+<div class="import-grid">
+  <section class="card import-card">
+    <div class="card-head">
+      <div>
+        <span class="eyebrow-sm">01 · SCAN & CONVERT</span>
+        <h2>{{ t('路径 / 整盘 / 网络共享一键导入') }}</h2>
+      </div>
+      <span class="badge">{{ t('服务端只读扫描') }}</span>
+    </div>
+    <p class="card-sub">{{ t('每行填写一个文件、目录、磁盘根目录或网络共享目录；支持一次添加多个来源。') }}</p>
+    <div class="root-presets" aria-label="{{ t('快速选择来源') }}">
+      {% for r in caps.roots %}
+      <button type="button" class="chip-btn" data-root="{{ r.path }}" title="{{ r.path }}">{{ r.label }} <small>{{ r.path }}</small></button>
+      {% endfor %}
+    </div>
+    <form method="post" action="/import/start" class="form-stack" id="importForm">
+      <label class="field">
+        <span>{{ t('文档路径') }}</span>
+        <textarea name="roots" id="rootsInput" rows="4" required placeholder="D 盘文档目录&#10;网络共享/手册&#10;项目/规格文档.docx"></textarea>
+      </label>
+      <div class="field-grid">
+        <label class="field">
+          <span>{{ t('目标分类') }}</span>
+          <select name="category">
+            {% for c in categories %}<option value="{{ c }}" {{ 'selected' if c == 'docs' else '' }}>{{ category_labels.get(c, c) }}（{{ c }}）</option>{% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span>{{ t('标签') }}</span>
+          <input type="text" name="tags" placeholder="imported, 手册, 产品">
+        </label>
+        <label class="field">
+          <span>{{ t('入库方式') }}</span>
+          <select name="mode">
+            <option value="publish">{{ t('直接发布到 Wiki（推荐）') }}</option>
+            <option value="review">{{ t('进入审核队列') }}</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>{{ t('作者 / 来源标识') }}</span>
+          <input type="text" name="author" value="zWiki DocImport">
+        </label>
+      </div>
+      <div class="field-grid compact">
+        <label class="field">
+          <span>{{ t('最多处理文件数') }}</span>
+          <input type="number" name="max_files" value="{{ caps.default_max_files }}" min="1" max="100000">
+        </label>
+        <label class="field">
+          <span>{{ t('单文件上限（MB）') }}</span>
+          <input type="number" name="max_file_mb" value="{{ caps.default_max_file_mb }}" min="0.1" max="2048" step="0.1">
+        </label>
+        <label class="check-field">
+          <input type="checkbox" name="recursive" value="1" checked>
+          <span>{{ t('递归扫描子目录') }}</span>
+        </label>
+      </div>
+      <details class="ext-details">
+        <summary>{{ t('包含的文档类型') }}（{{ caps.formats|length }} {{ t('种') }}）</summary>
+        <div class="ext-grid">
+          {% for f in caps.formats %}
+          <label class="ext-chip"><input type="checkbox" name="exts" value="{{ f.ext }}" checked><span>{{ f.ext }} · {{ f.label }}</span></label>
+          {% endfor %}
+        </div>
+      </details>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary btn-lg">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
+          {{ t('开始一键转换并入库') }}
+        </button>
+        <span class="form-hint">{{ t('后台线程执行，可离开页面；重复文件按 SHA-256 自动跳过，变更文件自动生成新修订。') }}</span>
+      </div>
+    </form>
+  </section>
+
+  <div class="stack">
+    <section class="card import-card">
+      <div class="card-head">
+        <div>
+          <span class="eyebrow-sm">02 · UPLOAD</span>
+          <h2>{{ t('上传文档转换') }}</h2>
+        </div>
+      </div>
+      <p class="card-sub">{{ t('直接从浏览器选择多个文档（Word / PDF / PPT / Excel / HTML / Markdown 等），上传后自动转换并入库。') }}</p>
+      <form method="post" action="/import/upload" enctype="multipart/form-data" class="form-stack">
+        <label class="dropzone" id="dropzone">
+          <input type="file" name="files" id="fileInput" multiple accept=".docx,.pdf,.pptx,.xlsx,.xlsm,.html,.htm,.md,.markdown,.txt,.csv,.tsv,.json,.xml,.epub,.rtf">
+          <span class="dropzone-icon" aria-hidden="true">⇧</span>
+          <b>{{ t('点击选择文件，或拖拽到此处') }}</b>
+          <small id="fileLabel">{{ t('支持一次上传多个文档') }}</small>
+        </label>
+        <div class="field-grid compact">
+          <label class="field">
+            <span>{{ t('目标分类') }}</span>
+            <select name="category">
+              {% for c in categories %}<option value="{{ c }}" {{ 'selected' if c == 'docs' else '' }}>{{ category_labels.get(c, c) }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="field">
+            <span>{{ t('入库方式') }}</span>
+            <select name="mode"><option value="publish">{{ t('直接发布') }}</option><option value="review">{{ t('进入审核队列') }}</option></select>
+          </label>
+        </div>
+        <label class="field"><span>{{ t('标签') }}</span><input type="text" name="tags" placeholder="imported, 产品文档"></label>
+        <button type="submit" class="btn btn-primary btn-block">{{ t('上传并转换入库') }}</button>
+      </form>
+    </section>
+
+    <section class="card import-card converter-card">
+      <div class="card-head">
+        <div>
+          <span class="eyebrow-sm">ENGINE</span>
+          <h2>{{ t('转换能力') }}</h2>
+        </div>
+        <a class="btn btn-sm" href="/api/convert/status" target="_blank" rel="noopener">JSON</a>
+      </div>
+      <div class="endpoint-list">
+        <div><span>{{ t('当前引擎') }}</span><code>{{ caps.engine }}</code></div>
+        <div><span>{{ t('MarkItDown') }}</span><code>{{ t('已加载') if caps.markitdown else t('未安装 / 使用内置解析器') }}</code></div>
+        <div><span>{{ t('格式数量') }}</span><code>{{ caps.formats|length }} → Markdown</code></div>
+        <div><span>{{ t('搜索索引') }}</span><code>FTS5 trigram + LIKE fallback</code></div>
+      </div>
+      {% if not caps.markitdown and caps.markitdown_error %}<p class="card-foot">{{ t('检测信息') }}：{{ caps.markitdown_error }}</p>{% endif %}
+    </section>
+  </div>
+</div>
+
+{% set focus_job = jobs[0] if jobs else none %}
+<section class="card job-card" id="jobPanel" data-job-id="{{ request.args.get('job') or (focus_job.id if focus_job else '') }}">
+  <div class="card-head">
+    <div>
+      <span class="eyebrow-sm">03 · PROGRESS</span>
+      <h2>{{ t('导入进度') }} <span class="badge" id="jobStatusBadge">{{ t('等待任务') if not focus_job else focus_job.status }}</span></h2>
+    </div>
+    <button type="button" class="btn btn-sm" id="btnRefreshJob">{{ t('刷新') }}</button>
+  </div>
+  <div id="jobEmpty" class="muted" {{ 'hidden' if focus_job else '' }}>{{ t('还没有导入任务，选择文档路径或上传文件即可开始。') }}</div>
+  <div id="jobContent" {{ 'hidden' if not focus_job else '' }}>
+    <div class="job-line">
+      <b id="jobTitle">—</b>
+      <span id="jobMessage" class="muted"></span>
+    </div>
+    <div class="progress-track"><div class="progress-bar" id="jobBar" style="width:0%"></div></div>
+    <div class="job-stats">
+      <div><span>{{ t('扫描') }}</span><b id="jobScanned">0</b><small>/ <span id="jobTotal">0</span></small></div>
+      <div><span>{{ t('导入') }}</span><b id="jobImported">0</b></div>
+      <div><span>{{ t('更新') }}</span><b id="jobUpdated">0</b></div>
+      <div><span>{{ t('跳过') }}</span><b id="jobSkipped">0</b></div>
+      <div><span>{{ t('失败') }}</span><b id="jobFailed">0</b></div>
+    </div>
+    <div class="job-current"><span>{{ t('当前文件') }}</span><code id="jobCurrent">—</code></div>
+  </div>
+</section>
+
+<div class="grid grid-sidebar import-bottom">
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <span class="eyebrow-sm">SOURCES</span>
+        <h2>{{ t('文档来源记录') }} <span class="badge">{{ sources.total }}</span></h2>
+      </div>
+      <a class="btn btn-sm btn-ghost" href="/api/import/docs/sources" target="_blank" rel="noopener">API</a>
+    </div>
+    {% if sources.sources %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>{{ t('文档') }}</th><th>{{ t('状态') }}</th><th>{{ t('引擎') }}</th><th>{{ t('Wiki 页面') }}</th><th>{{ t('更新时间') }}</th></tr></thead>
+        <tbody>
+        {% for s in sources.sources %}
+          <tr>
+            <td><b>{{ s.filename }}</b><small title="{{ s.path }}">{{ s.relative_path or s.path }}</small></td>
+            <td><span class="badge {{ 'badge-ok' if s.status == 'imported' else ('badge-warn' if s.status in ('queued','pending') else 'badge-danger') }}">{{ s.status }}</span>{% if s.error %}<small class="err-text">{{ s.error[:80] }}</small>{% endif %}</td>
+            <td><code>{{ s.converter or '—' }}</code></td>
+            <td>{% if s.page_slug %}<a href="/wiki/{{ s.page_slug|urlencode }}">{{ s.page_title or s.page_slug }}</a>{% else %}—{% endif %}</td>
+            <td><small>{{ s.updated_at[:16] }}</small></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty"><div class="empty-icon" aria-hidden="true">⇩</div><strong>{{ t('暂无文档来源') }}</strong><p>{{ t('导入后的每个文档都会记录在这里，便于去重、追溯与重新转换。') }}</p></div>
+    {% endif %}
+  </section>
+
+  <aside class="stack">
+    <section class="card">
+      <div class="card-head"><div><span class="eyebrow-sm">HISTORY</span><h2>{{ t('任务历史') }}</h2></div></div>
+      <ul class="job-history">
+        {% for j in jobs %}
+        <li data-job="{{ j.id }}">
+          <div><b>#{{ j.id }} · {{ j.message or j.status }}</b><small>{{ j.created_at[:16] }} · {{ (j.roots|join(' · '))[:80] }}</small></div>
+          <span class="badge {{ 'badge-ok' if j.status == 'done' else ('badge-warn' if j.status in ('queued','running') else 'badge-danger') }}">{{ j.status }}</span>
+        </li>
+        {% else %}
+        <li class="muted">{{ t('暂无任务') }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+    <section class="card">
+      <div class="card-head"><div><span class="eyebrow-sm">AUTOMATION</span><h2>{{ t('命令行与 API') }}</h2></div></div>
+      <div class="endpoint-list">
+        <div><span>CLI</span><code>python wiki_cli.py import-docs &lt;文档目录&gt; --mode publish</code></div>
+        <div><span>HTTP</span><code>POST /api/import/docs</code></div>
+        <div><span>上传</span><code>POST /api/import/upload</code></div>
+        <div><span>状态</span><code>GET /api/convert/status</code></div>
+      </div>
+    </section>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var rootsInput = document.getElementById("rootsInput");
+  document.querySelectorAll(".chip-btn[data-root]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var p = btn.getAttribute("data-root");
+      var cur = (rootsInput.value || "").trim();
+      var lines = cur ? cur.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean) : [];
+      if (lines.indexOf(p) < 0) lines.push(p);
+      rootsInput.value = lines.join("\n");
+      rootsInput.focus();
+    });
+  });
+  var fileInput = document.getElementById("fileInput");
+  if (fileInput) fileInput.addEventListener("change", function () {
+    var n = fileInput.files ? fileInput.files.length : 0;
+    var label = document.getElementById("fileLabel");
+    if (label) label.textContent = n ? ("已选择 " + n + " 个文档") : "支持一次上传多个文档";
+  });
+
+  var panel = document.getElementById("jobPanel");
+  var jobId = panel ? (panel.getAttribute("data-job-id") || "") : "";
+  var pollTimer = null;
+  function setText(id, v) { var el = document.getElementById(id); if (el) el.textContent = v == null ? "" : String(v); }
+  function renderJob(j) {
+    if (!j) return;
+    document.getElementById("jobEmpty").hidden = true;
+    document.getElementById("jobContent").hidden = false;
+    setText("jobStatusBadge", j.status);
+    setText("jobTitle", "任务 #" + j.id + " · " + (j.roots || []).join(" · "));
+    setText("jobMessage", j.message || "");
+    setText("jobScanned", j.scanned || 0);
+    setText("jobTotal", j.total || 0);
+    setText("jobImported", j.imported || 0);
+    setText("jobUpdated", j.updated || 0);
+    setText("jobSkipped", j.skipped || 0);
+    setText("jobFailed", j.failed || 0);
+    setText("jobCurrent", j.current || "—");
+    var pct = 0;
+    if (j.status === "done") pct = 100;
+    else if ((j.total || 0) > 0) pct = Math.min(100, Math.round(((j.scanned || 0) / j.total) * 100));
+    else if (j.status === "running") pct = 8;
+    var bar = document.getElementById("jobBar");
+    if (bar) bar.style.width = pct + "%";
+    var badge = document.getElementById("jobStatusBadge");
+    if (badge) badge.className = "badge " + (j.status === "done" ? "badge-ok" : (j.status === "failed" ? "badge-danger" : "badge-warn"));
+  }
+  function poll() {
+    if (!jobId) return;
+    fetch("/api/import/docs/jobs/" + encodeURIComponent(jobId)).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.ok) return;
+      renderJob(d.data);
+      if (d.data.status === "queued" || d.data.status === "running") {
+        pollTimer = setTimeout(poll, 1200);
+      }
+    }).catch(function () { pollTimer = setTimeout(poll, 2500); });
+  }
+  if (jobId) poll();
+  var refresh = document.getElementById("btnRefreshJob");
+  if (refresh) refresh.addEventListener("click", function () { location.reload(); });
+})();
+</script>
+{% endblock %}

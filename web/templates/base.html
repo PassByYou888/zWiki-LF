@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#4f46e5">
+<meta name="theme-color" content="#C2410C">
 <meta name="format-detection" content="telephone=no">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -24,84 +24,127 @@
 (function () {
   try {
     var saved = localStorage.getItem("zwiki-theme");
+    var qs = null;
+    try { qs = new URLSearchParams(window.location.search).get("theme"); } catch (e0) {}
+    if (qs === "dark" || qs === "light") { saved = qs; try { localStorage.setItem("zwiki-theme", qs); } catch (e1) {} }
     var dark = saved ? saved === "dark" : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
     var theme = dark ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", theme);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "dark" ? "#0b1020" : "#4f46e5");
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#12100E" : "#C2410C");
   } catch (e) {}
 })();
 </script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
 <a class="skip-link" href="#main">{{ t('跳转到正文') }}</a>
-<header class="topbar">
-  <div class="topbar-inner">
-    <a class="brand" href="/" aria-label="{{ site.title }} {{ t('首页') }}">
+<div class="app-frame">
+  <aside class="rail" aria-label="{{ t('主导航') }}">
+    <a class="rail-brand" href="/" title="{{ site.title }} · {{ t('首页') }}" aria-label="{{ site.title }} {{ t('首页') }}">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5h12l-8 8h8"/><path d="M6 19h6"/></svg>
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5h12l-8 8h8"/><path d="M6 19h6"/></svg>
       </span>
-      <span class="brand-text">
-        <strong>{{ site.title }}</strong>
-        <small>{{ t('Wiki 信息系统') }} · App <code>{{ site.app }}</code></small>
-      </span>
+      <span class="rail-brand-name">ZWIKI</span>
     </a>
-    <nav class="mainnav" aria-label="{{ t('主导航') }}">
-      <a href="/" class="{{ 'active' if current_path == '/' else '' }}">{{ t('首页') }}</a>
-      <a href="/console" class="{{ 'active' if current_path.startswith('/console') else '' }}">{{ t('维护台') }}</a>
-      <a href="/submit" class="{{ 'active' if current_path.startswith('/submit') else '' }}">{{ t('外部提交') }}</a>
-      <a href="/review" class="{{ 'active' if current_path.startswith('/review') else '' }}">{{ t('审核队列') }}{% if stats.pending %}<span class="badge badge-warn">{{ stats.pending }}</span>{% endif %}</a>
-      <a href="/recent" class="{{ 'active' if current_path.startswith('/recent') else '' }}">{{ t('最近更改') }}</a>
-      <a href="/new" class="nav-cta">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-        {{ t('新建页面') }}
+    <nav class="mainnav rail-nav" aria-label="{{ t('主导航') }}">
+      <a href="/" class="{{ 'active' if current_path == '/' else '' }}" title="{{ t('首页') }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+        <span>{{ t('首页') }}</span>
+      </a>
+      <a href="/import" class="{{ 'active' if current_path.startswith('/import') else '' }}" title="{{ t('文档转换与导入') }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 12v6"/><path d="m9.5 15 2.5 3 2.5-3"/></svg>
+        <span>{{ t('导入') }}</span>
+      </a>
+      <a href="/console" class="{{ 'active' if current_path.startswith('/console') else '' }}" title="{{ t('维护台') }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2 2-2 2"/><path d="M12 14h4"/></svg>
+        <span>{{ t('维护台') }}</span>
+      </a>
+      <a href="/submit" class="{{ 'active' if current_path.startswith('/submit') else '' }}" title="{{ t('外部提交') }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <span>{{ t('提交') }}</span>
+      </a>
+      <a href="/review" class="{{ 'active' if current_path.startswith('/review') else '' }}" title="{{ t('审核队列') }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11.5 11.2 14 15.5 9"/><path d="M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg>
+        <span>{{ t('审核') }}</span>
+        {% if stats.pending %}<span class="badge badge-warn rail-badge">{{ stats.pending }}</span>{% endif %}
+      </a>
+      <a href="/recent" class="{{ 'active' if current_path.startswith('/recent') else '' }}" title="{{ t('最近更改') }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+        <span>{{ t('动态') }}</span>
       </a>
     </nav>
-    <div class="topbar-tools">
-      <form class="topsearch" action="/search" method="get" role="search">
-        <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
-        <input id="globalSearch" type="search" name="q" placeholder="{{ t('搜索标题 / 正文 / 标签…') }}" value="{{ q or '' }}" aria-label="{{ t('搜索') }}" enterkeyhint="search" autocomplete="off">
-        <kbd aria-hidden="true">/</kbd>
-      </form>
-      <div class="lang-switch" role="group" aria-label="{{ t('切换语言') }}">
-        <a href="{{ lang_url('zh-CN') }}" class="{{ 'active' if lang == 'zh-CN' else '' }}" hreflang="zh-CN" lang="zh-CN">中文</a>
-        <a href="{{ lang_url('en') }}" class="{{ 'active' if lang == 'en' else '' }}" hreflang="en" lang="en">EN</a>
+    <div class="rail-foot">
+      <a href="/new" class="rail-new" title="{{ t('新建页面') }}" aria-label="{{ t('新建页面') }}">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </a>
+      <a class="rail-source" href="/api/health" target="_blank" rel="noopener" title="JSON API · /api/health">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        <span>API</span>
+      </a>
+    </div>
+  </aside>
+
+  <div class="app-main">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/" aria-label="{{ site.title }} {{ t('首页') }}">
+          <span class="brand-text">
+            <strong>{{ site.title }}</strong>
+            <small>{{ t('Wiki 信息系统') }} <span class="brand-ver">v{{ site.version }}</span></small>
+          </span>
+        </a>
+        <form class="topsearch" action="/search" method="get" role="search">
+          <svg class="search-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+          <input id="globalSearch" type="search" name="q" placeholder="{{ t('搜索标题 / 正文 / 标签…') }}" value="{{ q or '' }}" aria-label="{{ t('搜索') }}" enterkeyhint="search" autocomplete="off">
+          <span class="search-hint" aria-hidden="true">可被 ZSearch 检索</span>
+          <kbd aria-hidden="true">/</kbd>
+        </form>
+        <div class="topbar-tools">
+          <a class="btn btn-primary btn-sm topbar-new" href="/new">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            {{ t('新建页面') }}
+          </a>
+          <div class="lang-switch" role="group" aria-label="{{ t('切换语言') }}">
+            <a href="{{ lang_url('zh-CN') }}" class="{{ 'active' if lang == 'zh-CN' else '' }}" hreflang="zh-CN" lang="zh-CN">中</a>
+            <a href="{{ lang_url('en') }}" class="{{ 'active' if lang == 'en' else '' }}" hreflang="en" lang="en">EN</a>
+          </div>
+          <button id="themeToggle" class="icon-btn" type="button" title="{{ t('切换到浅色 / 深色') }}" aria-label="{{ t('切换浅色或深色主题') }}">
+            <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 7 7 0 1 0 20 14.5Z"/></svg>
+          </button>
+        </div>
       </div>
-      <button id="themeToggle" class="icon-btn" type="button" title="{{ t('切换到浅色 / 深色') }}" aria-label="{{ t('切换浅色或深色主题') }}">
-        <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-        <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 7 7 0 1 0 20 14.5Z"/></svg>
-      </button>
-    </div>
-  </div>
-</header>
+    </header>
 
-<main class="container" id="main">
-  {% block content %}{% endblock %}
-</main>
+    <main class="container" id="main">
+      {% block content %}{% endblock %}
+    </main>
 
-<footer class="footer">
-  <div class="footer-inner">
-    <div class="footer-brand">
-      <strong>{{ site.title }}</strong> <span class="badge">v{{ site.version }}</span>
-      <p>{{ site.subtitle }}</p>
-    </div>
-    <div class="footer-col">
-      <span class="footer-label">{{ t('本机') }} MCP</span>
-      <code>{{ mcp_http_url }}</code>
-      <span class="footer-muted">stdio · <code>python wiki_mcp.py --stdio</code></span>
-    </div>
-    <div class="footer-col">
-      <span class="footer-label">LingoFuse</span>
-      <code>App {{ site.app }} · {{ site.endpoint }}</code>
-      <span class="footer-muted">{{ t('手机与电脑连同一 Wi-Fi，打开') }} <code>http://&lt;{{ t('本机局域网 IP') }}&gt;:{{ site.port }}/</code> {{ t('即可浏览、搜索与在线编辑。') }}</span>
-    </div>
-    <div class="footer-col footer-links">
-      <span class="footer-label">{{ t('开源仓库') }}</span>
-      <a href="{{ site.github_url }}" target="_blank" rel="noopener">GitHub ↗</a>
-      <a href="{{ site.gitee_url }}" target="_blank" rel="noopener">Gitee ↗</a>
-    </div>
+    <footer class="footer">
+      <div class="footer-inner">
+        <div class="footer-brand">
+          <strong>{{ site.title }}</strong> <span class="badge">v{{ site.version }}</span>
+          <p>{{ site.subtitle }}</p>
+        </div>
+        <div class="footer-col">
+          <span class="footer-label">{{ t('本机') }} MCP</span>
+          <code>{{ mcp_http_url }}</code>
+          <span class="footer-muted">stdio · <code>python wiki_mcp.py --stdio</code></span>
+        </div>
+        <div class="footer-col">
+          <span class="footer-label">LingoFuse</span>
+          <code>App {{ site.app }} · {{ site.endpoint }}</code>
+          <span class="footer-muted">{{ t('手机与电脑连同一 Wi-Fi，打开') }} <code>http://&lt;{{ t('本机局域网 IP') }}&gt;:{{ site.port }}/</code> {{ t('即可浏览、搜索与在线编辑。') }}</span>
+        </div>
+        <div class="footer-col footer-links">
+          <span class="footer-label">{{ t('开源仓库') }}</span>
+          <a href="{{ site.github_url }}" target="_blank" rel="noopener">GitHub ↗</a>
+          <a href="{{ site.gitee_url }}" target="_blank" rel="noopener">Gitee ↗</a>
+        </div>
+      </div>
+    </footer>
   </div>
-</footer>
+</div>
 <script id="wikiI18n" type="application/json">{{ js_i18n|tojson }}</script>
 <script>window.ZWIKI_LANG = {{ lang|tojson }}; window.ZWIKI_TR = function (k, vars) {
   var dict = window.ZWIKI_I18N || {}; var s = Object.prototype.hasOwnProperty.call(dict, k) ? dict[k] : k;

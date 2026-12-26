@@ -45,7 +45,8 @@ from .service import DEFAULT_CATEGORIES, WikiService
 STATUS_LABELS = {"pending": "待审核", "approved": "已批准", "rejected": "已驳回"}
 KIND_LABELS = {"create": "新建", "update": "编辑", "delete": "删除", "submit": "提交",
                "approve": "批准", "reject": "驳回", "revert": "回退", "ingest": "批量提交",
-               "import": "导入", "demo": "演示数据", "rag_push": "RAG 同步"}
+               "import": "导入", "demo": "演示数据", "rag_push": "RAG 同步",
+               "doc_import": "文档转换导入"}
 
 
 def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Flask:
@@ -504,6 +505,153 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
             return redirect(url_for("page_view", slug=res["slug"]) + "?approved=%d" % sid)
         return redirect(url_for("review"))
 
+    # ------------------------------------------------------- doc import center
+    def _import_page_payload() -> Dict[str, Any]:
+        return {
+            "caps": svc.docs.capabilities(),
+            "jobs": svc.docs.list_jobs(limit=20),
+            "sources": svc.docs.list_sources(limit=50),
+            "doc_stats": svc.docs.stats(),
+        }
+
+    @app.get("/import")
+    def page_import():
+        payload = _import_page_payload()
+        return render_template("import.html", **payload)
+
+    @app.post("/import/start")
+    def page_import_start():
+        form = request.form
+        roots_raw = form.get("roots") or form.get("root") or ""
+        roots = [line.strip() for line in roots_raw.replace(";", "\n").splitlines() if line.strip()]
+        exts = form.getlist("exts") or None
+        try:
+            job = svc.docs.create_job(
+                roots=roots, mode=form.get("mode") or "publish",
+                category=form.get("category") or "docs", tags=form.get("tags") or "",
+                include_exts=exts, recursive=(form.get("recursive") or "1") == "1",
+                max_files=int(form.get("max_files") or 2000),
+                max_file_mb=float(form.get("max_file_mb") or 25),
+                author=form.get("author") or "zWiki DocImport")
+        except Exception as exc:  # noqa: BLE001
+            payload = _import_page_payload()
+            return render_template("import.html", error=str(exc), **payload), 400
+        return redirect(url_for("page_import") + "?job=%d" % int(job["id"]))
+
+    @app.post("/import/upload")
+    def page_import_upload():
+        uploads = []
+        for f in request.files.getlist("files"):
+            if f and f.filename:
+                uploads.append((f.filename, f.read()))
+        try:
+            job = svc.docs.save_uploads(
+                uploads, mode=request.form.get("mode") or "publish",
+                category=request.form.get("category") or "docs",
+                tags=request.form.get("tags") or "",
+                author=request.form.get("author") or "zWiki DocImport")
+        except Exception as exc:  # noqa: BLE001
+            payload = _import_page_payload()
+            return render_template("import.html", error=str(exc), **payload), 400
+        return redirect(url_for("page_import") + "?job=%d" % int(job["id"]))
+
+    @app.get("/api/import/docs/capabilities")
+    def api_import_caps():
+        return jsonify({"ok": True, "data": svc.docs.capabilities()})
+
+    @app.get("/api/convert/status")
+    def api_convert_status():
+        caps = svc.docs.capabilities()
+        return jsonify({"ok": True, "data": {
+            **caps, "stats": svc.docs.stats(), "jobs": svc.docs.list_jobs(limit=10),
+            "sources": svc.docs.list_sources(limit=20),
+        }})
+
+    @app.get("/api/import/docs/jobs")
+    def api_import_jobs():
+        return jsonify({"ok": True, "data": {"jobs": svc.docs.list_jobs(
+            limit=request.args.get("limit", 30, type=int) or 30)}})
+
+    @app.get("/api/import/docs/jobs/<int:job_id>")
+    def api_import_job(job_id: int):
+        try:
+            return jsonify({"ok": True, "data": svc.docs.get_job(job_id)})
+        except KeyError:
+            return jsonify({"ok": False, "error": {"code": "NOT_FOUND", "message": "job not found"}}), 404
+
+    @app.post("/api/import/docs/jobs/<int:job_id>/cancel")
+    def api_import_job_cancel(job_id: int):
+        try:
+            return jsonify({"ok": True, "data": svc.docs.cancel_job(job_id)})
+        except KeyError:
+            return jsonify({"ok": False, "error": {"code": "NOT_FOUND", "message": "job not found"}}), 404
+
+    @app.get("/api/import/docs/sources")
+    def api_import_sources():
+        return jsonify({"ok": True, "data": svc.docs.list_sources(
+            limit=request.args.get("limit", 100, type=int) or 100,
+            status=request.args.get("status") or "", q=request.args.get("q") or "")})
+
+    @app.post("/api/import/docs")
+    def api_import_docs():
+        if not token_ok("admin_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid admin token"}}), 403
+        body = request.get_json(silent=True) or {}
+        roots_raw = body.get("roots") if body.get("roots") is not None else body.get("paths")
+        if roots_raw is None and body.get("root"):
+            roots_raw = [body.get("root")]
+        if isinstance(roots_raw, str):
+            roots = [line.strip() for line in roots_raw.replace(";", "\n").splitlines() if line.strip()]
+        elif isinstance(roots_raw, list):
+            roots = [str(x).strip() for x in roots_raw if str(x).strip()]
+        else:
+            roots = []
+        try:
+            job = svc.docs.create_job(
+                roots=roots, mode=str(body.get("mode") or "publish"),
+                category=str(body.get("category") or "docs"), tags=body.get("tags") or "",
+                include_exts=body.get("exts") or body.get("include_exts") or None,
+                recursive=bool(body.get("recursive", True)),
+                max_files=int(body.get("max_files") or 2000),
+                max_file_mb=float(body.get("max_file_mb") or 25),
+                author=str(body.get("author") or "api-doc-import"))
+            return jsonify({"ok": True, "data": job})
+        except Exception as exc:  # noqa: BLE001
+            return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": str(exc)}}), 400
+
+    @app.post("/api/import/upload")
+    def api_import_upload():
+        if not token_ok("admin_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid admin token"}}), 403
+        uploads = []
+        for f in request.files.getlist("files") + request.files.getlist("file"):
+            if f and f.filename:
+                uploads.append((f.filename, f.read()))
+        try:
+            job = svc.docs.save_uploads(
+                uploads, mode=request.form.get("mode") or "publish",
+                category=request.form.get("category") or "docs",
+                tags=request.form.get("tags") or "",
+                author=request.form.get("author") or "api-upload")
+            return jsonify({"ok": True, "data": job})
+        except Exception as exc:  # noqa: BLE001
+            return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": str(exc)}}), 400
+
+    @app.post("/api/import/preview")
+    def api_import_preview():
+        if not token_ok("admin_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid admin token"}}), 403
+        body = request.get_json(silent=True) or {}
+        try:
+            if request.files.getlist("file"):
+                f = request.files.getlist("file")[0]
+                res = svc.docs.preview_bytes(f.filename or "document", f.read())
+            else:
+                res = svc.docs.preview(str(body.get("path") or ""))
+            return jsonify({"ok": True, "data": res})
+        except Exception as exc:  # noqa: BLE001
+            return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": str(exc)}}), 400
+
     # ------------------------------------------------------------ HTTP API
     @app.get("/api/health")
     def api_health():
@@ -841,7 +989,8 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
                  "- Native MCP (Streamable HTTP): POST %s (JSON-RPC 2.0; initialize, tools/list, tools/call, ping; %d tools)" % (
                      mcp_http_url, len(mcp_core.tool_names())),
                  "- Native MCP (stdio): python wiki_mcp.py --stdio",
-                 "- HTTP API: /api/pages, /api/page/<slug>, /api/search, /api/submit, /api/submissions, /api/review, /api/demo, /api/rag, /api/mcp/status, /api/agenthub/*",
+                 "- HTTP API: /api/pages, /api/page/<slug>, /api/search, /api/import/docs, /api/import/docs/jobs, /api/import/upload, /api/import/preview, /api/convert/status, /api/submit, /api/submissions, /api/review, /api/demo, /api/rag, /api/mcp/status, /api/agenthub/*",
+                 "- Document conversion: /import web center + `python wiki_cli.py import-docs <roots...>`; supports Word/PDF/PPT/Excel/HTML/Markdown/CSV/JSON/EPUB from local folders, whole drives, server folders and UNC network shares; MarkItDown preferred with built-in fallback. Search returns slug/title/snippet/url/category/tags via /api/search?q=... for ZSearch Studio / Z-AgentChat auto-discovery.",
                  "- Z-AgentHub: add %s as sources.mcp_servers (id=zwiki) to expose mcp__zwiki__* tools in the Hub; set agenthub.base_url/agenthub.token so the web workspace can call Hub MCP tools." % mcp_http_url,
                  "- Z-AgentHub RAG cooperation: set rag.base_url (and rag.token) in config/service.json; Z-AgentHub Weaver can pull Wiki pages via /api/pages + /api/page/<slug>, and Wiki can sync/search/ask RAG via /api/rag/* and wiki.rag_*. Both run standalone when rag.base_url is empty.",
                  "- Languages: the web UI, desktop tools, and control center ship in English and Simplified Chinese (zh-CN); add ?lang=en or ?lang=zh-CN to any page.",
