@@ -25,6 +25,7 @@ from .demo_data_en import (
     DEMO_VERSION as DEMO_VERSION_EN,
 )
 from .agenthub_mcp import AgentHubMCPClient, AgentHubMCPError
+from .docimport import DocImportManager
 from .markdown_view import extract_wikilinks, slugify, strip_markdown
 from .ragbridge import RagBridge, RagBridgeError
 from .proto import (
@@ -73,6 +74,8 @@ class WikiService:
         # Optional Z-AgentHub MCP connection for the front-end maintenance console.
         self._hub = AgentHubMCPClient(cfg)
         self._hub_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
+        # Document conversion / one-click import center.
+        self.docs = DocImportManager(self)
         self._seed_if_empty()
 
     # ---------------------------------------------------- Z-AgentHub MCP client
@@ -222,7 +225,14 @@ class WikiService:
             "不存在的页面会显示为红色链接，点击即可创建。\n\n"
             "## 三、分类与标签\n\n"
             "页面可设置分类与逗号分隔的标签，用于首页筛选与搜索。\n\n"
-            "## 四、保护页面\n\n"
+            "## 四、文档转换与一键导入\n\n"
+            "- 打开 **文档转换中心**（`/import`），把 Word / PDF / PPT / Excel / HTML / Markdown 等文档转换为 Markdown 页面。\n"
+            "- 支持上传文件、单个/多个目录、整盘与网络共享（UNC）；重复文件按 SHA-256 跳过，变更文件自动生成新修订。\n"
+            "- 命令行：`python wiki_cli.py import-docs <文档目录> --mode publish`。\n\n"
+            "## 五、ZSearch / Z-AgentChat 联动\n\n"
+            "- 本机默认地址 `http://127.0.0.1:8790`，检索接口 `GET /api/search?q=关键词&limit=10`。\n"
+            "- ZSearch Studio 启动搜索时会自动探测 Wiki 在线并优先检索；Z-AgentChat 可直接访问本 Wiki。\n\n"
+            "## 六、保护页面\n\n"
             "受保护页面拒绝来自外部提交流的直接写入，只能由网页编辑修改或经审核队列批准。\n\n"
             "回到 [[首页]]。\n"
         )
@@ -260,6 +270,7 @@ class WikiService:
         a = self.store.query_one("SELECT COUNT(*) AS n FROM activity") or {"n": 0}
         cats = self.store.query(
             "SELECT category, COUNT(*) AS n FROM pages GROUP BY category ORDER BY n DESC")
+        docs = self.docs.stats()
         return {
             "pages": int(p["n"]),
             "revisions": int(r["n"]),
@@ -268,6 +279,10 @@ class WikiService:
             "rejected": int(s.get("rejected") or 0),
             "activity": int(a["n"]),
             "categories": cats,
+            "documents": docs.get("sources", 0),
+            "documents_imported": docs.get("imported_pages", 0),
+            "import_jobs_active": docs.get("active_jobs", 0),
+            "search_engine": "fts5-trigram" if self.store.fts_enabled else "like",
             "version": __version__,
         }
 
@@ -331,6 +346,11 @@ class WikiService:
             "pages": st["pages"],
             "revisions": st["revisions"],
             "pending": st["pending"],
+            "documents": st["documents"],
+            "documents_imported": st["documents_imported"],
+            "search_engine": st["search_engine"],
+            "wiki_role": "knowledge_source",
+            "search_api": "/api/search?q={query}&limit=10",
             "demo_mode": self.demo_status()["mode"],
             "rag_configured": self._rag.configured,
             "mcp_http": bool(mcp_cfg.get("http_enabled", True)),
@@ -577,30 +597,117 @@ class WikiService:
         q = (q or "").strip()
         limit = max(1, min(int(limit or 20), 100))
         if not q:
-            return {"query": q, "results": [], "total": 0}
+            return {"query": q, "results": [], "total": 0,
+                    "mode": "fts5" if self.store.fts_enabled else "like",
+                    "source": "zWiki-LF"}
         like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        rows = self.store.query(
-            "SELECT slug, title, content, summary, category, tags, author, updated_at, current_rev"
-            " FROM pages WHERE title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\'"
-            " OR tags LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\'"
-            " ORDER BY (CASE WHEN title LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END), updated_at DESC LIMIT ?",
-            (like, like, like, like, like, limit))
+        rows: List[Dict[str, Any]] = []
+        mode = "like"
+        tokens: List[str] = []
+        for part in re.split(r"[\s,，。.;；:：/\\|()（）\[\]\"']+", q):
+            part = part.strip()
+            if len(part) >= 2 and part.lower() not in [t.lower() for t in tokens]:
+                tokens.append(part)
+        matched_term = q
+        if self.store.fts_enabled and len(q) >= 3:
+            candidates = ['"' + q.replace('"', '""') + '"']
+            if len(tokens) > 1:
+                fts_parts = []
+                for t in tokens:
+                    if len(t) >= 3 or (len(t) >= 2 and any(ord(ch) > 127 for ch in t)):
+                        fts_parts.append('"' + t.replace('"', '""') + '"')
+                if fts_parts:
+                    candidates.append(" OR ".join(fts_parts))
+            for match in candidates:
+                try:
+                    rows = self.store.query(
+                        "SELECT p.slug, p.title, p.content, p.summary, p.category, p.tags,"
+                        " p.author, p.updated_at, p.current_rev,"
+                        " bm25(pages_fts, 8.0, 1.0, 2.5, 2.0) AS rank"
+                        " FROM pages_fts JOIN pages p ON p.id = pages_fts.rowid"
+                        " WHERE pages_fts MATCH ? ORDER BY rank LIMIT ?",
+                        (match, limit))
+                except Exception:  # noqa: BLE001 - degrade gracefully if FTS table is unavailable
+                    rows = []
+                if rows:
+                    mode = "fts5"
+                    break
+        if not rows:
+            rows = self.store.query(
+                "SELECT slug, title, content, summary, category, tags, author, updated_at, current_rev"
+                " FROM pages WHERE title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\'"
+                " OR tags LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\'"
+                " ORDER BY (CASE WHEN title LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END), updated_at DESC LIMIT ?",
+                (like, like, like, like, like, limit))
+            mode = "like"
+        if not rows and len(tokens) > 1:
+            # Multi-word natural-language queries: OR the terms so a long prompt still
+            # finds the pages that best overlap it, ranked by the number of term hits.
+            scored = {}
+            base_rows = {}
+            for term in tokens[:8]:
+                tl = "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+                part_rows = self.store.query(
+                    "SELECT slug, title, content, summary, category, tags, author, updated_at, current_rev"
+                    " FROM pages WHERE title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\'"
+                    " OR tags LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' LIMIT ?",
+                    (tl, tl, tl, tl, limit * 2))
+                for r in part_rows:
+                    slug = r["slug"]
+                    base_rows[slug] = r
+                    scored[slug] = scored.get(slug, 0) + (3 if term.lower() in (r["title"] or "").lower() else 1)
+            ordered = sorted(scored.keys(), key=lambda s: (-scored[s], base_rows[s]["updated_at"] or ""))
+            rows = [base_rows[s] for s in ordered[:limit]]
+            if rows:
+                mode = "like"
+                matched_term = ""
+                for term in tokens:
+                    if any(term.lower() in (r["title"] or "").lower() or term.lower() in (r["content"] or "").lower()
+                           for r in rows[:1]):
+                        matched_term = term
+                        break
+        if len(tokens) > 1 and rows:
+            # Long natural-language queries: keep the pages that best overlap the
+            # prompt instead of returning every page that matched one stop word.
+            cov = []
+            for idx_r, r in enumerate(rows):
+                hay = ((r.get("title") or "") + " " + (r.get("content") or "") + " " +
+                       (r.get("summary") or "") + " " + (r.get("tags") or "")).lower()
+                hits = sum(1 for t in tokens[:8] if t.lower() in hay)
+                cov.append((hits, -idx_r, r))
+            best_hits = max(c[0] for c in cov) if cov else 0
+            if best_hits >= 2:
+                cutoff = max(2, (best_hits + 1) // 2)
+                cov = sorted([c for c in cov if c[0] >= cutoff], key=lambda c: (-c[0], -c[1]))
+                rows = [c[2] for c in cov[:limit]]
         results = []
         ql = q.lower()
         for r in rows:
             plain = strip_markdown(r["content"], 0)
             idx = plain.lower().find(ql)
+            if idx < 0 and ql not in (r["title"] or "").lower():
+                probe = matched_term if matched_term and matched_term.lower() != ql else ""
+                if not probe:
+                    for term in tokens:
+                        if term.lower() in plain.lower() or term.lower() in (r["title"] or "").lower():
+                            probe = term
+                            break
+                if probe:
+                    idx = plain.lower().find(probe.lower())
             if idx < 0:
                 snippet = plain[:120] + ("…" if len(plain) > 120 else "")
             else:
                 start = max(0, idx - 40)
-                snippet = ("…" if start else "") + plain[start:start + 140] + "…"
+                snippet = ("…" if start else "") + plain[start:start + 140] + ("…" if start + 140 < len(plain) else "")
             results.append({
                 "slug": r["slug"], "title": r["title"], "snippet": snippet,
+                "url": "/wiki/" + r["slug"],
                 "category": r["category"], "tags": [t.strip() for t in (r["tags"] or "").split(",") if t.strip()],
                 "updated_at": r["updated_at"], "current_rev": r["current_rev"],
+                "source": "zWiki-LF",
             })
-        return {"query": q, "results": results, "total": len(results)}
+        return {"query": q, "results": results, "total": len(results),
+                "mode": mode, "source": "zWiki-LF"}
 
     # --------------------------------------------------------- submissions
     def submit(self, title: str, content: str, source: str = "lingofuse", author: str = "",
@@ -869,8 +976,11 @@ class WikiService:
         default_reviewer = "Demo Reviewer" if demo_lang == "en" else "演示审核员"
 
         if reset:
-            for table in ("activity", "submissions", "revisions", "pages"):
-                self.store.execute("DELETE FROM %s" % table)
+            for table in ("activity", "submissions", "revisions", "pages", "doc_sources", "import_jobs"):
+                try:
+                    self.store.execute("DELETE FROM %s" % table)
+                except Exception:  # noqa: BLE001
+                    pass
             try:
                 self.store.execute("DELETE FROM sqlite_sequence")
             except Exception:  # noqa: BLE001

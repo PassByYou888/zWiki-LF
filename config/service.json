@@ -1,7 +1,7 @@
 {
   "app": "Wiki",
   "endpoint": "ipc:wiki",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "host": "0.0.0.0",
   "port": 8790,
   "web_title": "zWiki-LF",
@@ -30,5 +30,9 @@
     "auto_push": false,
     "wiki_url": "",
     "category": "z-agenthub"
+  },
+  "convert": {
+    "markitdown_paths": [],
+    "roots": []
   }
 }

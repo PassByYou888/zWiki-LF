@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 SERVICE_APP_NAME = "Wiki"
 SERVICE_DESCRIPTION = "zWiki-LF wiki system (web UI + revisions + external submission queue)"
 DEFAULT_ENDPOINT = "ipc:wiki"
-DEFAULT_VERSION = "0.7.0"
+DEFAULT_VERSION = "0.8.0"
 SERVICE_NAME = "zWiki-LF"
 
 API_INFO = "wiki.info"
@@ -88,6 +88,14 @@ DEFAULT_AGENTHUB = {
     "timeout_s": 8,
 }
 
+# Document conversion / one-click import (Word, PDF, PPT, Excel, HTML, ... -> Markdown).
+DEFAULT_CONVERT = {
+    # Extra Python package paths that contain MarkItDown (env ZWIKI_MARKITDOWN_PATH also works).
+    "markitdown_paths": [],
+    # Extra server / network-share roots offered as one-click presets in the import center.
+    "roots": [],
+}
+
 DEFAULT_RAG = {
     # Empty base_url = standalone Wiki (no RAG required). When set, e.g.
     # "http://127.0.0.1:19200", the Wiki can cooperate with Z-AgentHub RAG/Weaver.
@@ -136,6 +144,8 @@ def default_config() -> Dict[str, Any]:
         "mcp": dict(DEFAULT_MCP),
         # Z-AgentHub MCP endpoint for the front-end maintenance console
         "agenthub": dict(DEFAULT_AGENTHUB),
+        # Document conversion / bulk import settings
+        "convert": dict(DEFAULT_CONVERT),
     }
 
 

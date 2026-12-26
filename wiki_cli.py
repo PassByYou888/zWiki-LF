@@ -23,7 +23,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "src")
@@ -142,6 +144,19 @@ def main(argv=None) -> int:
     p.add_argument("file")
     p.add_argument("--actor", default="cli-import")
 
+    p = sub.add_parser("import-docs", help="convert documents (Word/PDF/PPT/Excel/HTML...) into Wiki pages")
+    p.add_argument("roots", nargs="+", help="one or more files, folders, drive roots or UNC shares")
+    p.add_argument("--mode", default="publish", choices=["publish", "review"], help="publish directly or submit to review queue")
+    p.add_argument("--category", default="docs")
+    p.add_argument("--tags", default="")
+    p.add_argument("--exts", default="", help="comma separated extensions, e.g. .docx,.pdf,.pptx")
+    p.add_argument("--no-recursive", action="store_true")
+    p.add_argument("--max-files", type=int, default=2000)
+    p.add_argument("--max-file-mb", type=float, default=25)
+    p.add_argument("--author", default="cli-doc-import")
+    p.add_argument("--timeout", type=float, default=0, help="wait timeout seconds (0 = wait until done)")
+    p.add_argument("--json", action="store_true")
+
     args = ap.parse_args(argv)
 
     from zwikilf import config as cfgmod
@@ -258,6 +273,24 @@ def main(argv=None) -> int:
             with open(args.file, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
             print(json.dumps(svc.import_data(data, actor=args.actor), ensure_ascii=False))
+        elif args.cmd == "import-docs":
+            exts = [e.strip() for e in re.split(r"[,，;；\s]+", args.exts or "") if e.strip()] or None
+            job = svc.docs.create_job(
+                roots=args.roots, mode=args.mode, category=args.category, tags=args.tags,
+                include_exts=exts, recursive=not args.no_recursive,
+                max_files=args.max_files, max_file_mb=args.max_file_mb, author=args.author)
+            job_id = int(job["id"])
+            if args.timeout and args.timeout > 0:
+                job = svc.docs.wait_job(job_id, timeout=args.timeout)
+            else:
+                while True:
+                    job = svc.docs.get_job(job_id)
+                    if job.get("status") not in ("queued", "running"):
+                        break
+                    time.sleep(0.4)
+            print(json.dumps(job, ensure_ascii=False, indent=2))
+            if job.get("status") == "failed":
+                return 1
         elif args.cmd == "demo":
             demo_lang = "en" if str(args.lang or "").strip().lower().startswith("en") else "zh-CN"
             if args.action == "status":

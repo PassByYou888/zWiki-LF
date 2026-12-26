@@ -84,6 +84,45 @@ CREATE TABLE IF NOT EXISTS activity (
     detail TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_activity_ts ON activity(id DESC);
+CREATE TABLE IF NOT EXISTS doc_sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    root TEXT NOT NULL DEFAULT '',
+    path TEXT NOT NULL UNIQUE,
+    filename TEXT NOT NULL DEFAULT '',
+    ext TEXT NOT NULL DEFAULT '',
+    size INTEGER NOT NULL DEFAULT 0,
+    mtime INTEGER NOT NULL DEFAULT 0,
+    sha256 TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    converter TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    page_slug TEXT NOT NULL DEFAULT '',
+    page_title TEXT NOT NULL DEFAULT '',
+    page_rev INTEGER NOT NULL DEFAULT 0,
+    job_id INTEGER NOT NULL DEFAULT 0,
+    relative_path TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_doc_sources_status ON doc_sources(status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_doc_sources_sha ON doc_sources(sha256);
+CREATE TABLE IF NOT EXISTS import_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    status TEXT NOT NULL DEFAULT 'queued',
+    roots_json TEXT NOT NULL DEFAULT '[]',
+    options_json TEXT NOT NULL DEFAULT '{}',
+    total INTEGER NOT NULL DEFAULT 0,
+    scanned INTEGER NOT NULL DEFAULT 0,
+    imported INTEGER NOT NULL DEFAULT 0,
+    updated INTEGER NOT NULL DEFAULT 0,
+    skipped INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    current TEXT NOT NULL DEFAULT '',
+    message TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT '',
+    started_at TEXT NOT NULL DEFAULT '',
+    finished_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_import_jobs_status ON import_jobs(status, id DESC);
 """
 
 
@@ -92,6 +131,7 @@ class WikiStore:
         self.db_path = db_path
         os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
         self._lock = threading.RLock()
+        self.fts_enabled = False
         self.init_schema()
 
     def conn(self) -> sqlite3.Connection:
@@ -110,9 +150,38 @@ class WikiStore:
             c = self.conn()
             try:
                 c.executescript(SCHEMA)
+                self._init_fts(c)
                 c.commit()
             finally:
                 c.close()
+
+    def _init_fts(self, c: sqlite3.Connection) -> None:
+        """Create a trigram FTS5 index for fast substring search (best effort)."""
+        try:
+            c.execute(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5("
+                "title, content, summary, tags, content='pages', content_rowid='id', tokenize='trigram')")
+            c.execute(
+                "CREATE TRIGGER IF NOT EXISTS pages_fts_ai AFTER INSERT ON pages BEGIN "
+                "INSERT INTO pages_fts(rowid, title, content, summary, tags) "
+                "VALUES (new.id, new.title, new.content, new.summary, new.tags); END")
+            c.execute(
+                "CREATE TRIGGER IF NOT EXISTS pages_fts_ad AFTER DELETE ON pages BEGIN "
+                "INSERT INTO pages_fts(pages_fts, rowid, title, content, summary, tags) "
+                "VALUES ('delete', old.id, old.title, old.content, old.summary, old.tags); END")
+            c.execute(
+                "CREATE TRIGGER IF NOT EXISTS pages_fts_au AFTER UPDATE ON pages BEGIN "
+                "INSERT INTO pages_fts(pages_fts, rowid, title, content, summary, tags) "
+                "VALUES ('delete', old.id, old.title, old.content, old.summary, old.tags); "
+                "INSERT INTO pages_fts(rowid, title, content, summary, tags) "
+                "VALUES (new.id, new.title, new.content, new.summary, new.tags); END")
+            n_pages = c.execute("SELECT COUNT(*) FROM pages").fetchone()[0]
+            n_fts = c.execute("SELECT COUNT(*) FROM pages_fts").fetchone()[0]
+            if int(n_pages) != int(n_fts):
+                c.execute("INSERT INTO pages_fts(pages_fts) VALUES('rebuild')")
+            self.fts_enabled = True
+        except Exception:  # noqa: BLE001 - SQLite build may lack FTS5/trigram
+            self.fts_enabled = False
 
     # ------------------------------------------------------------- helpers
     @staticmethod
