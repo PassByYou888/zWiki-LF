@@ -30,6 +30,10 @@ The LingoFuse native runtime (`LingoFuse64.dll`, `z_ipc_64.dll`, `mimalloc64.dll
 - `allow_direct_put` — reserved key kept in `service.json` for forward compatibility; direct `wiki.put` is governed by `admin_token` only.
 - `demo_on_start` — `""` (off), `"append"` (add demo data on start, keep existing pages) or `"reset"` (replace all content with the demo dataset on start).
 - `rag` — optional Z-AgentHub RAG collaboration: `base_url` (empty = standalone), `token` (Bearer token or `env:NAME`), `timeout_s` (default 8), `auto_push` (default false), `wiki_url` (optional link base written into RAG page metadata), `category` (default `z-agenthub`). See `docs/INTEGRATION_RAG.md`.
+- `mcp` — native MCP server (v0.4): `http_enabled` (default true, mounts `POST /mcp`), `token` (empty = open local mode; supports `env:NAME`; checked as `Authorization: Bearer` or `X-MCP-Token`), `server_name` (default `zwiki-lf-mcp`), `allow_writes` (default true; false returns `FORBIDDEN` for write tools), `max_body_bytes` (default 8388608).
+- `agenthub` — optional Z-AgentHub MCP binding: `base_url` (empty = not connected; if empty and `rag.base_url` is set, it reuses the RAG address), `token`, `timeout_s` (default 8). The browser console proxies through the server and never receives the token.
+
+Environment note: `ZWIKI_LF_SKIP_LOCAL=1` skips `config/service.local.json` (used by tests and screenshot runs so an explicit config file stays isolated).
 
 `config/service.local.json` (ignored by Git) overrides any of the above on one machine, typically `data_dir` and `log_dir`. When absent, data goes to `data\wiki.db` and logs to `logs\` inside the repository.
 
@@ -52,7 +56,8 @@ Command line switches of `wiki_lf_service.py`:
 - `--demo` — add the built-in Chinese demo data on start (keeps existing pages/submissions, only adds what is missing).
 - `--demo-reset` — replace the wiki content with the built-in Chinese demo data on start (wipes current pages, revisions and submissions).
 - `--info`, `--health` — print service info / health and exit.
-- `--selftest` — offline self test of the core, web app and the RAG bridge (mock Hub on 127.0.0.1, 54 checks; should print `SELFTEST OK passed=54/54`).
+- `--selftest` — offline self test of the core, web app, RAG bridge and MCP core (102 checks; should print `SELFTEST OK passed=102/102`).
+- `wiki_mcp.py` — MCP entry: `--stdio` (newline-delimited JSON-RPC 2.0), `--info`, `--list-tools`, `--config <path>`, `--server-name <name>`.
 
 Verification:
 
@@ -103,6 +108,19 @@ python wiki_cli.py demo reset     # reset to demo data only
    Expected last line: `RAG COOPERATION DEMO OK passed=10/10`.
    Without a configured RAG, leave `rag.base_url` empty: the Wiki works standalone and shows 「独立运行」.
 
+### MCP and Z-AgentHub binding check (v0.4)
+
+1. Start zWiki-LF (web + MCP) on `http://127.0.0.1:8790` with demo data: `python wiki_lf_service.py --demo-reset`.
+2. Open `http://127.0.0.1:8790/console` — the local MCP card shows 21 tools (HTTP + stdio); open `http://127.0.0.1:8790/submit` for the structured external submission page.
+3. Start Z-AgentHub **after** zWiki is ready, using `integrations/z-agenthub/z_agenthub.zwiki.json` (example port `19261`, token `zah-demo-token`). The Hub registers external MCP only at startup and does not retry; restart the Hub if zWiki was started later.
+4. Check `GET /api/health` / `GET /api/mcp/status?force=1`: expected `hub.connected=true`, `hub.tool_count=42`, `wiki_tools=21`.
+5. To make `/console` default to Hub tools, put `agenthub.base_url` and `agenthub.token` in `config/service.local.json` (or set `agenthub` in your config file).
+6. One-command real two-process check:
+   ```powershell
+   python scripts\test_mcp_agenthub.py --workdir <tmp-dir> --agenthub-dir <path-to-Z-AgentHub>
+   ```
+   Expected last line: `MCP AGENTHUB E2E OK passed=35/35`.
+
 ### Phone access (same Wi-Fi)
 
 1. Start the service; the log prints `local: http://127.0.0.1:8790/` and `phone / LAN access: http://<LAN-IP>:8790/`.
@@ -135,14 +153,16 @@ The script copies `clients\pascal\Wiki*.pas` + `WikiDemo.Kit.pas` + LingoFuse bi
 
 - `wiki_lf_service.py` — service entry (LingoFuse App `Wiki` + optional web UI).
 - `wiki_cli.py` — command line client for the core: `list`, `get`, `search`, `put`, `submit`, `ingest`, `submissions`, `review`, `history`, `diff`, `stats`, `recent`, `export`, `import`, `serve`, `demo`, `rag`.
-- `src/zwikilf/` — `config.py` (incl. LAN address detection and `rag` settings), `proto.py`, `store.py` (SQLite schema), `markdown_view.py` (markdown-it-py + wikilinks), `demo_data.py` (built-in Chinese demo data), `ragbridge.py` (optional Z-AgentHub RAG/Weaver client), `service.py` (business logic + demo loader + RAG hooks), `lfbridge.py` (LingoFuse exposure, 24 APIs), `web.py` (Flask app + `/api/demo` + `/api/rag*` + manifest), `__init__.py`.
-- `web/` — `templates/*.html` (12 Jinja templates including `base`, `404`, `error`) and `static/wiki.css` (with phone responsive rules), `static/wiki.js`, `static/icon.svg`.
+- `src/zwikilf/` — `config.py` (incl. LAN address detection, `mcp`, `agenthub` and `rag` settings), `proto.py`, `store.py` (SQLite schema), `markdown_view.py` (markdown-it-py + wikilinks), `demo_data.py` (built-in Chinese demo data), `ragbridge.py` (optional Z-AgentHub RAG/Weaver client), `mcp.py` (native MCP core, 21 tools, HTTP + stdio), `agenthub_mcp.py` (Z-AgentHub MCP client + result normalization), `service.py` (business logic + demo loader + RAG hooks), `lfbridge.py` (LingoFuse exposure, 24 APIs), `web.py` (Flask app + `/mcp` + `/api/mcp/*` + `/api/agenthub/*` + `/api/demo` + `/api/rag*` + manifest), `__init__.py`.
+- `wiki_mcp.py` — MCP stdio / `--info` / `--list-tools` entry.
+- `web/` — `templates/*.html` (14 Jinja templates including `console`, `submit`, `base`, `404`, `error`) and `static/wiki.css` (v0.4 token system + phone rules), `static/wiki.js`, `static/icon.svg`.
 - `clients/pascal/` — Pascal client library (see `docs/PASCAL_CLIENT.md`).
 - `demos/pascal/` — three LCL demos (1710 Studio, 1711 Submitter, 1712 Review), build script, screenshots, README and LEDGER.
 - `tests/lf_client_smoke.py` — 21-check LingoFuse smoke test.
-- `scripts/` — `start_service.ps1`, `stop_service.ps1`, `demo_rag_cooperation.py` (joint HTTP loop demo).
-- `docs/` — `API.md`, `PASCAL_CLIENT.md`, `BUILD_AND_RUN.md`, `WORKFLOW.md`, `INTEGRATION_RAG.md`.
-- `screenshots/web/` — 26 Web UI screenshots (20 from v0.2: 13 desktop incl. demo data + 7 phone at 390×844 @2x; 6 from v0.3 RAG cooperation: 5 desktop + 1 phone).
+- `scripts/` — `start_service.ps1`, `stop_service.ps1`, `demo_rag_cooperation.py` (joint HTTP loop demo), `test_mcp_agenthub.py` (35-check real zWiki + Z-AgentHub e2e).
+- `integrations/z-agenthub/` — Hub config example and binding notes.
+- `docs/` — `API.md`, `PASCAL_CLIENT.md`, `BUILD_AND_RUN.md`, `WORKFLOW.md`, `INTEGRATION_RAG.md`, `MCP_API.md`, `PRODUCT.md`, `DESIGN.md`, `UI_DESIGN.md`, `verification.md`.
+- `screenshots/web/` — 37 real Web UI screenshots (v0.2 20, v0.3 6, v0.4 11).
 - `config/`, `requirements/`, `deploy/` (local DLLs, ignored), `LICENSES/`, `THIRD_PARTY_NOTICES.md`, `LICENSE`, `llms.txt`.
 
 ## 7. Minimal end-to-end check from the CLI

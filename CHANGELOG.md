@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.4.0 — 2026-12-26
+
+Native MCP on the backend, a browser console and external submission page wired to MCP, and a two-way Z-AgentHub binding.
+
+### Added
+
+- `src/zwikilf/mcp.py` — `WikiMCPCore` exposing 21 tools (13 read-only + 8 write) over JSON-RPC 2.0 / MCP `2025-06-18`: Streamable HTTP `POST /mcp` (Bearer or `X-MCP-Token`, 8 MiB body limit, 401 + `-32001` on auth failure) and `stdio_main()`; supports `initialize`, `notifications/*`, `ping`, `tools/list`, `tools/call`, `resources/list`, `prompts/list` and JSON-RPC batches.
+- `wiki_mcp.py` — CLI entry: `--stdio`, `--info`, `--list-tools`, `--config`.
+- `src/zwikilf/agenthub_mcp.py` — Hub MCP client (`initialize` / `list_tools` / `call_tool` / `status`) plus `normalize_mcp_tool_result()` that unwraps the Hub's `{"ok":true,"result":"<JSON>"}` envelope and normalizes string errors.
+- Configuration: `mcp` (`http_enabled`, `token`, `server_name`, `allow_writes`, `max_body_bytes`) and `agenthub` (`base_url`, `token`, `timeout_s`) settings in `config/service.json`, `config.py` helpers and `ZWIKI_LF_SKIP_LOCAL=1` to skip the local override file in isolated runs.
+- Web routes: `GET/POST /submit`, `/console`, `GET /api/mcp/status`, `GET /api/mcp/tools`, `POST /api/mcp/local-call`, `GET /api/agenthub/status`, `GET /api/agenthub/tools`, `POST /api/agenthub/call`; `service.info()/health()` now include `mcp` and `agenthub` blocks; protected-page writes from source `mcp` are tracked.
+- Templates `console.html` (MCP tool panel with Hub/local switch, filter, schema, JSON args, call, duration, copy and error state) and `submit.html` (structured external submission with live preview and MCP examples); base navigation adds 维护台 and 外部提交.
+- Full UI refresh in `web/static/wiki.css` and `wiki.js`: three-layer semantic tokens, light/dark themes, focus-visible rings, disabled/loading states, mobile rules (wrapping nav, 64px spacing, 300px body editor, scroll list only) and confirmation dialogs.
+- `integrations/z-agenthub/z_agenthub.zwiki.json` + `README.md` — Hub config registering zWiki as an external MCP server (`risk=write`, `timeout_s=30`) and binding instructions.
+- `scripts/test_mcp_agenthub.py` — real two-process e2e (zWiki + Z-AgentHub, isolated ports/data, 35 checks).
+- Docs: `docs/MCP_API.md`, `docs/PRODUCT.md`, `docs/DESIGN.md`, `docs/UI_DESIGN.md`, `docs/verification.md`; updates to `README.md`, `README_en.md`, `docs/API.md`, `docs/BUILD_AND_RUN.md`, `docs/WORKFLOW.md`, `llms.txt`.
+- Screenshots: 11 real Edge CDP captures (`web_19`–`web_23`, `web_25`–`web_27`, `web_m09`–`web_m11`).
+
+### Changed
+
+- `config/service.json` version `0.4.0`; home page now shows an "MCP 与 Z-AgentHub" card; footer and dynamic `/llms.txt` describe the MCP endpoint.
+- Front-end console defaults to Z-AgentHub source when configured and sorts `mcp__zwiki__*` tools first; selecting a tool scrolls only the list container.
+
+### Verified
+
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=102/102` (48 new checks).
+- `python scripts/test_mcp_agenthub.py --workdir <tmp> --agenthub-dir <Z-AgentHub>` → `MCP AGENTHUB E2E OK passed=35/35`; Hub tool count 21 → 42 with 21 `mcp__zwiki__*`.
+- `python tests/lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21`.
+- Screenshots: all 11 `overflow=False` at 1440px desktop and 390×844 @2x phone; review findings fixed (submit textarea height, Hub tool ordering, mobile scroll anchor, mobile nav wrapping, howto list layout).
+
+### Notes
+
+- Existing LingoFuse / HTTP APIs and Pascal clients (1710–1712) are unchanged.
+- Start zWiki-LF before Z-AgentHub: the Hub registers external MCP servers only at startup and does not retry.
+- Web forms and MCP default to open local mode; set `mcp.token` / `submit_token` / `admin_token` or restrict the network before exposing beyond a trusted LAN.
+
 ## v0.3.0 — 2026-12-26
 
 Optional cooperation with the Z-AgentHub RAG / Weaver subsystem; both services still run fully standalone.

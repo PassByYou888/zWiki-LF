@@ -1,12 +1,22 @@
 # zWiki-LF
 
-**A wiki information system for the Z-series and the Pascal ecosystem (server + phone-friendly): edit pages in the browser and get a diffable revision on every save; external tool streams (crawlers, remote scripts, other LingoFuse services, Pascal clients) submit items over LingoFuse into a review queue where a human approves or rejects them. A built-in Chinese demo dataset lets you see a full wiki in one click.**
+**A wiki information system for the Z-series and the Pascal ecosystem (server + phone-friendly): edit pages in the browser and get a diffable revision on every save; the backend server exposes native MCP (Streamable HTTP + stdio, 21 tools) and the front-end console/submit pages can call MCP through Z-AgentHub; external tool streams (crawlers, remote scripts, other LingoFuse services, Pascal clients) submit items over LingoFuse / HTTP / MCP into a review queue where a human approves or rejects them. A built-in Chinese demo dataset lets you see a full wiki in one click.**
 
-zWiki-LF is a standalone repository in the z series. The server is a long-running Python process (App `Wiki`, endpoint `ipc:wiki`) with an embedded Flask web UI and an SQLite store. It listens on `0.0.0.0:8790` by default: open `http://127.0.0.1:8790/` on this machine, or `http://<LAN-IP>:8790/` from a phone on the same Wi-Fi to browse and search. It exposes 24 LingoFuse APIs plus a set of HTTP JSON APIs: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`, `wiki.history`, `wiki.diff`, `wiki.stats`, `wiki.recent`, `wiki.demo`, `wiki.rag_status`, `wiki.rag_sync`, `wiki.rag_search`, `wiki.rag_ask`.
+zWiki-LF is a standalone repository in the z series. The server is a long-running Python process (App `Wiki`, endpoint `ipc:wiki`) with an embedded Flask web UI and an SQLite store. It listens on `0.0.0.0:8790` by default: open `http://127.0.0.1:8790/` on this machine, or `http://<LAN-IP>:8790/` from a phone on the same Wi-Fi to browse and search. It exposes 24 LingoFuse APIs, 21 MCP tools (`POST /mcp` and `python wiki_mcp.py --stdio`) plus a set of HTTP JSON APIs: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`, `wiki.history`, `wiki.diff`, `wiki.stats`, `wiki.recent`, `wiki.demo`, `wiki.rag_status`, `wiki.rag_sync`, `wiki.rag_search`, `wiki.rag_ask`.
 
 The content editing system has three layers: **pages** (title, slug, Markdown body, summary, category, tags, protection flag), **revisions** (every save appends `rN`; history list, unified diff between any two revisions, revert as a new revision) and the **review queue** (external submissions enter as `pending`; approval creates a page or appends/replaces into an existing page per `attach_mode`; rejection only closes the row). Every write is recorded in the activity stream, visible on the web "recent changes" page, through `wiki.recent` and in the Pascal review workbench.
 
 The protocol is language-neutral: the server returns a uniform JSON envelope; the Pascal client consists of 7 `Wiki.*.pas` units and ships with 3 real Lazarus/LCL GUI demos: 1710 desktop studio, 1711 external submission desk and 1712 review workbench. Adding C++, Go, Rust, C# and other languages later only requires implementing the same JSON envelope.
+
+## New in v0.4: native MCP server + console + Z-AgentHub binding
+
+- **Backend MCP server**: `src/zwikilf/mcp.py` exposes 21 tools (13 read-only + 8 write), over Streamable HTTP `POST /mcp` (protocol `2025-06-18`, Bearer / `X-MCP-Token` auth, 8 MiB body limit) and stdio `python wiki_mcp.py --stdio`; supports `initialize`, `ping`, `tools/list`, `tools/call`, `notifications/*`, `resources/list`, `prompts/list` and JSON-RPC batches.
+- **Console `/console`**: switch between "Z-AgentHub tools" and "local Wiki MCP", filter tools, inspect schemas, edit JSON arguments, call, view result JSON with duration, error states and copy. The browser never sees tokens; the server proxies Hub `/mcp`.
+- **External submission `/submit`**: structured form (source tool, author, title, category, tags, URL, dedupe key, summary, target slug, attach mode, Markdown body), live preview and MCP examples; submitting redirects to the review detail.
+- **Z-AgentHub binding**: `integrations/z-agenthub/z_agenthub.zwiki.json` registers zWiki under `sources.mcp_servers`; after Hub starts it discovers 21 `mcp__zwiki__*` tools (total 21 → 42), callable through the Hub, while the Wiki console can call other Hub tools.
+- **Standalone or combined**: with `agenthub.base_url` / `rag.base_url` empty, local MCP, page editing, demo data and phone access work normally; configured, they cooperate with Z-AgentHub MCP / RAG.
+- **UI rebuild**: three-layer semantic tokens, light/dark themes, 640px mobile layout (wrapping nav, single-column tool panel, 300px body textarea), complete empty/loading/success/error states; see `docs/DESIGN.md` and `docs/UI_DESIGN.md`.
+- **Tests & docs**: `--selftest` 54 → **102/102 PASS**; real two-service e2e `scripts/test_mcp_agenthub.py` **35/35 PASS**; LingoFuse smoke stays **21/21 PASS**; new `docs/MCP_API.md`, `docs/PRODUCT.md`, `docs/DESIGN.md`, `docs/UI_DESIGN.md`, `docs/verification.md` and 11 real screenshots.
 
 ## New in v0.3: cooperation with Z-AgentHub RAG / Weaver
 
@@ -36,7 +46,11 @@ zWiki-LF and Z-AgentHub's RAG subsystem are two services that **run independentl
 
 All numbers below come from real runs on a single Windows x64 machine on 2026-12-26:
 
-- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=54/54`: the 36 v0.2 checks plus 18 RAG cooperation checks (standalone detection, connection status, Weaver sync, search, ask, single-page push, auto push, offline isolation, auth error mapping, upstream 500 → `INTERNAL`, `/api/rag*`, home card, empty-query validation).
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=102/102`: v0.4 adds 48 checks on top of the previous 54 (MCP HTTP/stdio protocol, auth and error codes, 21 tools read/write and errors, `/api/mcp/*` and `/api/agenthub/*`, `/console` and `/submit`, Hub result unwrapping and error normalization).
+- `python scripts\test_mcp_agenthub.py --workdir <tmp> --agenthub-dir <Z-AgentHub>` → `MCP AGENTHUB E2E OK passed=35/35`: real zWiki + real Z-AgentHub, covering HTTP / stdio, Hub auto-registration (42 tools incl. 21 `mcp__zwiki__*`), calling `wiki_search` and `wiki_submit` through the Hub, and the `/console` / `/submit` pages.
+- `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21` (all existing 24 LingoFuse APIs remain compatible).
+- v0.4 screenshots: 11 real Edge CDP captures (console light/dark via Hub, local call, error state, filled submit page, home, review queue/detail, phone console/submit/home); desktop 1440px and phone 390px all `overflow=False`, saved in `screenshots\web\`.
+- v0.3 records kept: `--selftest` 54/54, `lf_client_smoke.py` 21/21, `scripts\demo_rag_cooperation.py` 10/10 (see v0.3 section and `docs\INTEGRATION_RAG.md`).
 - `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21` (v0.2's 19 checks + `wiki.rag_status` standalone detection + `wiki.rag_search` returning `INVALID_ARGUMENT` when RAG is not configured; v0.3 leaves old API behaviour unchanged and the Pascal protocol compatible).
 - **Real two-service cooperation (v0.3)**: with zWiki-LF and Z-AgentHub Hub running side by side from separate configs, `scripts\demo_rag_cooperation.py` → `RAG COOPERATION DEMO OK passed=10/10`; after clearing RAG a full Weaver sync reported `total=13 ingested=13 unchanged=0 failed=0`, `13` documents / `63` chunks, RAG search hit `wiki:` sources, Weaver wrote back into the review queue. On a real LingoFuse endpoint, `wiki.rag_status`, `wiki.rag_sync` (no token → `FORBIDDEN`; with token single-page push → `unchanged`) and `wiki.rag_search` all passed. With no Q&A model backend running, `wiki.rag_ask` returns a structured `INTERNAL` error (no crash, other APIs unaffected); the ask path passes against the mock Hub. Details in section 7 of `docs\INTEGRATION_RAG.md`.
 - v0.2 records kept: `--demo-reset` start gave `pages_created=11 skipped=0 revisions=16 submissions=6 reviewed=4 -> mode=demo`; `/api/health` returned `demo_mode=demo pages=13 pending=2 revisions=18`; Edge CDP phone emulation (390×844 @2x) reported no horizontal overflow on home/article/search; 20 v0.2 screenshots live in `screenshots\web\`.
@@ -295,6 +309,38 @@ Screenshots are in three groups: Lazarus/FPC GUI demos, desktop web UI (v0.2 dem
 **v0.3 phone RAG cooperation home** — 390×844 @2x phone viewport: the demo-data card and the connected "Z-AgentHub RAG 协同" card stack vertically with no horizontal overflow; browsing and search continue on the phone.
 
 ![zWiki-LF v0.3 RAG connected mobile](screenshots/web/web_m08_rag_home_connected.png)
+
+**v0.4 console (light)** — `/console` calls `mcp__zwiki__wiki_search` through Z-AgentHub; status cards show 21 local MCP tools, 42 Hub tools (21 Wiki), standalone RAG and demo data.
+
+![zWiki-LF v0.4 MCP console light](screenshots/web/web_19_mcp_console_light.png)
+
+**v0.4 console (dark)** — the same console in dark theme.
+
+![zWiki-LF v0.4 MCP console dark](screenshots/web/web_20_mcp_console_dark.png)
+
+**v0.4 console error state** — calling `wiki_get_page` without a required argument shows `INVALID_ARGUMENT: slug is required` with red error JSON.
+
+![zWiki-LF v0.4 MCP error state](screenshots/web/web_25_mcp_console_error_state.png)
+
+**v0.4 external submission** — `/submit` filled with source `crawler-demo`, title, tags, Markdown body, live preview and MCP examples.
+
+![zWiki-LF v0.4 MCP submit filled](screenshots/web/web_22_mcp_submit_filled.png)
+
+**v0.4 home (light)** — new "MCP 与 Z-AgentHub" card (21 tools · Hub configured), demo data card and review entry unchanged.
+
+![zWiki-LF v0.4 MCP home light](screenshots/web/web_23_mcp_home_light.png)
+
+**v0.4 phone console** — 390×844 @2x: wrapping nav, single-column status cards, scrollable tool list and source switch.
+
+![zWiki-LF v0.4 MCP console mobile](screenshots/web/web_m09_mcp_console_mobile.png)
+
+**v0.4 phone external submission** — single-column form, full Markdown body with 300px editor and preview.
+
+![zWiki-LF v0.4 MCP submit mobile](screenshots/web/web_m10_mcp_submit_mobile.png)
+
+**v0.4 phone home** — demo data, MCP and Z-AgentHub cards and page directory fit 390px with no horizontal overflow.
+
+![zWiki-LF v0.4 MCP home mobile](screenshots/web/web_m11_mcp_home_mobile.png)
 
 ## About the author
 

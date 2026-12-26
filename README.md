@@ -1,12 +1,22 @@
 # zWiki-LF
 
-**面向 Z 系与 Pascal 生态的 Wiki 信息系统（服务器 + 手机可浏览）：浏览器里编辑内容、每次保存生成可对比的修订记录；外部工具流（爬虫、远程脚本、其它 LingoFuse 服务、Pascal 客户端）通过 LingoFuse 提交条目进入审核队列，由人工批准入库或驳回。内置一套中文演示数据，点一下按钮就能马上跑起来看效果。**
+**面向 Z 系与 Pascal 生态的 Wiki 信息系统（服务器 + 手机可浏览）：浏览器里编辑内容、每次保存生成可对比的修订记录；后台服务器原生提供标准 MCP（Streamable HTTP + stdio，21 个工具），前台维护台与外部提交页也可通过 Z-AgentHub 调用 MCP；外部工具流（爬虫、远程脚本、其它 LingoFuse 服务、Pascal 客户端）通过 LingoFuse / HTTP / MCP 提交条目进入审核队列，由人工批准入库或驳回。内置一套中文演示数据，点一下按钮就能马上跑起来看效果。**
 
-zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`App Wiki`，端点 `ipc:wiki`），内置 Flask Web UI 与 SQLite 存储，默认监听 `0.0.0.0:8790`：本机打开 `http://127.0.0.1:8790/`，同一 Wi-Fi 下的手机打开 `http://<本机局域网 IP>:8790/` 即可浏览与搜索。对外暴露 24 个 LingoFuse API 与一组 HTTP JSON API：`wiki.info`、`wiki.health`、`wiki.ping`、`wiki.bye`、`wiki.shutdown`、`wiki.get`、`wiki.list`、`wiki.search`、`wiki.put`、`wiki.delete`、`wiki.submit`、`wiki.ingest`、`wiki.submissions`、`wiki.submission`、`wiki.review`、`wiki.history`、`wiki.diff`、`wiki.stats`、`wiki.recent`、`wiki.demo`、`wiki.rag_status`、`wiki.rag_sync`、`wiki.rag_search`、`wiki.rag_ask`。
+zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`App Wiki`，端点 `ipc:wiki`），内置 Flask Web UI 与 SQLite 存储，默认监听 `0.0.0.0:8790`：本机打开 `http://127.0.0.1:8790/`，同一 Wi-Fi 下的手机打开 `http://<本机局域网 IP>:8790/` 即可浏览与搜索。对外暴露 24 个 LingoFuse API、21 个 MCP 工具（`POST /mcp` 与 `python wiki_mcp.py --stdio`）与一组 HTTP JSON API：`wiki.info`、`wiki.health`、`wiki.ping`、`wiki.bye`、`wiki.shutdown`、`wiki.get`、`wiki.list`、`wiki.search`、`wiki.put`、`wiki.delete`、`wiki.submit`、`wiki.ingest`、`wiki.submissions`、`wiki.submission`、`wiki.review`、`wiki.history`、`wiki.diff`、`wiki.stats`、`wiki.recent`、`wiki.demo`、`wiki.rag_status`、`wiki.rag_sync`、`wiki.rag_search`、`wiki.rag_ask`。
 
 内容的编辑改造体系由三层组成：**页面**（标题、slug、Markdown 正文、摘要、分类、标签、保护标记）、**修订**（每次保存追加一条 `rN`，支持历史列表、任意两版 unified diff、回退生成新修订）与**审核队列**（外部提交先进入 `pending`，批准后新建页面或按 `attach_mode` 追加/替换到既有页面，驳回只改状态不动页面）。所有写操作记录在活动流，可在 Web 的「最近更改」、`wiki.recent` 与 Pascal 审核工作台中回溯。
 
 协议与语言无关：服务端返回统一 JSON envelope，Pascal 客户端由 7 个 `Wiki.*.pas` 单元组成，并附带 3 个真实运行的 Lazarus/LCL 图形 Demo：1710 桌面工作台、1711 外部工具流提交台、1712 审核工作台。后续接入 C++、Go、Rust、C# 等语言时，只需实现同一套 JSON envelope 即可。
+
+## v0.4 新增：后台原生 MCP + 前台维护台 + Z-AgentHub 双向绑定
+
+- **后台 MCP 服务器**：`src/zwikilf/mcp.py` 提供 21 个工具（13 个只读 + 8 个写工具），同时支持 Streamable HTTP `POST /mcp`（协议 `2025-06-18`，Bearer / `X-MCP-Token` 鉴权，8 MiB 请求上限）与 stdio `python wiki_mcp.py --stdio`；支持 `initialize`、`ping`、`tools/list`、`tools/call`、`notifications/*`、`resources/list`、`prompts/list` 与批量请求。
+- **前台维护台 `/console`**：可切换「Z-AgentHub 工具 / 本机 Wiki MCP」，支持工具筛选、schema 查看、JSON 参数、调用、结果 JSON 与耗时展示、错误态与一键复制；浏览器不接触任何令牌，由后端代理调用 Hub `/mcp`。
+- **外部提交页 `/submit`**：结构化表单（来源工具名、提交者、标题、分类、标签、原始链接、去重键、摘要、目标页面、入库方式、Markdown 正文）+ 实时预览 + MCP 调用示例，提交后跳转审核详情。
+- **Z-AgentHub 绑定**：`integrations/z-agenthub/z_agenthub.zwiki.json` 把 zWiki 登记为 `sources.mcp_servers`；Hub 启动后自动发现 21 个 `mcp__zwiki__*` 工具（总数 21 → 42），可经 Hub 调用 Wiki 工具，也可由 Wiki 维护台调用 Hub 其他工具。
+- **独立或组合运行**：不配置 `agenthub.base_url` / `rag.base_url` 时，本机 MCP、页面维护、演示数据与手机端照常工作；配置后与 Z-AgentHub MCP / RAG 组合运行。
+- **UI 重构**：三层语义 token、浅深主题、移动端 640px 布局（导航自动换行、工具面板单列、正文输入 300px）、空/加载/成功/错误态完整；详见 `docs/DESIGN.md` 与 `docs/UI_DESIGN.md`。
+- **测试与文档**：`--selftest` 从 54 增至 **102/102 PASS**；真实双服务端到端 `scripts/test_mcp_agenthub.py` **35/35 PASS**；LingoFuse 冒烟保持 **21/21 PASS**；新增 `docs/MCP_API.md`、`docs/PRODUCT.md`、`docs/DESIGN.md`、`docs/UI_DESIGN.md`、`docs/verification.md` 与 11 张真实截图。
 
 ## v0.3 新增：与 Z-AgentHub RAG / Weaver 相辅相成
 
@@ -36,7 +46,11 @@ zWiki-LF 与 Z-AgentHub 的 RAG 子系统是两套**可各自独立运行、也�
 
 以下数字均来自 2026-12-26 在单台 Windows x64 机器上的真实运行：
 
-- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=54/54`：在 v0.2 的 36 项之外新增 RAG 协同 18 项（独立运行判定、连接状态、Weaver 同步、检索、问答、单页推送、自动推送、离线隔离、鉴权错误映射、上游 500 → `INTERNAL`、`/api/rag*`、首页卡片、空查询校验）。
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=102/102`：v0.4 在原有 54 项之外新增 48 项（MCP HTTP/stdio 协议、鉴权与错误码、21 个工具读写与错误、`/api/mcp/*` 与 `/api/agenthub/*`、`/console` 与 `/submit`、Hub 结果解包与错误归一化）。
+- `python scripts\test_mcp_agenthub.py --workdir <临时目录> --agenthub-dir <Z-AgentHub 目录>` → `MCP AGENTHUB E2E OK passed=35/35`：真实 zWiki + 真实 Z-AgentHub，覆盖 HTTP / stdio、Hub 自动注册 42 工具（含 21 个 `mcp__zwiki__*`）、经 Hub 调 `wiki_search` 与 `wiki_submit`、前台 `/console` / `/submit`。
+- `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21`（v0.4 保持既有 LingoFuse 24 个 API 兼容）。
+- v0.4 截图：Edge CDP 真实截取 11 张（维护台浅/深色与 Hub 调用、本机调用、错误态、提交页填写、首页、审核队列/详情、手机端维护台/提交/首页），桌面 1440px 与手机 390px 全部 `overflow=False`，保存在 `screenshots\web\`。
+- v0.3 保留记录：`--selftest` 54/54、`lf_client_smoke.py` 21/21、`scripts\demo_rag_cooperation.py` 10/10（详见下文 v0.3 段与 `docs\INTEGRATION_RAG.md`）。
 - `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21`（v0.2 的 19 项 + `wiki.rag_status` 独立运行判定 + 未配置时 `wiki.rag_search` 返回 `INVALID_ARGUMENT`；v0.3 未改动旧 API 行为，Pascal 协议保持兼容）。
 - **真实双服务联调（v0.3）**：同时启动 zWiki-LF 与 Z-AgentHub Hub（各自独立配置）后 `scripts\demo_rag_cooperation.py` → `RAG COOPERATION DEMO OK passed=10/10`；清空 RAG 后 Weaver 全量同步 `total=13 ingested=13 unchanged=0 failed=0`，文档/切块 `13 / 63`，RAG 检索命中 `wiki:` 来源，Weaver 回写审核队列成功；另经真实 LingoFuse 端点验证 `wiki.rag_status`、`wiki.rag_sync`（无令牌 `FORBIDDEN`、有令牌单页推送 `unchanged`）、`wiki.rag_search` 均通过。`wiki.rag_ask` 在问答模型后端未启动时返回结构化 `INTERNAL`（不崩溃、不影响其它 API），mock Hub 下问答链路通过。详见 `docs\INTEGRATION_RAG.md` 第 7 节。
 - v0.2 保留记录：`--demo-reset` 启动后 `pages_created=11 skipped=0 revisions=16 submissions=6 reviewed=4 -> mode=demo`，`/api/health` 返回 `demo_mode=demo pages=13 pending=2 revisions=18`；手机端 Edge CDP 模拟 390×844 @2x 实测首页/文章/搜索无横向溢出；20 张 v0.2 截图保存在 `screenshots\web\`。
@@ -72,12 +86,17 @@ zWiki-LF 与 Z-AgentHub 的 RAG 子系统是两套**可各自独立运行、也�
 3. **打开 Web UI**：本机 `http://127.0.0.1:8790/`；手机与电脑连同一 Wi-Fi，打开启动日志里打印的 `http://<本机局域网 IP>:8790/`；健康检查 `http://127.0.0.1:8790/api/health`。
 4. **演示数据操作**：首页「演示数据」卡片点「加入演示数据」或「使用演示数据（重置）」；命令行 `python wiki_cli.py demo status`、`demo load`、`demo reset`。
 5. **（可选）与 Z-AgentHub RAG 协同**：保持 zWiki-LF 运行，在 Z-AgentHub 开启 `rag.enabled` 并把 `rag.weaver.wiki_base_url` 指向 `http://127.0.0.1:8790`；在 `config\service.local.json` 给 `rag.base_url` 填 Z-AgentHub 地址、`rag.token` 填 Bearer 令牌后重启，本机打开首页看到「Z-AgentHub RAG 协同 · 已连接」，再跑 `python scripts\demo_rag_cooperation.py --hub-token <token>` 验证双向 10 项。不配置 RAG 时 Wiki 独立运行，完全不受影响。详见 `docs\INTEGRATION_RAG.md`。
-6. **自检与冒烟**：
+6. **MCP 与 Z-AgentHub 绑定（v0.4）**：
+   - 后台原生 MCP：`POST http://127.0.0.1:8790/mcp` 或 `python wiki_mcp.py --stdio`；默认免令牌，可在 `config\service.local.json` 设置 `mcp.token`。
+   - 浏览器维护台：打开 `http://127.0.0.1:8790/console`，可切换「Z-AgentHub 工具 / 本机 Wiki MCP」；外部提交页 `http://127.0.0.1:8790/submit`。
+   - 绑定 Z-AgentHub：先启动 zWiki-LF，再用 `integrations\z-agenthub\z_agenthub.zwiki.json` 启动 Hub；Hub 工具数从 21 变为 42（含 21 个 `mcp__zwiki__*`）。在 `config\service.local.json` 设置 `agenthub.base_url` 与 `agenthub.token` 后，维护台默认经 Hub 调用。完整说明见 `docs\MCP_API.md` 与 `integrations\z-agenthub\README.md`。
+7. **自检与冒烟**：
    ```powershell
    python wiki_lf_service.py --selftest
    python tests\lf_client_smoke.py ipc:wiki
+   python scripts\test_mcp_agenthub.py --agenthub-dir <Z-AgentHub 目录>
    ```
-7. **命令行使用**（`wiki_cli.py` 直接读写同一 SQLite 库，无需服务在跑）：
+8. **命令行使用**（`wiki_cli.py` 直接读写同一 SQLite 库，无需服务在跑）：
    ```powershell
    python wiki_cli.py list
    python wiki_cli.py get 首页
@@ -90,7 +109,7 @@ zWiki-LF 与 Z-AgentHub 的 RAG 子系统是两套**可各自独立运行、也�
    python wiki_cli.py demo status
    python wiki_cli.py rag status
    ```
-8. **编译并运行 Pascal Demo**（源码在 `demos\pascal\`）：
+9. **编译并运行 Pascal Demo**（源码在 `demos\pascal\`）：
    ```powershell
    powershell -ExecutionPolicy Bypass -File demos\pascal\build_demo.ps1 -ZCoreDir <dir-with-Z-core-units>
    $env:WIKI_LF_ROOT = (Get-Location).Path
@@ -131,13 +150,16 @@ LingoFuse 调用：`app=Wiki`，端点 `ipc:wiki`，参数为 JSON 对象；响�
 
 - `wiki_lf_service.py` — 服务入口（LingoFuse App `Wiki` + 可选 Flask Web UI），支持 `--web-only`、`--no-web`、`--info`、`--health`、`--selftest`、`--demo`、`--demo-reset`。
 - `wiki_cli.py` — 命令行客户端：`serve`、`list`、`get`、`search`、`put`、`submit`、`ingest`、`submissions`、`review`、`history`、`diff`、`stats`、`recent`、`export`、`import`、`demo`、`rag`。
-- `src\zwikilf\` — `config.py`（含局域网地址探测与 `rag` 配置）、`proto.py`、`store.py`（SQLite 表结构）、`markdown_view.py`（markdown-it-py + wikilink 解析）、`demo_data.py`（内置中文演示数据）、`ragbridge.py`（可选 Z-AgentHub RAG / Weaver 客户端）、`service.py`（业务核心 + 演示数据载入 + RAG 钩子）、`lfbridge.py`（LingoFuse 暴露 24 个 API）、`web.py`（Flask 应用 + manifest + `/api/demo` + `/api/rag*`）。
-- `web\` — 12 个 Jinja 模板（`base`、`index`、`page`、`edit`、`history`、`diff`、`review`、`review_detail`、`search`、`recent`、`404`、`error`）与 `static\wiki.css`（含手机端响应式样式）、`static\wiki.js`、`static\icon.svg`。
+- `src\zwikilf\` — `config.py`（含局域网地址探测、`mcp`、`agenthub` 与 `rag` 配置）、`proto.py`、`store.py`（SQLite 表结构）、`markdown_view.py`（markdown-it-py + wikilink 解析）、`demo_data.py`（内置中文演示数据）、`ragbridge.py`（可选 Z-AgentHub RAG / Weaver 客户端）、`mcp.py`（原生 MCP 核心：HTTP + stdio、21 个工具）、`agenthub_mcp.py`（Z-AgentHub MCP 客户端与结果归一化）、`service.py`（业务核心 + 演示数据载入 + RAG 钩子）、`lfbridge.py`（LingoFuse 暴露 24 个 API）、`web.py`（Flask 应用 + `/mcp` + `/api/mcp/*` + `/api/agenthub/*` + `/api/demo` + `/api/rag*`）。
+- `wiki_mcp.py` — MCP stdio / `--info` / `--list-tools` 入口。
+- `web\` — 14 个 Jinja 模板（`base`、`index`、`console`、`submit`、`page`、`edit`、`history`、`diff`、`review`、`review_detail`、`search`、`recent`、`404`、`error`）与 `static\wiki.css`（v0.4 三层 token 与手机端响应式）、`static\wiki.js`、`static\icon.svg`。
 - `clients\pascal\` — Pascal 客户端库：`Wiki.Types`、`Wiki.Json`、`Wiki.Protocol`、`Wiki.Client`、`Wiki.Facade`、`Wiki.Service.Manager`、`WikiDemo.Kit` 与 `lingofuse_import.pas`、`lingofuse_helper.pas`。
 - `demos\pascal\` — 三个 LCL Demo 源码（1710 / 1711 / 1712）、`build_demo.ps1`、`README.md`、`LEDGER.md`、`screenshots\`。
 - `tests\lf_client_smoke.py` — 21 项 LingoFuse 冒烟。
-- `scripts\` — `start_service.ps1`、`stop_service.ps1`、`demo_rag_cooperation.py`（zWiki × Z-AgentHub RAG 双向联调脚本）。
-- `screenshots\web\` — Web UI 截图（v0.2 的 13 张桌面 + 7 张手机端，以及 v0.3 RAG 协同时的 5 张桌面 + 1 张手机端，共 26 张，见下）。
+- `scripts\` — `start_service.ps1`、`stop_service.ps1`、`demo_rag_cooperation.py`（zWiki × Z-AgentHub RAG 双向联调脚本）、`test_mcp_agenthub.py`（真实 zWiki + 真实 Z-AgentHub 35 项端到端测试）。
+- `integrations\z-agenthub\` — Z-AgentHub 绑定配置示例 `z_agenthub.zwiki.json` 与接入说明。
+- `screenshots\web\` — Web UI 真实截图（v0.2 20 张、v0.3 6 张、v0.4 11 张，共 37 张，见下）。
+- `docs\` — `API.md`、`PASCAL_CLIENT.md`、`BUILD_AND_RUN.md`、`WORKFLOW.md`、`INTEGRATION_RAG.md`、`MCP_API.md`、`PRODUCT.md`、`DESIGN.md`、`UI_DESIGN.md`、`verification.md`。
 - `config\`、`requirements\`、`deploy\`（本地 DLL，忽略提交）、`docs\`、`source-data\`、`LICENSES\`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`llms.txt`、`CHANGELOG.md`。
 
 ## 依赖关系
@@ -295,6 +317,50 @@ LingoFuse 调用：`app=Wiki`，端点 `ipc:wiki`，参数为 JSON 对象；响�
 **v0.3 手机端 RAG 协同首页** — 390×844 @2x 手机视口：演示数据卡片与「Z-AgentHub RAG 协同 · 已连接」卡片依次排列，无横向溢出，手机上可继续浏览与搜索。
 
 ![zWiki-LF v0.3 RAG connected mobile](screenshots/web/web_m08_rag_home_connected.png)
+
+**v0.4 维护台（浅色）** — `/console` 默认经 Z-AgentHub 调用 `mcp__zwiki__wiki_search`：状态卡显示本机 MCP 21 工具、Hub 42 工具（Wiki 21 个）、RAG 独立运行与演示数据；结果区展示来源、耗时与搜索 JSON。
+
+![zWiki-LF v0.4 MCP console light](screenshots/web/web_19_mcp_console_light.png)
+
+**v0.4 维护台（深色）** — 同一维护台在深色主题下的显示，工具列表、schema、JSON 与结果区保持可读。
+
+![zWiki-LF v0.4 MCP console dark](screenshots/web/web_20_mcp_console_dark.png)
+
+**v0.4 本机 Wiki MCP 调用** — 切换到「本机 Wiki MCP」直接调用 `wiki_search`，不依赖 Hub。
+
+![zWiki-LF v0.4 local MCP call](screenshots/web/web_21_mcp_console_local_call.png)
+
+**v0.4 工具错误态** — 调用 `wiki_get_page` 缺少必填参数时显示 `INVALID_ARGUMENT: slug is required` 与红色错误 JSON。
+
+![zWiki-LF v0.4 MCP error state](screenshots/web/web_25_mcp_console_error_state.png)
+
+**v0.4 外部提交页** — `/submit` 填写完成：来源 crawler-demo、标题、标签、正文与右侧实时预览，右侧栏给出 MCP 调用示例。
+
+![zWiki-LF v0.4 MCP submit filled](screenshots/web/web_22_mcp_submit_filled.png)
+
+**v0.4 首页（浅色）** — 新增「MCP 与 Z-AgentHub」卡片（21 工具 / Hub 已配置），演示数据与审核队列入口保持原样。
+
+![zWiki-LF v0.4 MCP home light](screenshots/web/web_23_mcp_home_light.png)
+
+**v0.4 审核队列** — 外部提交（含 MCP 提交）统一进入待审核队列。
+
+![zWiki-LF v0.4 MCP review queue](screenshots/web/web_26_mcp_review_queue.png)
+
+**v0.4 审核详情** — 单条提交的摘要、来源、去重键、目标 slug、渲染预览与批准/驳回表单。
+
+![zWiki-LF v0.4 MCP review detail](screenshots/web/web_27_mcp_review_detail.png)
+
+**v0.4 手机端维护台** — 390×844 @2x：导航自动换行，状态卡单列，工具列表限高可滚动，可切换来源并调用。
+
+![zWiki-LF v0.4 MCP console mobile](screenshots/web/web_m09_mcp_console_mobile.png)
+
+**v0.4 手机端外部提交** — 表单单列排列，Markdown 正文与预览完整可见。
+
+![zWiki-LF v0.4 MCP submit mobile](screenshots/web/web_m10_mcp_submit_mobile.png)
+
+**v0.4 手机端首页** — 演示数据、MCP 与 Z-AgentHub 卡片、页面目录在手机上完整显示，无横向溢出。
+
+![zWiki-LF v0.4 MCP home mobile](screenshots/web/web_m11_mcp_home_mobile.png)
 
 ## 关于作者
 

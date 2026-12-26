@@ -78,6 +78,18 @@ Z-AgentHub RAG collaboration (v0.3, optional — standalone when `rag.base_url` 
 - `wiki.rag_ask` — `{question, top_k?=5}`; calls Z-AgentHub `POST /api/rag/ask` (requires the Hub's chat model) and returns `{answer, citations, hits, ...}`.
 - Errors: not configured / empty query → `INVALID_ARGUMENT`; 401/403 from the Hub → `FORBIDDEN`; unreachable Hub or unexpected upstream error → `INTERNAL`. Wiki writes are never blocked by RAG failures.
 
+## 2.1 MCP API（v0.4）
+
+zWiki-LF 同时是标准 MCP 服务器：Streamable HTTP `POST /mcp` 与 stdio `python wiki_mcp.py --stdio`，协议版本 `2025-06-18`。完整说明见 `docs/MCP_API.md`。
+
+- 方法：`initialize`、`notifications/*`（HTTP 202 空响应）、`ping`、`tools/list`、`tools/call`、`resources/list`、`prompts/list`、JSON-RPC 批量请求。
+- 鉴权：`mcp.token` 非空时校验 `Authorization: Bearer <token>` 或 `X-MCP-Token`，失败返回 HTTP 401 + `-32001`；`GET /mcp` 405，`OPTIONS /mcp` 204；请求体超过 `mcp.max_body_bytes`（默认 8 MiB）返回 400。
+- 工具结果：`{content:[{type:"text",text:"<JSON>"}], structuredContent:{ok,data|error}, isError}`；成功 `{"ok":true,"data":...}`，失败 `{"ok":false,"error":{"code","message"}}`；`mcp.allow_writes=false` 时写工具返回 `FORBIDDEN`。
+- 13 个只读工具：`wiki_status`、`wiki_list_pages`、`wiki_get_page`、`wiki_search`、`wiki_history`、`wiki_diff`、`wiki_recent`、`wiki_submissions`、`wiki_submission`、`wiki_demo_status`、`wiki_rag_status`、`wiki_rag_search`、`wiki_rag_ask`。
+- 8 个写工具：`wiki_save_page`、`wiki_delete_page`、`wiki_revert_page`、`wiki_submit`、`wiki_ingest`、`wiki_review`、`wiki_demo_load`、`wiki_rag_sync`。
+- 写工具来源记为 `mcp`，受保护页面默认拒绝来自 `mcp` 的写入（与 LingoFuse 来源同等约束）。
+- Z-AgentHub 绑定配置见 `integrations/z-agenthub/z_agenthub.zwiki.json`；前台 `/console` 通过 `/api/mcp/*` 与 `/api/agenthub/*` 代理调用。
+
 ## 3. HTTP JSON API
 
 - `GET /api/health` — `{ok:true, data:{status, db_ok, pages, revisions, pending, demo_mode, rag_configured, uptime_s}}`.
@@ -98,6 +110,13 @@ Z-AgentHub RAG collaboration (v0.3, optional — standalone when `rag.base_url` 
 - `POST /api/rag/search` — `{query, top_k?, alpha?, hybrid?}`; same as `wiki.rag_search`.
 - `POST /api/rag/ask` — `{question, top_k?}`; same as `wiki.rag_ask`.
 - `GET /manifest.webmanifest` — PWA manifest (`name`, `short_name`, `start_url`, `display:standalone`, theme colors, SVG icon `/static/icon.svg`).
+- `POST /mcp` — native MCP endpoint (JSON-RPC 2.0 / MCP `2025-06-18`); `GET /mcp` → 405, `OPTIONS /mcp` → 204.
+- `GET /api/mcp/status?force=1` — local MCP + Z-AgentHub connection status, tool counts and `wiki_tools`.
+- `GET /api/mcp/tools` — local MCP `tools/list`.
+- `POST /api/mcp/local-call` — `{name, arguments}` → call a local Wiki MCP tool.
+- `GET /api/agenthub/status?force=1` — Z-AgentHub connection status.
+- `GET /api/agenthub/tools` — tool list fetched through Z-AgentHub.
+- `POST /api/agenthub/call` — `{name, arguments}` → call a tool through Z-AgentHub.
 
 ## 4. HTTP form UI routes
 
@@ -109,6 +128,8 @@ Z-AgentHub RAG collaboration (v0.3, optional — standalone when `rag.base_url` 
 - `GET /search?q=` — highlighted search results.
 - `GET /recent?kind=` — activity stream (create/update/submit/approve/reject/...).
 - `GET /review?status=pending`, `GET /review/<id>`, `POST /review/<id>` — review queue, submission detail with rendered preview and raw Markdown, approve/reject.
+- `GET /console` — browser maintenance console: MCP status cards, Z-AgentHub / local MCP tool panel (filter, schema, JSON arguments, call, duration, result, copy, error state), run/connection info and quick links.
+- `GET /submit`, `POST /submit` — structured external submission form (source tool, author, title, category, tags, url, dedupe_key, summary, target_slug, attach_mode, Markdown body), live preview and MCP examples; success redirects to `/review/<id>?submitted=1`.
 - `GET /feed.xml`, `GET /sitemap.xml`, `GET /robots.txt`, `GET /llms.txt` — machine-readable feeds generated from the live wiki.
 
 ## 5. Errors and edge behaviour
