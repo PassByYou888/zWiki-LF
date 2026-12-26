@@ -123,7 +123,7 @@ zWiki-LF 同时是标准 MCP 服务器：Streamable HTTP `POST /mcp` 与 stdio `
 - `GET /` — home: page directory by category, recent changes, pending queue counter, the 「演示数据」 card (status + add/reset buttons + phone access URL), and the 「Z-AgentHub RAG 协同」 card (standalone / connected / unavailable status, RAG document & chunk counters).
 - `POST /demo` — form action `action=append` ("加入演示数据") or `action=reset` ("使用演示数据（重置）"); redirects to `/?demo=appended|reset|unchanged`.
 - `GET /wiki/<slug>` — rendered page with修订历史、反向链接、修订 diff 入口、编辑/历史/保护/删除按钮。
-- `GET /new`, `GET /edit/<slug>`, `POST /save` — editor with live Markdown preview (left textarea, right preview); `POST /save` creates a revision via the same validation as `wiki.put`.
+- `GET /new`, `GET /edit/<slug>`, `POST /save` — online editor workbench (v0.5): desktop left Markdown edit + right live preview, mobile Edit/Preview tabs and fixed bottom save bar, Markdown toolbar, local draft auto-save/restore, 409 conflict comparison page. `POST /save` accepts `is_new`, `slug`, `title`, `content`, `category`, `tags`, `author`, `summary`, optional `base_rev` and `force_overwrite=1`; stale `base_rev` returns HTTP 409 with `conflict.html` and does not write; success redirects to `/wiki/<slug>?saved=1`, which clears the local draft. Creates a revision via the same validation as `wiki.put`.
 - `GET /history/<slug>`, `GET /diff/<slug>?from=&to=`, `POST /revert/<slug>/<rev>`, `POST /protect/<slug>`, `POST /delete/<slug>` — revision history, unified diff view, revert (creates a new revision with old content), protection toggle, delete.
 - `GET /search?q=` — highlighted search results.
 - `GET /recent?kind=` — activity stream (create/update/submit/approve/reject/...).
@@ -135,6 +135,7 @@ zWiki-LF 同时是标准 MCP 服务器：Streamable HTTP `POST /mcp` 与 stdio `
 ## 5. Errors and edge behaviour
 
 - Empty title or empty submission content → `INVALID_ARGUMENT`.
+- Save conflict: when `base_rev` is provided to `save_page` (or `POST /save`) and differs from the page's `current_rev`, the write is rejected with `E_CONFLICT` (HTTP 409 conflict page). Creating a page whose title already exists follows the same protection; explicit overwrite uses `force_overwrite=1` / `force=True`.
 - Missing page / revision / submission → `NOT_FOUND`.
 - Reviewing an already reviewed submission → `CONFLICT`; the HTTP layer maps it to 409.
 - Duplicate submission keys are never an error; callers get `duplicate:true` plus the existing record.

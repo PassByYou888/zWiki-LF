@@ -8,6 +8,15 @@ The content editing system has three layers: **pages** (title, slug, Markdown bo
 
 The protocol is language-neutral: the server returns a uniform JSON envelope; the Pascal client consists of 7 `Wiki.*.pas` units and ships with 3 real Lazarus/LCL GUI demos: 1710 desktop studio, 1711 external submission desk and 1712 review workbench. Adding C++, Go, Rust, C# and other languages later only requires implementing the same JSON envelope.
 
+## New in v0.5: online editor workbench + mobile editing (dual-end with offline tools)
+
+- **Online editor workbench**: `/new` and `/edit/<slug>` are rewritten into a full editor — title and collapsible page settings, a Markdown toolbar (H2, bold, italic, quote, lists, code, code block, link, wikilink, image, table, divider), left edit + right live preview on desktop, character/line/reading-time counters, `Ctrl/⌘+S` shortcuts and inline help.
+- **Mobile editing**: below 960px an Edit/Preview tab switches between single-column panes; below 640px a fixed bottom save bar (preview toggle + save) keeps actions in reach, the toolbar scrolls horizontally with 40px+ targets and the textarea uses 16px text. Article pages add a fixed mobile "编辑本页 / 历史" bar, so phones can create, edit, preview and save end to end.
+- **Draft auto-save and recovery**: edits are debounced (700ms) into `localStorage` (`zwiki-draft:<slug>` / `zwiki-draft:new`); leaving with unsaved changes warns the user; reopening shows a banner to restore or discard the draft; a successful save clears it.
+- **Conflict protection**: `save_page(..., base_rev=...)` uses optimistic concurrency. The editor posts `base_rev`; if someone saved first, the server returns HTTP 409 and renders a comparison page (current server revision vs. your version) with actions to load latest and keep editing, view diff, or force overwrite. Creating a page with an existing title is caught the same way.
+- **Dual-end support**: online web editing and offline desktop/CLI/LingoFuse editing share the same SQLite store, revisions and review queue; they run together or independently, and the existing 24 LingoFuse APIs, Pascal client and demos stay compatible.
+- **Tests and screenshots**: `--selftest` grew from 102 to **114/114 PASS**; real Edge CDP browser checks passed **46/46** (toolbar, live preview, mobile tab switch, draft restore/discard, mobile save, 409 conflict, force overwrite, mobile create, zero JS errors, zero horizontal overflow on all 9 captures); 9 new real screenshots (`web_28`–`web_30`, `web_m12`–`web_m17`).
+
 ## New in v0.4: native MCP server + console + Z-AgentHub binding
 
 - **Backend MCP server**: `src/zwikilf/mcp.py` exposes 21 tools (13 read-only + 8 write), over Streamable HTTP `POST /mcp` (protocol `2025-06-18`, Bearer / `X-MCP-Token` auth, 8 MiB body limit) and stdio `python wiki_mcp.py --stdio`; supports `initialize`, `ping`, `tools/list`, `tools/call`, `notifications/*`, `resources/list`, `prompts/list` and JSON-RPC batches.
@@ -46,10 +55,9 @@ zWiki-LF and Z-AgentHub's RAG subsystem are two services that **run independentl
 
 All numbers below come from real runs on a single Windows x64 machine on 2026-12-26:
 
-- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=102/102`: v0.4 adds 48 checks on top of the previous 54 (MCP HTTP/stdio protocol, auth and error codes, 21 tools read/write and errors, `/api/mcp/*` and `/api/agenthub/*`, `/console` and `/submit`, Hub result unwrapping and error normalization).
-- `python scripts\test_mcp_agenthub.py --workdir <tmp> --agenthub-dir <Z-AgentHub>` → `MCP AGENTHUB E2E OK passed=35/35`: real zWiki + real Z-AgentHub, covering HTTP / stdio, Hub auto-registration (42 tools incl. 21 `mcp__zwiki__*`), calling `wiki_search` and `wiki_submit` through the Hub, and the `/console` / `/submit` pages.
-- `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21` (all existing 24 LingoFuse APIs remain compatible).
-- v0.4 screenshots: 11 real Edge CDP captures (console light/dark via Hub, local call, error state, filled submit page, home, review queue/detail, phone console/submit/home); desktop 1440px and phone 390px all `overflow=False`, saved in `screenshots\web\`.
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=114/114`: v0.5 adds 12 online-editor checks on top of the previous 102 (workbench structure, matching `base_rev` save, saved notice clears draft, stale `base_rev` returns 409 without writing, force overwrite, new page, duplicate-title conflict, service-layer conflict, missing title 400, preview table).
+- Edge CDP real browser checks (v0.5) → `EDITOR UI CHECKS passed=46/46`: toolbar bold + live preview refresh, dark theme, mobile edit/preview tabs, fixed save bar, draft auto-save/restore/discard, mobile save persistence and draft cleanup, stale save reaching the 409 conflict page and force overwrite, mobile `/new` creation; all 9 v0.5 screenshots at 1440px desktop and 390×844 @2x phone report `overflow=False` and zero JS errors.
+- v0.4 records kept: `--selftest` 102/102; real two-service e2e `scripts\test_mcp_agenthub.py` 35/35 (MCP HTTP/stdio protocol, auth and error codes, 21 tools, `/api/mcp/*` and `/api/agenthub/*`, `/console` and `/submit`, Hub envelope handling); LingoFuse smoke stays 21/21; 11 v0.4 screenshots (console light/dark via Hub, local call, error state, filled submit page, home, review queue/detail, phone console/submit/home).
 - v0.3 records kept: `--selftest` 54/54, `lf_client_smoke.py` 21/21, `scripts\demo_rag_cooperation.py` 10/10 (see v0.3 section and `docs\INTEGRATION_RAG.md`).
 - `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21` (v0.2's 19 checks + `wiki.rag_status` standalone detection + `wiki.rag_search` returning `INVALID_ARGUMENT` when RAG is not configured; v0.3 leaves old API behaviour unchanged and the Pascal protocol compatible).
 - **Real two-service cooperation (v0.3)**: with zWiki-LF and Z-AgentHub Hub running side by side from separate configs, `scripts\demo_rag_cooperation.py` → `RAG COOPERATION DEMO OK passed=10/10`; after clearing RAG a full Weaver sync reported `total=13 ingested=13 unchanged=0 failed=0`, `13` documents / `63` chunks, RAG search hit `wiki:` sources, Weaver wrote back into the review queue. On a real LingoFuse endpoint, `wiki.rag_status`, `wiki.rag_sync` (no token → `FORBIDDEN`; with token single-page push → `unchanged`) and `wiki.rag_search` all passed. With no Q&A model backend running, `wiki.rag_ask` returns a structured `INTERNAL` error (no crash, other APIs unaffected); the ask path passes against the mock Hub. Details in section 7 of `docs\INTEGRATION_RAG.md`.
@@ -117,10 +125,10 @@ All numbers below come from real runs on a single Windows x64 machine on 2026-12
 - **Pages**: the home page lists pages by category, recent changes and the pending count; the page view renders Markdown (tables, fenced code, `[[wikilink]]` internal links with missing-target styling), tags, author, source, revision number, backlinks and history.
 - **Demo data**: the home "演示数据" card shows the current status (not loaded / partial / loaded) plus "加入演示数据" and "使用演示数据（重置）" buttons and the phone access URL.
 - **RAG cooperation status**: the home 「Z-AgentHub RAG 协同」 card shows standalone / connected / unavailable (Wiki still standalone), RAG document and chunk counters, embedding mode, bidirectional workflow notes and whether auto push is enabled.
-- **Editing**: the editor shows Markdown source on the left and a live preview on the right (`/api/preview`), with summary, author, tags and category fields; saving appends a revision. History, unified diff between any two revisions, revert (as a new revision), protection toggle and delete are available from the page.
+- **Online editing (v0.5)**: `/new` and `/edit/<slug>` provide the full editor workbench — title and collapsible page settings, Markdown toolbar, desktop left edit + right live preview, character/line counters, `Ctrl/⌘+S` shortcuts. Drafts auto-save to `localStorage` with restore/discard on reopen; `base_rev` optimistic locking returns a 409 conflict page (load latest, view diff, or force overwrite). On phones the Edit/Preview tabs switch panes, the bottom save bar is fixed and article pages add a fixed "编辑本页 / 历史" bar. Saving appends a revision; history, unified diff, revert (as a new revision), protection toggle and delete remain available.
 - **External submissions**: `/review` lists pending submissions with id, title, source, author, time and counters; the detail page shows raw Markdown and rendered preview side by side with one-click approve or reject; approval jumps to the new page with `?approved=<id>`.
 - **Search and activity**: `/search` does a LIKE search over title, body, tags and summary with highlighted hits; `/recent` shows the create / update / delete / submit / approve / reject / ingest / demo stream.
-- **Phone layout**: below 640px the UI switches to a phone layout (scrollable nav, single-column cards, taller buttons, stacked forms, scrollable tables/code); `/manifest.webmanifest` and `/static/icon.svg` allow adding to the home screen.
+- **Phone layout**: below 640px the UI switches to a phone layout (single-row scrollable nav, single-column cards, taller buttons, stacked forms, scrollable tables/code, fixed editor save bar); `/manifest.webmanifest` and `/static/icon.svg` allow adding to the home screen.
 - **Machine-readable endpoints**: `/feed.xml` (RSS), `/sitemap.xml`, `/robots.txt`, `/llms.txt` (live page index, interfaces and demo status).
 - **Theme**: a header toggle switches light/dark and stores the choice in `localStorage`; `?theme=dark` or `?theme=light` forces a theme for screenshots.
 
@@ -145,13 +153,13 @@ Error codes: `BAD_REQUEST`, `INVALID_ARGUMENT`, `NOT_FOUND`, `CONFLICT`, `FORBID
 
 - `wiki_lf_service.py` — service entry (LingoFuse App `Wiki` + optional Flask web UI); supports `--web-only`, `--no-web`, `--info`, `--health`, `--selftest`, `--demo`, `--demo-reset`.
 - `wiki_cli.py` — command line client: `serve`, `list`, `get`, `search`, `put`, `submit`, `ingest`, `submissions`, `review`, `history`, `diff`, `stats`, `recent`, `export`, `import`, `demo`, `rag`.
-- `src\zwikilf\` — `config.py` (LAN detection + `rag` settings), `proto.py`, `store.py` (SQLite schema), `markdown_view.py` (markdown-it-py + wikilink resolver), `demo_data.py` (built-in Chinese demo dataset), `ragbridge.py` (optional Z-AgentHub RAG/Weaver client), `service.py` (core logic + demo loader + RAG hooks), `lfbridge.py` (exposes 24 LingoFuse APIs), `web.py` (Flask app + manifest + `/api/demo` + `/api/rag*`).
-- `web\` — 12 Jinja templates (`base`, `index`, `page`, `edit`, `history`, `diff`, `review`, `review_detail`, `search`, `recent`, `404`, `error`) and `static\wiki.css` (with phone responsive rules), `static\wiki.js`, `static\icon.svg`.
+- `src\zwikilf\` — `config.py` (LAN detection + `rag` settings), `proto.py`, `store.py` (SQLite schema), `markdown_view.py` (markdown-it-py + wikilink resolver), `demo_data.py` (built-in Chinese demo dataset), `ragbridge.py` (optional Z-AgentHub RAG/Weaver client), `mcp.py` (native MCP core, HTTP + stdio, 21 tools), `agenthub_mcp.py` (Hub MCP client and normalization), `service.py` (core logic + demo loader + RAG hooks + optimistic-lock `base_rev`), `lfbridge.py` (exposes 24 LingoFuse APIs), `web.py` (Flask app + manifest + `/mcp` + `/api/mcp/*` + `/api/agenthub/*` + `/api/demo` + `/api/rag*`).
+- `web\` — 15 Jinja templates (`base`, `index`, `console`, `submit`, `page`, `edit`, `conflict`, `history`, `diff`, `review`, `review_detail`, `search`, `recent`, `404`, `error`) and `static\wiki.css` (v0.5 token system, editor workbench + phone rules), `static\wiki.js`, `static\icon.svg`.
 - `clients\pascal\` — Pascal client library: `Wiki.Types`, `Wiki.Json`, `Wiki.Protocol`, `Wiki.Client`, `Wiki.Facade`, `Wiki.Service.Manager`, `WikiDemo.Kit`, `lingofuse_import.pas`, `lingofuse_helper.pas`.
 - `demos\pascal\` — three LCL demos (1710 / 1711 / 1712), `build_demo.ps1`, `README.md`, `LEDGER.md`, `screenshots\`.
 - `tests\lf_client_smoke.py` — 21-check LingoFuse smoke test.
 - `scripts\` — `start_service.ps1`, `stop_service.ps1`, `demo_rag_cooperation.py` (bidirectional HTTP cooperation demo).
-- `screenshots\web\` — web UI screenshots (13 desktop + 7 phone from v0.2, plus 5 desktop + 1 phone RAG cooperation captures from v0.3; 26 in total, below).
+- `screenshots\web\` — 46 web UI screenshots (20 from v0.2, 6 from v0.3, 11 from v0.4, 9 from v0.5; listed below).
 - `config\`, `requirements\`, `deploy\` (local DLLs, ignored), `docs\`, `source-data\`, `LICENSES\`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `llms.txt`, `CHANGELOG.md`.
 
 ## Dependencies
@@ -168,26 +176,26 @@ Error codes: `BAD_REQUEST`, `INVALID_ARGUMENT`, `NOT_FOUND`, `CONFLICT`, `FORBID
 - **External tool stream review** — `wiki.submit` / `wiki.ingest` / HTTP `/api/submit` enqueue, `dedupe_key` and URL dedupe, `wiki.review` approve-to-page or append/replace by `attach_mode`, rejection with reviewer trail.
 - **Demo data and mobile** — built-in Chinese demo dataset (11 pages + 6 submissions; append and reset modes; CLI / Web / LingoFuse / HTTP entry points), `0.0.0.0` server bind with LAN address detection, phone responsive layout and PWA manifest.
 - **Z-AgentHub RAG cooperation** — optional two-way bridge: Weaver pulls/searches Wiki pages and writes RAG docs back into the review queue over public HTTP APIs; Wiki calls RAG status/sync/search/ask via `ragbridge.py`, supports best-effort auto push, stays fully isolated when RAG is offline; `scripts\demo_rag_cooperation.py` checks the loop.
-- **Local web UI and discoverability** — Flask with 12 templates, markdown-it-py live preview, light/dark themes, RSS, sitemap, `llms.txt`, `robots.txt`.
+- **Local web UI and discoverability** — Flask with 15 templates, markdown-it-py live preview, v0.5 online editor workbench and mobile editing, light/dark themes, RSS, sitemap, `llms.txt`, `robots.txt`.
 
 ## Code statistics
 
 Counts cover source files in the repository only (no binaries, build outputs, runtime data or third-party bindings). Physical lines; code lines exclude blank lines and pure comment lines.
 
-- 47 code files, 14,537 physical lines, 11,835 code lines.
-- Python: 14 files, 4,269 physical lines, 3,788 code lines (service entry, `wiki_cli.py`, `src\zwikilf\*` incl. `demo_data.py` and `ragbridge.py`, `tests\lf_client_smoke.py`, `scripts\demo_rag_cooperation.py`).
-- Pascal: 12 files, 8,352 physical lines, 7,070 code lines (7 client units, 2 LingoFuse binding units, 3 demo `.pas` units).
+- 53 code files, 18,681 physical lines, 16,284 code lines.
+- Python: 18 files, 6,708 physical lines, 5,743 code lines (service entry, `wiki_cli.py`, `wiki_mcp.py`, `src\zwikilf\*` incl. `demo_data.py`, `ragbridge.py`, `mcp.py`, `agenthub_mcp.py`, `tests\lf_client_smoke.py`, `scripts\demo_rag_cooperation.py`, `scripts\test_mcp_agenthub.py`).
+- Pascal: 12 files, 8,352 physical lines, 7,076 code lines (7 client units, 2 LingoFuse binding units, 3 demo `.pas` units).
 - PowerShell: 3 files, 139 physical lines, 114 code lines (`scripts\start_service.ps1`, `scripts\stop_service.ps1`, `demos\pascal\build_demo.ps1`).
 - Lazarus forms: 3 files, 697 physical lines (3 `.lfm` files).
-- Web (HTML / JS / CSS / SVG): 15 files, 1,080 physical lines, 863 code lines.
+- Web (HTML / JS / CSS / SVG): 17 files, 2,785 physical lines, 2,654 code lines.
 
 ## Hypothetical AI regeneration cost estimate
 
 This is a hypothetical estimate, not an actual expense; the code was not necessarily generated entirely by AI. Conservative rule of thumb: reading at 20× input tokens and generation at 8× output tokens.
 
-- Engineering input about 14,537 × 20 = 290,740 tokens; output about 14,537 × 8 = 116,296 tokens; about 407,036 tokens in total.
-- Low-cost coding plan at about CNY 184 / 464k tokens: about CNY 161 (USD 22).
-- High-end frontier model at about CNY 395 / 464k tokens: about CNY 347 (USD 48).
+- Engineering input about 18,681 × 20 = 373,620 tokens; output about 18,681 × 8 = 149,448 tokens; about 523,068 tokens in total.
+- Low-cost coding plan at about CNY 184 / 464k tokens: about CNY 207 (USD 29).
+- High-end frontier model at about CNY 395 / 464k tokens: about CNY 445 (USD 62).
 - Human review, demo content curation, real-service screenshot checks and Pascal build verification are not included in these figures.
 
 ## Demos and real screenshots
@@ -341,6 +349,42 @@ Screenshots are in three groups: Lazarus/FPC GUI demos, desktop web UI (v0.2 dem
 **v0.4 phone home** — demo data, MCP and Z-AgentHub cards and page directory fit 390px with no horizontal overflow.
 
 ![zWiki-LF v0.4 MCP home mobile](screenshots/web/web_m11_mcp_home_mobile.png)
+
+**v0.5 online editor workbench (desktop light)** — `/edit/部署与发布手册`: title and page settings, Markdown toolbar, left source editor and right live preview, with character/line counters and preview status.
+
+![zWiki-LF v0.5 online editor desktop light](screenshots/web/web_28_online_editor_desktop_light.png)
+
+**v0.5 online editor workbench (desktop dark)** — the same workbench in dark theme.
+
+![zWiki-LF v0.5 online editor dark](screenshots/web/web_29_online_editor_dark.png)
+
+**v0.5 conflict comparison page** — saving a stale revision returns a 409 page comparing the latest server version r2 and your version r1, with actions to load latest, view diff, or force overwrite.
+
+![zWiki-LF v0.5 online editor conflict](screenshots/web/web_30_online_editor_conflict.png)
+
+**v0.5 mobile editor (edit mode)** — 390×844 @2x: edit/preview tabs, horizontally scrollable Markdown toolbar, 16px textarea and fixed bottom save bar.
+
+![zWiki-LF v0.5 mobile editor edit](screenshots/web/web_m12_online_editor_mobile_edit.png)
+
+**v0.5 mobile editor (preview mode)** — switching to Preview renders the article in a single column; the bottom button becomes "继续编辑 / 保存修改".
+
+![zWiki-LF v0.5 mobile editor preview](screenshots/web/web_m13_online_editor_mobile_preview.png)
+
+**v0.5 mobile page settings** — category, tags, author and edit summary fields in a single-column mobile layout.
+
+![zWiki-LF v0.5 mobile editor settings](screenshots/web/web_m14_online_editor_mobile_settings.png)
+
+**v0.5 mobile draft recovery** — a draft auto-saved locally after leaving is offered for restore or discard when the page is reopened.
+
+![zWiki-LF v0.5 mobile editor draft](screenshots/web/web_m15_online_editor_mobile_draft.png)
+
+**v0.5 mobile conflict page** — the 409 comparison page stacked vertically on a phone with full-width actions.
+
+![zWiki-LF v0.5 mobile editor conflict](screenshots/web/web_m16_online_editor_mobile_conflict.png)
+
+**v0.5 mobile article edit bar** — a fixed bottom "编辑本页 / 历史" bar on article pages gives one-tap access to online editing.
+
+![zWiki-LF v0.5 mobile page edit bar](screenshots/web/web_m17_online_editor_mobile_page_editbar.png)
 
 ## About the author
 

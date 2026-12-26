@@ -8,6 +8,15 @@ zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`Ap
 
 协议与语言无关：服务端返回统一 JSON envelope，Pascal 客户端由 7 个 `Wiki.*.pas` 单元组成，并附带 3 个真实运行的 Lazarus/LCL 图形 Demo：1710 桌面工作台、1711 外部工具流提交台、1712 审核工作台。后续接入 C++、Go、Rust、C# 等语言时，只需实现同一套 JSON envelope 即可。
 
+## v0.5 新增：线上编辑工作台 + 手机版编辑（与线下双端一起支持）
+
+- **在线编辑工作台**：`/new` 与 `/edit/<slug>` 重写为完整编辑工作台——标题与可折叠页面设置、Markdown 工具栏（H2 / 粗体 / 斜体 / 引用 / 列表 / 编号 / 代码 / 代码块 / 链接 / 站内链 / 图片 / 表格 / 分隔线）、桌面端左侧编辑 + 右侧实时预览、字数/行数/阅读时长统计、`Ctrl/⌘+S` 保存等快捷键与编辑帮助。
+- **手机版编辑**：960px 以下顶部「编辑 / 预览」标签切换单栏；640px 以下固定底部保存栏（预览切换 + 保存），工具栏横向滚动且按钮 ≥40px，正文 16px 防 iOS 缩放；阅读页新增手机底部「编辑本页 / 历史」快捷栏，手机上可完成新建、编辑、预览、保存全流程。
+- **草稿自动保存与恢复**：编辑中 700ms 防抖把草稿写入本机 `localStorage`（`zwiki-draft:<slug>` / `zwiki-draft:new`），离开有未保存提醒；重新打开发现草稿时显示横幅，可「恢复草稿」或「丢弃草稿」；成功保存后自动清除草稿。
+- **版本冲突保护**：`save_page(..., base_rev=...)` 使用乐观锁；编辑页提交携带 `base_rev`，若他人已先保存，返回 HTTP 409 并进入冲突对比页，可加载最新版继续编辑、查看差异，或明确选择「用我的版本覆盖保存」；新建页同名标题同样拦截。
+- **双端一起支持**：线上 Web 与线下桌面/CLI/LingoFuse 共享同一 SQLite 存储、修订模型与审核队列；可一起运行也可独立运行，线下 `wiki.put`、`wiki_cli.py`、Pascal 客户端 24 个 LingoFuse API 保持兼容。
+- **测试与截图**：`--selftest` 从 102 增至 **114/114 PASS**；真实 Edge CDP 浏览器功能与截图检查 **46/46 PASS**（工具栏、实时预览、手机标签切换、草稿恢复、手机保存、409 冲突、强制覆盖、手机新建、零 JS 报错、9 张截图零横向溢出）；新增 9 张真实截图（`web_28`–`web_30`、`web_m12`–`web_m17`）。
+
 ## v0.4 新增：后台原生 MCP + 前台维护台 + Z-AgentHub 双向绑定
 
 - **后台 MCP 服务器**：`src/zwikilf/mcp.py` 提供 21 个工具（13 个只读 + 8 个写工具），同时支持 Streamable HTTP `POST /mcp`（协议 `2025-06-18`，Bearer / `X-MCP-Token` 鉴权，8 MiB 请求上限）与 stdio `python wiki_mcp.py --stdio`；支持 `initialize`、`ping`、`tools/list`、`tools/call`、`notifications/*`、`resources/list`、`prompts/list` 与批量请求。
@@ -46,10 +55,9 @@ zWiki-LF 与 Z-AgentHub 的 RAG 子系统是两套**可各自独立运行、也�
 
 以下数字均来自 2026-12-26 在单台 Windows x64 机器上的真实运行：
 
-- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=102/102`：v0.4 在原有 54 项之外新增 48 项（MCP HTTP/stdio 协议、鉴权与错误码、21 个工具读写与错误、`/api/mcp/*` 与 `/api/agenthub/*`、`/console` 与 `/submit`、Hub 结果解包与错误归一化）。
-- `python scripts\test_mcp_agenthub.py --workdir <临时目录> --agenthub-dir <Z-AgentHub 目录>` → `MCP AGENTHUB E2E OK passed=35/35`：真实 zWiki + 真实 Z-AgentHub，覆盖 HTTP / stdio、Hub 自动注册 42 工具（含 21 个 `mcp__zwiki__*`）、经 Hub 调 `wiki_search` 与 `wiki_submit`、前台 `/console` / `/submit`。
-- `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21`（v0.4 保持既有 LingoFuse 24 个 API 兼容）。
-- v0.4 截图：Edge CDP 真实截取 11 张（维护台浅/深色与 Hub 调用、本机调用、错误态、提交页填写、首页、审核队列/详情、手机端维护台/提交/首页），桌面 1440px 与手机 390px 全部 `overflow=False`，保存在 `screenshots\web\`。
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=114/114`：v0.5 在 102 项基础上新增 12 项在线编辑检查（工作台结构、`base_rev` 匹配保存、保存后清除草稿提示、旧 `base_rev` 返回 409 且不落盘、强制覆盖、新建页面、同名标题冲突、服务层冲突、缺标题 400、预览表格）。
+- Edge CDP 真实浏览器检查（v0.5）→ `EDITOR UI CHECKS passed=46/46`：工具栏加粗与实时预览刷新、深色主题、手机编辑/预览标签切换、底部固定保存栏、草稿自动保存/恢复/丢弃、手机端保存落盘并清除草稿、旧版本保存进入 409 冲突页并强制覆盖、手机端 `/new` 新建页面；9 张 v0.5 截图桌面 1440px 与手机 390×844 @2x 全部 `overflow=False` 且零 JS 报错。
+- v0.4 保留记录：`--selftest` 102/102；真实双服务端到端 `scripts\test_mcp_agenthub.py` 35/35（MCP HTTP/stdio 协议、鉴权与错误码、21 个工具读写与错误、`/api/mcp/*` 与 `/api/agenthub/*`、`/console` 与 `/submit`、Hub 结果解包与错误归一化）；LingoFuse 冒烟保持 21/21；v0.4 截图 11 张（维护台浅/深色与 Hub 调用、本机调用、错误态、提交页填写、首页、审核队列/详情、手机端维护台/提交/首页）。
 - v0.3 保留记录：`--selftest` 54/54、`lf_client_smoke.py` 21/21、`scripts\demo_rag_cooperation.py` 10/10（详见下文 v0.3 段与 `docs\INTEGRATION_RAG.md`）。
 - `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21`（v0.2 的 19 项 + `wiki.rag_status` 独立运行判定 + 未配置时 `wiki.rag_search` 返回 `INVALID_ARGUMENT`；v0.3 未改动旧 API 行为，Pascal 协议保持兼容）。
 - **真实双服务联调（v0.3）**：同时启动 zWiki-LF 与 Z-AgentHub Hub（各自独立配置）后 `scripts\demo_rag_cooperation.py` → `RAG COOPERATION DEMO OK passed=10/10`；清空 RAG 后 Weaver 全量同步 `total=13 ingested=13 unchanged=0 failed=0`，文档/切块 `13 / 63`，RAG 检索命中 `wiki:` 来源，Weaver 回写审核队列成功；另经真实 LingoFuse 端点验证 `wiki.rag_status`、`wiki.rag_sync`（无令牌 `FORBIDDEN`、有令牌单页推送 `unchanged`）、`wiki.rag_search` 均通过。`wiki.rag_ask` 在问答模型后端未启动时返回结构化 `INTERNAL`（不崩溃、不影响其它 API），mock Hub 下问答链路通过。详见 `docs\INTEGRATION_RAG.md` 第 7 节。
@@ -122,7 +130,7 @@ zWiki-LF 与 Z-AgentHub 的 RAG 子系统是两套**可各自独立运行、也�
 - **页面**：首页按分类列出页面目录、最近更改与待审核数量；页面视图展示渲染后的 Markdown（表格、围栏代码、`[[wikilink]]` 内链与缺失提示）、标签、作者、来源、修订号、反向链接与历史列表。
 - **演示数据**：首页「演示数据」卡片显示当前载入状态（未载入 / 部分载入 / 已载入演示数据）与「加入演示数据」「使用演示数据（重置）」两个按钮，并显示手机访问地址提示。
 - **RAG 协同状态**：首页「Z-AgentHub RAG 协同」卡片显示独立运行 / 已连接 / 未连接（仍可独立运行），已连接时展示 RAG 文档数、切块数、嵌入模式与双向协同说明及自动推送开关状态。
-- **编辑改造**：编辑器为左 Markdown 原文、右实时预览（`/api/preview`），填写修订摘要、作者、标签、分类；保存即生成新修订。支持历史查看、任意两版 diff、回退到旧版（生成新修订）、页面保护开关与删除。
+- **在线编辑改造（v0.5）**：`/new`、`/edit/<slug>` 为在线编辑工作台，桌面端左编辑右预览，手机端「编辑 / 预览」切换 + 固定底部保存栏；Markdown 工具栏、字数/行数统计、草稿自动保存与恢复、离开提醒；保存带 `base_rev` 乐观锁，冲突时进入 409 对比页（加载最新版 / 查看差异 / 覆盖保存）。阅读页手机底部提供「编辑本页 / 历史」快捷栏。保存即生成新修订。支持历史查看、任意两版 diff、回退到旧版（生成新修订）、页面保护开关与删除。
 - **外部提交流**：`/review` 待审核队列显示提交编号、标题、来源、作者、时间与计数；详情页同时给出原始 Markdown 与渲染预览，`批准入库` 或 `驳回` 一键完成，批准后跳到新页面并带 `?approved=<id>` 提示。
 - **检索与活动**：`/search` 对标题、正文、标签、摘要做 LIKE 检索并高亮命中；`/recent` 展示 create / update / delete / submit / approve / reject / ingest / demo 活动流。
 - **手机适配**：640px 以下切换手机布局（导航横向滑动、卡片单列、按钮加高、表单纵向堆叠、表格/代码块横向滚动）；`/manifest.webmanifest` 与 `/static/icon.svg` 支持添加到主屏幕。
@@ -152,13 +160,13 @@ LingoFuse 调用：`app=Wiki`，端点 `ipc:wiki`，参数为 JSON 对象；响�
 - `wiki_cli.py` — 命令行客户端：`serve`、`list`、`get`、`search`、`put`、`submit`、`ingest`、`submissions`、`review`、`history`、`diff`、`stats`、`recent`、`export`、`import`、`demo`、`rag`。
 - `src\zwikilf\` — `config.py`（含局域网地址探测、`mcp`、`agenthub` 与 `rag` 配置）、`proto.py`、`store.py`（SQLite 表结构）、`markdown_view.py`（markdown-it-py + wikilink 解析）、`demo_data.py`（内置中文演示数据）、`ragbridge.py`（可选 Z-AgentHub RAG / Weaver 客户端）、`mcp.py`（原生 MCP 核心：HTTP + stdio、21 个工具）、`agenthub_mcp.py`（Z-AgentHub MCP 客户端与结果归一化）、`service.py`（业务核心 + 演示数据载入 + RAG 钩子）、`lfbridge.py`（LingoFuse 暴露 24 个 API）、`web.py`（Flask 应用 + `/mcp` + `/api/mcp/*` + `/api/agenthub/*` + `/api/demo` + `/api/rag*`）。
 - `wiki_mcp.py` — MCP stdio / `--info` / `--list-tools` 入口。
-- `web\` — 14 个 Jinja 模板（`base`、`index`、`console`、`submit`、`page`、`edit`、`history`、`diff`、`review`、`review_detail`、`search`、`recent`、`404`、`error`）与 `static\wiki.css`（v0.4 三层 token 与手机端响应式）、`static\wiki.js`、`static\icon.svg`。
+- `web\` — 15 个 Jinja 模板（`base`、`index`、`console`、`submit`、`page`、`edit`、`conflict`、`history`、`diff`、`review`、`review_detail`、`search`、`recent`、`404`、`error`）与 `static\wiki.css`（v0.5 三层 token、在线编辑工作台与手机端规则）、`static\wiki.js`、`static\icon.svg`。
 - `clients\pascal\` — Pascal 客户端库：`Wiki.Types`、`Wiki.Json`、`Wiki.Protocol`、`Wiki.Client`、`Wiki.Facade`、`Wiki.Service.Manager`、`WikiDemo.Kit` 与 `lingofuse_import.pas`、`lingofuse_helper.pas`。
 - `demos\pascal\` — 三个 LCL Demo 源码（1710 / 1711 / 1712）、`build_demo.ps1`、`README.md`、`LEDGER.md`、`screenshots\`。
 - `tests\lf_client_smoke.py` — 21 项 LingoFuse 冒烟。
 - `scripts\` — `start_service.ps1`、`stop_service.ps1`、`demo_rag_cooperation.py`（zWiki × Z-AgentHub RAG 双向联调脚本）、`test_mcp_agenthub.py`（真实 zWiki + 真实 Z-AgentHub 35 项端到端测试）。
 - `integrations\z-agenthub\` — Z-AgentHub 绑定配置示例 `z_agenthub.zwiki.json` 与接入说明。
-- `screenshots\web\` — Web UI 真实截图（v0.2 20 张、v0.3 6 张、v0.4 11 张，共 37 张，见下）。
+- `screenshots\web\` — Web UI 真实截图（v0.2 20 张、v0.3 6 张、v0.4 11 张、v0.5 9 张，共 46 张，见下）。
 - `docs\` — `API.md`、`PASCAL_CLIENT.md`、`BUILD_AND_RUN.md`、`WORKFLOW.md`、`INTEGRATION_RAG.md`、`MCP_API.md`、`PRODUCT.md`、`DESIGN.md`、`UI_DESIGN.md`、`verification.md`。
 - `config\`、`requirements\`、`deploy\`（本地 DLL，忽略提交）、`docs\`、`source-data\`、`LICENSES\`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`llms.txt`、`CHANGELOG.md`。
 
@@ -182,20 +190,20 @@ LingoFuse 调用：`app=Wiki`，端点 `ipc:wiki`，参数为 JSON 对象；响�
 
 只统计仓库内源码文件（排除二进制、构建产物、运行数据、第三方绑定）。统计口径：物理行数；代码行排除空行与纯注释行。
 
-- 共 47 个代码文件，14,537 物理行，11,835 代码行。
-- Python：14 个文件，4,269 物理行，3,788 代码行（服务入口、`wiki_cli.py`、`src\zwikilf\*` 含 `demo_data.py` 与 `ragbridge.py`、`tests\lf_client_smoke.py`、`scripts\demo_rag_cooperation.py`）。
-- Pascal：12 个文件，8,352 物理行，7,070 代码行（客户端 7 单元、LingoFuse 绑定 2 单元、3 个 Demo 的 `.pas`）。
+- 共 53 个代码文件，18,681 物理行，16,284 代码行。
+- Python：18 个文件，6,708 物理行，5,743 代码行（服务入口、`wiki_cli.py`、`wiki_mcp.py`、`src\zwikilf\*` 含 `demo_data.py`、`ragbridge.py`、`mcp.py`、`agenthub_mcp.py`、`tests\lf_client_smoke.py`、`scripts\demo_rag_cooperation.py`、`scripts\test_mcp_agenthub.py`）。
+- Pascal：12 个文件，8,352 物理行，7,076 代码行（客户端 7 单元、LingoFuse 绑定 2 单元、3 个 Demo 的 `.pas`）。
 - PowerShell：3 个文件，139 物理行，114 代码行（`scripts\start_service.ps1`、`scripts\stop_service.ps1`、`demos\pascal\build_demo.ps1`）。
 - Lazarus 窗体：3 个文件，697 物理行（3 个 `.lfm`）。
-- Web（HTML / JS / CSS / SVG）：15 个文件，1,080 物理行，863 代码行。
+- Web（HTML / JS / CSS / SVG）：17 个文件，2,785 物理行，2,654 代码行。
 
 ## AI 重生成成本假设估算
 
 以下为假设性估算，不代表实际发生费用，代码不一定全部由 AI 生成。沿用保守口径：阅读按 20 倍输入 token、生成按 8 倍输出 token 计。
 
-- 工程输入约 14,537 × 20 = 290,740 tokens；输出约 14,537 × 8 = 116,296 tokens；合计约 407,036 tokens。
-- 低价编码套餐价格约 CNY 184 / 464k token：约 CNY 161（USD 22）。
-- 高档前沿模型价格约 CNY 395 / 464k token：约 CNY 347（USD 48）。
+- 工程输入约 18,681 × 20 = 373,620 tokens；输出约 18,681 × 8 = 149,448 tokens；合计约 523,068 tokens。
+- 低价编码套餐价格约 CNY 184 / 464k token：约 CNY 207（USD 29）。
+- 高档前沿模型价格约 CNY 395 / 464k token：约 CNY 445（USD 62）。
 - 另需人工审阅、演示内容整理、真实服务截图核对与 Pascal 编译验证，均未计入上述金额。
 
 ## Demo 与真实截图
@@ -361,6 +369,42 @@ LingoFuse 调用：`app=Wiki`，端点 `ipc:wiki`，参数为 JSON 对象；响�
 **v0.4 手机端首页** — 演示数据、MCP 与 Z-AgentHub 卡片、页面目录在手机上完整显示，无横向溢出。
 
 ![zWiki-LF v0.4 MCP home mobile](screenshots/web/web_m11_mcp_home_mobile.png)
+
+**v0.5 在线编辑工作台（桌面浅色）** — `/edit/部署与发布手册`：标题与页面设置、Markdown 工具栏、左侧原文编辑与右侧实时预览，底部显示字数/行数与预览状态。
+
+![zWiki-LF v0.5 online editor desktop light](screenshots/web/web_28_online_editor_desktop_light.png)
+
+**v0.5 在线编辑工作台（桌面深色）** — 同一工作台在深色主题下的显示，工具栏、正文与预览保持可读。
+
+![zWiki-LF v0.5 online editor dark](screenshots/web/web_29_online_editor_dark.png)
+
+**v0.5 版本冲突对比页** — 两处同时编辑后保存旧版本，返回 409 冲突页并列展示最新版本 r2 与你的版本 r1，可加载最新版、查看差异或明确覆盖保存。
+
+![zWiki-LF v0.5 online editor conflict](screenshots/web/web_30_online_editor_conflict.png)
+
+**v0.5 手机版编辑（编辑态）** — 390×844 @2x：顶部「编辑 / 预览」标签、横向滚动 Markdown 工具栏、16px 正文编辑区与固定底部保存栏。
+
+![zWiki-LF v0.5 mobile editor edit](screenshots/web/web_m12_online_editor_mobile_edit.png)
+
+**v0.5 手机版编辑（预览态）** — 切换到「预览」标签后单栏展示实时渲染结果，底部按钮变为「继续编辑 / 保存修改」。
+
+![zWiki-LF v0.5 mobile editor preview](screenshots/web/web_m13_online_editor_mobile_preview.png)
+
+**v0.5 手机版页面设置** — 展开页面设置可编辑分类、标签、作者与修改摘要，表单单列、输入框 16px。
+
+![zWiki-LF v0.5 mobile editor settings](screenshots/web/web_m14_online_editor_mobile_settings.png)
+
+**v0.5 手机端草稿恢复** — 编辑中离开后草稿自动保存在本机，重新打开显示「发现未保存草稿」横幅，可恢复或丢弃。
+
+![zWiki-LF v0.5 mobile editor draft](screenshots/web/web_m15_online_editor_mobile_draft.png)
+
+**v0.5 手机端版本冲突页** — 手机上的 409 冲突对比页，最新版本与你的版本纵向堆叠，三个操作按钮全宽。
+
+![zWiki-LF v0.5 mobile editor conflict](screenshots/web/web_m16_online_editor_mobile_conflict.png)
+
+**v0.5 手机阅读页快捷编辑栏** — 文章页底部固定「编辑本页 / 历史」栏，手机浏览时一键进入在线编辑。
+
+![zWiki-LF v0.5 mobile page edit bar](screenshots/web/web_m17_online_editor_mobile_page_editbar.png)
 
 ## 关于作者
 

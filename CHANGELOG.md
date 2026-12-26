@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.5.0 — 2026-12-26
+
+Dual-end content editing: a full online editor workbench with mobile support alongside the offline desktop/CLI/LingoFuse editing path, with draft recovery and optimistic-concurrency conflict protection.
+
+### Added
+
+- `web/templates/edit.html` — rewritten as the online editing workbench: title + collapsible page settings, Markdown toolbar (H2, bold, italic, quote, lists, code, code block, link, wikilink, image, table, divider), live preview with status/updated time, character/line/reading-time counters, keyboard shortcuts and an inline help panel.
+- `web/templates/conflict.html` — 409 conflict comparison page: current server revision vs. your local version side by side, actions to load latest and keep editing, view diff, or force overwrite.
+- `web/templates/page.html` — mobile fixed bottom action bar (`编辑本页 / 历史`) on article pages; `saved=1` clears local drafts for the saved page and for new pages.
+- `web/static/wiki.js` — standalone `initWikiEditor` controller: `localStorage` draft auto-save (`zwiki-draft:<slug>` / `zwiki-draft:new`, 700ms debounce), reopen banner with restore/discard, `beforeunload` guard, `pagehide` flush, toolbar selection transforms, debounced preview cache, edit/preview tabs, validation and save state.
+- `web/static/wiki.css` — editor workbench, toolbar, preview pane, draft banner, conflict grid and mobile rules: ≤960px tabs switch single-column edit/preview; ≤640px fixed bottom savebar, horizontally scrollable toolbar with 40px+ targets, 16px textarea, compact editor head, single-row scrollable main nav and hidden editor footer.
+- `src/zwikilf/service.py` — `save_page(..., base_rev=None)` optimistic concurrency: when `base_rev` differs from `current_rev` and `force` is false, raises `E_CONFLICT`.
+- `src/zwikilf/web.py` — `/new` and `/edit/<slug>` pass `base_rev` (0 for new pages); `POST /save` accepts `base_rev` and `force_overwrite`; stale `base_rev` returns HTTP 409 with `conflict.html`; success redirects with `saved=1`.
+- `wiki_lf_service.py` — 12 new selftest checks for the v0.5 editor (workbench markers, base_rev save, draft cleanup notice, 409 conflict, force overwrite, create page, duplicate-title conflict, service-layer conflict, missing title 400, preview table).
+- Docs updated: `README.md`, `README_en.md`, `docs/PRODUCT.md`, `docs/DESIGN.md`, `docs/UI_DESIGN.md`, `docs/API.md`, `docs/WORKFLOW.md`, `docs/verification.md`, `llms.txt`.
+- Screenshots: 9 real Edge CDP captures (`web_28`–`web_30`, `web_m12`–`web_m17`) covering desktop light/dark editor, conflict page and mobile edit/preview/settings/draft/conflict/article edit bar.
+
+### Changed
+
+- `config/service.json` version `0.5.0`; subtitle and phone access hints mention online editing on desktop and phone.
+- Desktop editor save bar is in normal flow (no longer overlays the editor); on phones it becomes the fixed bottom action bar.
+- Article mobile tables scroll horizontally inside the card instead of being clipped.
+- Mobile main nav uses a single horizontally scrollable row instead of wrapping to multiple lines.
+
+### Verified
+
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=114/114` (12 new v0.5 checks).
+- Edge CDP real browser checks → `EDITOR UI CHECKS passed=46/46` (toolbar selection + live preview, dark theme, mobile tabs, fixed savebar, draft auto-save/restore/discard, mobile save persistence, stale-save 409 conflict page, force overwrite, mobile new page, zero JS errors, zero horizontal overflow on all 9 screenshots).
+- `python -m py_compile` all Python sources, `node --check web/static/wiki.js`, `git diff --check` passed.
+- Existing LingoFuse 24 APIs, MCP 21 tools, Pascal client and 1710–1712 demos are unchanged.
+
+### Notes
+
+- Online web editing and offline desktop/CLI/LingoFuse editing share the same SQLite store and revision model; they can be used together or independently.
+- Web forms still have no login; keep the service on a trusted LAN or put authenticated reverse proxy in front before exposing publicly.
+
 ## v0.4.0 — 2026-12-26
 
 Native MCP on the backend, a browser console and external submission page wired to MCP, and a two-way Z-AgentHub binding.

@@ -15,6 +15,7 @@ flowchart LR
 
 ## 1. Trusted editing path
 
+- **Online editor workbench (v0.5)** — `/new` and `/edit/<slug>` on desktop and phone (Edit/Preview tabs, fixed bottom save bar, Markdown toolbar, live preview, draft auto-save/restore in `localStorage`, `base_rev` optimistic locking with a 409 comparison page offering load latest / view diff / force overwrite). Online web editing and offline CLI/LingoFuse/Pascal editing share the same SQLite store and revision model and can run together or independently.
 - Web UI editor (`/new`, `/edit/<slug>`, `POST /save`), `wiki.put`, HTTP `POST /api/preview` for rendering only, or `wiki_cli.py put`.
 - Every save that changes content appends a row to `revisions` with an incremented `current_rev`, the author, source tag (`web`, `lingofuse`, `cli`, `submission`), a comment and a timestamp.
 - A save with identical title/content/summary/category/tags is a no-op (`changed:false`), so repeated API calls do not pollute history.
@@ -107,3 +108,12 @@ zWiki-LF exposes the same wiki core through MCP and a browser console so both as
 - **Z-AgentHub binding** — start zWiki-LF first, then Z-AgentHub with `integrations/z-agenthub/z_agenthub.zwiki.json`. The Hub discovers 21 `mcp__zwiki__*` tools (total 21 → 42). The console proxies Hub calls server-side; tokens stay on the server. If the Hub was started before zWiki, restart the Hub to re-register.
 - **Standalone guarantee** — with `agenthub.base_url` empty, `/console` still calls local Wiki MCP and shows Hub as not connected; with `mcp.allow_writes=false`, write tools return `FORBIDDEN` without touching content.
 - **Verification** — `python wiki_lf_service.py --selftest` (102/102) and `python scripts/test_mcp_agenthub.py --agenthub-dir <Z-AgentHub>` (35/35); details in `docs/MCP_API.md` and `docs/verification.md`.
+
+## 9. Online editing, drafts and conflict workflow (v0.5)
+
+- **Entry points** — desktop article page「编辑」/ top nav「新建页面」; mobile article page fixed bottom「编辑本页 / 历史」/ top nav「新建页面」. The same workflow applies to `/new` and `/edit/<slug>`.
+- **Editing** — Markdown toolbar transforms the current selection (bold/italic/link wrap selection, block buttons insert templates); desktop shows edit and live preview side by side, ≤960px uses「编辑 / 预览」tabs and single-column panes, ≤640px fixes the save bar at the bottom. `Ctrl/⌘+S` and `Ctrl/⌘+Enter` submit; validation blocks empty title/content inline.
+- **Drafts** — 700ms after input, the draft (title/content/category/tags/author/summary + `base_rev`) is written to `localStorage` under `zwiki-draft:<slug>` or `zwiki-draft:new`; `beforeunload` warns on unsaved changes and `pagehide` flushes. Reopening with a differing draft shows a banner to restore or discard; `?saved=1` clears both the page draft and the new-page draft.
+- **Optimistic conflict** — `/edit/<slug>` posts the `base_rev` it loaded. If another user/tool saved first, `save_page` raises `E_CONFLICT`; `/save` returns HTTP 409 with `conflict.html` comparing the latest revision and the user's version, plus actions to load latest and keep editing (`/edit/<slug>?conflict=1`), view diff, or force overwrite (`force_overwrite=1`). New-page creation uses `base_rev=0`, so a duplicate title is caught the same way.
+- **Revisions** — every successful save appends a new `rN`, appears in history/diff/recent activity, and stays compatible with `wiki.put`, MCP `wiki_save_page` and Pascal clients.
+- **Verification** — `python wiki_lf_service.py --selftest` (114/114) and Edge CDP checks (46/46); details in `docs/verification.md`.

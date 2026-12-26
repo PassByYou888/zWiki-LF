@@ -162,7 +162,7 @@ The script copies `clients\pascal\Wiki*.pas` + `WikiDemo.Kit.pas` + LingoFuse bi
 - `scripts/` — `start_service.ps1`, `stop_service.ps1`, `demo_rag_cooperation.py` (joint HTTP loop demo), `test_mcp_agenthub.py` (35-check real zWiki + Z-AgentHub e2e).
 - `integrations/z-agenthub/` — Hub config example and binding notes.
 - `docs/` — `API.md`, `PASCAL_CLIENT.md`, `BUILD_AND_RUN.md`, `WORKFLOW.md`, `INTEGRATION_RAG.md`, `MCP_API.md`, `PRODUCT.md`, `DESIGN.md`, `UI_DESIGN.md`, `verification.md`.
-- `screenshots/web/` — 37 real Web UI screenshots (v0.2 20, v0.3 6, v0.4 11).
+- `screenshots/web/` — 46 real Web UI screenshots (v0.2 20, v0.3 6, v0.4 11, v0.5 9).
 - `config/`, `requirements/`, `deploy/` (local DLLs, ignored), `LICENSES/`, `THIRD_PARTY_NOTICES.md`, `LICENSE`, `llms.txt`.
 
 ## 7. Minimal end-to-end check from the CLI
