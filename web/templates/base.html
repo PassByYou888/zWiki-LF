@@ -15,7 +15,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='wiki.css') }}?v={{ site.version }}">
 <link rel="alternate" type="application/rss+xml" title="{{ site.title }}" href="/feed.xml">
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
 <a class="sr-only" href="#main">跳到正文</a>
 <header class="topbar">
   <div class="topbar-inner">
@@ -54,7 +54,7 @@
     <div class="footer-meta">
       MCP：<code>{{ mcp_http_url }}</code> · stdio：<code>python wiki_mcp.py --stdio</code> ·
       LingoFuse：App <code>{{ site.app }}</code> / <code>{{ site.endpoint }}</code>
-      <br>手机与电脑连同一 Wi-Fi，打开 <code>http://&lt;本机局域网 IP&gt;:{{ site.port }}/</code> 即可浏览与搜索。
+      <br>手机与电脑连同一 Wi-Fi，打开 <code>http://&lt;本机局域网 IP&gt;:{{ site.port }}/</code> 即可浏览、搜索与在线编辑。
     </div>
   </div>
 </footer>

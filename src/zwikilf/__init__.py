@@ -6,4 +6,4 @@ UI (editing, revisions, review queue) and the cross-language LingoFuse API
 (wiki.get / wiki.put / wiki.submit / wiki.review ...).
 """
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"

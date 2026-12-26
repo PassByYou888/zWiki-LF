@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ page.title }}{% endblock %}
+{% block body_class %}has-mobile-bar{% endblock %}
 {% block content %}
 {% if request.args.get('saved') %}<div class="notice notice-ok">已保存：新修订 r{{ page.current_rev }} 已生成。</div>{% endif %}
 {% if request.args.get('reverted') %}<div class="notice notice-ok">已回退并生成新修订 r{{ page.current_rev }}。</div>{% endif %}
@@ -69,4 +70,21 @@
     </tbody>
   </table>
 </section>
+
+<div class="mobile-page-actions" aria-label="手机快捷操作">
+  <a class="btn btn-primary" href="/edit/{{ page.slug|urlencode }}">编辑本页</a>
+  <a class="btn" href="/history/{{ page.slug|urlencode }}">历史 ({{ page.history|length }})</a>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if request.args.get('saved') %}
+<script>
+(function () {
+  try {
+    localStorage.removeItem("zwiki-draft:" + {{ page.slug|tojson }});
+    localStorage.removeItem("zwiki-draft:new");
+  } catch (e) {}
+})();
+</script>
+{% endif %}
 {% endblock %}

@@ -56,9 +56,9 @@
         {% if site.listen_host in ('0.0.0.0', '::', '') %}
         <span>手机与这台电脑连同一 Wi-Fi，浏览器打开：</span>
         {% for u in site.lan_urls %}<code>{{ u }}</code>{% if not loop.last %} 或 {% endif %}{% endfor %}
-        <span class="muted">服务监听 {{ site.listen_host }}:{{ site.port }}，手机端可浏览与搜索；若打不开请在防火墙放行 TCP {{ site.port }}。</span>
+        <span class="muted">服务监听 {{ site.listen_host }}:{{ site.port }}，手机端可浏览、搜索与在线编辑；若打不开请在防火墙放行 TCP {{ site.port }}。</span>
         {% else %}
-        <span>当前只监听 {{ site.listen_host }}:{{ site.port }}。将配置里的 <code>host</code> 改为 <code>0.0.0.0</code> 并重启，手机连同一 Wi-Fi 即可浏览与搜索。</span>
+        <span>当前只监听 {{ site.listen_host }}:{{ site.port }}。将配置里的 <code>host</code> 改为 <code>0.0.0.0</code> 并重启，手机连同一 Wi-Fi 即可浏览、搜索与在线编辑。</span>
         {% endif %}
       </div>
     </section>

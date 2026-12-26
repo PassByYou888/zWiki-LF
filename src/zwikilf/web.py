@@ -30,7 +30,7 @@ from .mcp import (
     JSONRPC_UNAUTHORIZED,
     WikiMCPCore,
 )
-from .proto import ProtocolError
+from .proto import E_CONFLICT, ProtocolError
 from .service import DEFAULT_CATEGORIES, WikiService
 
 STATUS_LABELS = {"pending": "待审核", "approved": "已批准", "rejected": "已驳回"}
@@ -266,7 +266,7 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         title = (request.args.get("title") or "").strip()
         return render_template("edit.html", page=None, title=title, content="",
                                summary="", author="", category="general", tags="",
-                               is_new=True)
+                               is_new=True, base_rev=0, current_rev=0)
 
     @app.get("/edit/<path:slug>")
     def page_edit(slug: str):
@@ -276,7 +276,8 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
             return render_template("404.html", slug=slug), 404
         return render_template("edit.html", page=page, title=page["title"], content=page["content"],
                                summary="", author="", category=page["category"],
-                               tags=", ".join(page["tags"]), is_new=False)
+                               tags=", ".join(page["tags"]), is_new=False,
+                               base_rev=int(page["current_rev"]), current_rev=int(page["current_rev"]))
 
     @app.post("/save")
     def page_save():
@@ -284,14 +285,41 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         title = (form.get("title") or "").strip()
         is_new = (form.get("is_new") or "") == "1"
         slug = (form.get("slug") or "").strip() if not is_new else ""
+        force_overwrite = (form.get("force_overwrite") or "") == "1"
+        raw_base = (form.get("base_rev") or "").strip()
+        base_rev: Optional[int] = None
+        if raw_base:
+            try:
+                base_rev = int(raw_base)
+            except ValueError:
+                base_rev = None
+        payload = dict(
+            title=title, content=form.get("content") or "",
+            summary=form.get("summary") or "", author=form.get("author") or "anonymous",
+            tags=form.get("tags") or "", category=form.get("category") or "general",
+            comment=form.get("comment") or ("新建页面" if is_new else "网页编辑"),
+            source="web", slug=slug, force=force_overwrite,
+            base_rev=None if force_overwrite else base_rev)
         try:
-            res = svc.save_page(
-                title=title, content=form.get("content") or "",
-                summary=form.get("summary") or "", author=form.get("author") or "anonymous",
-                tags=form.get("tags") or "", category=form.get("category") or "general",
-                comment=form.get("comment") or ("新建页面" if is_new else "网页编辑"),
-                source="web", slug=slug, force=True)
+            res = svc.save_page(**payload)
         except ProtocolError as exc:
+            if exc.code == E_CONFLICT:
+                target = slug or title
+                try:
+                    current = svc.get_page(target)
+                except ProtocolError:
+                    current = None
+                if current is not None:
+                    mine = {
+                        "title": title, "content": payload["content"], "summary": payload["summary"],
+                        "author": payload["author"], "tags": payload["tags"],
+                        "category": payload["category"],
+                    }
+                    latest_html = Markup(render(_strip_dup_title(current["content"], current["title"])))
+                    mine_html = Markup(render(payload["content"]))
+                    return render_template("conflict.html", page=current, mine=mine,
+                                           base_rev=base_rev or 0,
+                                           latest_html=latest_html, mine_html=mine_html), 409
             return render_template("error.html", code=exc.code, message=exc.message), 400
         return redirect(url_for("page_view", slug=res["slug"]) + "?saved=1")
 

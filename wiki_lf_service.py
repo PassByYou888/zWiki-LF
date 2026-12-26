@@ -564,6 +564,82 @@ def _selftest(cfg) -> int:
         mock.shutdown()
         mock.server_close()
 
+    # ---- v0.5: online editing workbench + mobile editing + conflict guard
+    from zwikilf.proto import E_CONFLICT, ProtocolError
+
+    new_html = cl.get("/new").get_data(as_text=True)
+    check("web editor new workbench", all(x in new_html for x in (
+        'id="editorForm"', 'data-view="edit"', 'data-md="bold"', 'data-md="wikilink"',
+        'id="editorMeta"', 'id="draftBanner"', 'id="tabEdit"', 'id="tabPreview"',
+        'id="previewToggleBtn"', 'id="savePageBtn"', 'name="base_rev"', "在线编辑器")))
+    check("web editor mobile hints", "手机端" in new_html and "草稿" in new_html
+          and "自动保存" in new_html and "预览" in new_html)
+    cur_slug = "首页"
+    cur = svc.get_page(cur_slug)
+    cur_rev = int(cur["current_rev"])
+    edit_html = cl.get("/edit/" + cur_slug).get_data(as_text=True)
+    check("web editor edit page", ('name="base_rev" id="baseRevInput" value="%d"' % cur_rev) in edit_html
+          and "修订 r%d" % cur_rev in edit_html and "draftBanner" in edit_html)
+    base_content = cur["content"]
+    save_ok = cl.post("/save", data={
+        "is_new": "0", "slug": cur_slug, "base_rev": str(cur_rev), "title": cur["title"],
+        "content": base_content + "\n\nv0.5 在线编辑保存测试。", "category": cur["category"],
+        "tags": ", ".join(cur["tags"]), "author": "selftest-editor", "summary": "在线编辑工作台测试",
+    })
+    after = svc.get_page(cur_slug)
+    check("web editor save with base_rev", save_ok.status_code in (301, 302, 303)
+          and "?saved=1" in save_ok.headers.get("Location", "")
+          and int(after["current_rev"]) == cur_rev + 1
+          and "v0.5 在线编辑保存测试" in after["content"])
+    check("web editor saved notice clears draft", "已保存" in cl.get("/wiki/" + cur_slug + "?saved=1").get_data(as_text=True))
+    prev_rev = int(after["current_rev"])
+    prev_content = after["content"]
+    stale = cl.post("/save", data={
+        "is_new": "0", "slug": cur_slug, "base_rev": str(cur_rev), "title": after["title"],
+        "content": prev_content + "\n\n基于旧版本的冲突内容。", "category": after["category"],
+        "tags": ", ".join(after["tags"]), "author": "selftest-conflict", "summary": "冲突测试",
+    })
+    stale_html = stale.get_data(as_text=True)
+    still = svc.get_page(cur_slug)
+    check("web editor stale base_rev returns 409", stale.status_code == 409
+          and "页面已被其他人更新" in stale_html and "用我的版本覆盖保存" in stale_html
+          and "加载最新版本继续编辑" in stale_html and "最新版本" in stale_html and "你的版本" in stale_html
+          and int(still["current_rev"]) == prev_rev and "基于旧版本的冲突内容" not in still["content"])
+    force = cl.post("/save", data={
+        "is_new": "0", "slug": cur_slug, "base_rev": str(prev_rev), "force_overwrite": "1",
+        "title": after["title"], "content": prev_content + "\n\n冲突后确认覆盖。",
+        "category": after["category"], "tags": ", ".join(after["tags"]),
+        "author": "selftest-overwrite", "summary": "覆盖保存测试",
+    })
+    forced = svc.get_page(cur_slug)
+    check("web editor force overwrite", force.status_code in (301, 302, 303)
+          and int(forced["current_rev"]) == prev_rev + 1 and "冲突后确认覆盖" in forced["content"])
+    new_res = cl.post("/save", data={
+        "is_new": "1", "base_rev": "0", "title": "在线编辑新建测试", "content": "# 在线编辑新建测试\n\n手机也能写。",
+        "category": "docs", "tags": "在线编辑, 测试", "author": "selftest-new", "summary": "新建测试",
+    })
+    created = svc.get_page("在线编辑新建测试")
+    check("web editor create page", new_res.status_code in (301, 302, 303)
+          and created["current_rev"] == 1 and "手机也能写" in created["content"])
+    collide = cl.post("/save", data={
+        "is_new": "1", "base_rev": "0", "title": "在线编辑新建测试",
+        "content": "# 同名冲突\n\n不应覆盖已有页面。", "category": "docs",
+    })
+    collided = svc.get_page("在线编辑新建测试")
+    check("web editor new title conflict", collide.status_code == 409
+          and "页面已被其他人更新" in collide.get_data(as_text=True)
+          and "不应覆盖已有页面" not in collided["content"])
+    try:
+        svc.save_page(title=created["title"], content="x", base_rev=0, source="api")
+        direct_conflict = False
+    except ProtocolError as exc:
+        direct_conflict = (exc.code == E_CONFLICT)
+    check("service save_page base_rev conflict", direct_conflict)
+    bad_save = cl.post("/save", data={"is_new": "1", "base_rev": "0", "title": "", "content": "x"})
+    check("web editor missing title 400", bad_save.status_code == 400)
+    tbl = cl.post("/api/preview", json={"content": "| 列 1 | 列 2 |\n| --- | --- |\n| 甲 | 乙 |"}).get_json()
+    check("api preview table", tbl["ok"] and "<table>" in tbl["html"] and "甲" in tbl["html"])
+
     passed = sum(1 for _, ok in checks if ok)
     for name, ok in checks:
         print("%s %s" % ("PASS" if ok else "FAIL", name))

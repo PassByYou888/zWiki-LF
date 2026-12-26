@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}保存冲突：{{ page.title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="editor-eyebrow">保存被拦截 · 版本冲突</div>
+    <h1>页面已被其他人更新</h1>
+    <p class="page-sub">你基于 <b>r{{ base_rev }}</b> 编辑《{{ page.title }}》，但当前最新版本已是 <b>r{{ page.current_rev }}</b>（{{ page.updated_at }}，{{ page.author or '—' }}）。你的内容没有丢：浏览器里仍保留本机草稿，也可以先对比再决定。</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/wiki/{{ page.slug|urlencode }}">返回页面</a>
+  </div>
+</div>
+
+<div class="notice notice-warn">建议先看差异：① 加载最新版本继续编辑（仍可恢复你的草稿）；② 查看两版差异；③ 确认后用你的版本覆盖，生成新的修订 r{{ page.current_rev + 1 }}。</div>
+
+<div class="conflict-actions">
+  <a class="btn btn-primary" href="/edit/{{ page.slug|urlencode }}?conflict=1">加载最新版本继续编辑</a>
+  {% if base_rev and base_rev > 0 %}
+  <a class="btn" href="/diff/{{ page.slug|urlencode }}?from={{ base_rev }}&to={{ page.current_rev }}">查看 r{{ base_rev }} → r{{ page.current_rev }} 差异</a>
+  {% endif %}
+  <form method="post" action="/save" data-confirm="确定用你的版本覆盖 r{{ page.current_rev }} 吗？将生成新的修订 r{{ page.current_rev + 1 }}。">
+    <input type="hidden" name="is_new" value="0">
+    <input type="hidden" name="slug" value="{{ page.slug }}">
+    <input type="hidden" name="base_rev" value="{{ page.current_rev }}">
+    <input type="hidden" name="force_overwrite" value="1">
+    <input type="hidden" name="title" value="{{ mine.title }}">
+    <input type="hidden" name="content" value="{{ mine.content }}">
+    <input type="hidden" name="category" value="{{ mine.category }}">
+    <input type="hidden" name="tags" value="{{ mine.tags }}">
+    <input type="hidden" name="author" value="{{ mine.author }}">
+    <input type="hidden" name="summary" value="{{ mine.summary }}">
+    <input type="hidden" name="comment" value="网页编辑 · 冲突后覆盖 r{{ page.current_rev }}">
+    <button class="btn btn-danger" type="submit">用我的版本覆盖保存</button>
+  </form>
+</div>
+
+<div class="conflict-grid">
+  <section class="card conflict-pane">
+    <div class="conflict-pane-head">
+      <h2>最新版本</h2>
+      <span class="badge badge-accent">当前 r{{ page.current_rev }}</span>
+    </div>
+    <div class="meta-line">
+      <span>更新于 {{ page.updated_at }}</span>
+      <span>作者 {{ page.author or '—' }}</span>
+      <span>来源 <span class="badge">{{ page.source }}</span></span>
+    </div>
+    <div class="article-body conflict-content">{{ latest_html }}</div>
+  </section>
+  <section class="card conflict-pane">
+    <div class="conflict-pane-head">
+      <h2>你的版本</h2>
+      <span class="badge badge-warn">基于 r{{ base_rev }}</span>
+    </div>
+    <div class="meta-line">
+      <span>标题 {{ mine.title or '—' }}</span>
+      <span>作者 {{ mine.author or '—' }}</span>
+      <span>容量 {{ mine.content|length }} 字符</span>
+    </div>
+    <div class="article-body conflict-content">{{ mine_html }}</div>
+  </section>
+</div>
+{% endblock %}

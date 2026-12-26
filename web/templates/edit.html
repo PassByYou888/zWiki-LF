@@ -1,71 +1,165 @@
 {% extends "base.html" %}
-{% block title %}{{ '新建页面' if is_new else '编辑：' ~ page.title }}{% endblock %}
+{% block title %}{{ '新建页面' if is_new else '编辑：' ~ title }}{% endblock %}
+{% block body_class %}editor-page{% endblock %}
 {% block content %}
-<div class="page-head">
+{% set return_href = ('/wiki/' ~ (page.slug|urlencode)) if not is_new else '/' %}
+<div class="page-head editor-page-head">
   <div>
-    <h1>{{ '新建页面' if is_new else '编辑：' ~ page.title }}</h1>
-    <p class="page-sub">Markdown 正文，右侧实时预览。站内链接用 <code>[[页面标题]]</code> 或 <code>[[页面标题|显示文字]]</code>。{% if not is_new and page.current_rev %} 当前为 r{{ page.current_rev }}，保存后生成 r{{ page.current_rev + 1 }}。{% endif %}</p>
+    <div class="editor-eyebrow">在线编辑器 · {{ '新建页面' if is_new else '修订 r' ~ base_rev ~ ' → r' ~ (base_rev + 1) }}</div>
+    <h1>{{ '新建页面' if is_new else title }}</h1>
+    <p class="page-sub">在浏览器里直接写 Markdown：桌面端左侧编辑、右侧实时预览；手机端在「编辑 / 预览」间切换，底部固定保存。草稿自动存在本机，离开前会提醒未保存修改。</p>
   </div>
   <div class="page-actions">
-    {% if not is_new %}<a class="btn" href="/wiki/{{ page.slug|urlencode }}">返回页面</a>{% else %}<a class="btn" href="/">返回首页</a>{% endif %}
+    <a class="btn" href="{{ return_href }}">{{ '返回页面' if not is_new else '返回首页' }}</a>
     {% if not is_new %}<a class="btn" href="/history/{{ page.slug|urlencode }}">修订历史</a>{% endif %}
   </div>
 </div>
-<div class="card">
-  <form method="post" action="/save" id="editorForm">
-    <input type="hidden" name="is_new" value="{{ '1' if is_new else '0' }}">
-    {% if not is_new %}<input type="hidden" name="slug" value="{{ page.slug }}">{% endif %}
-    <div class="field">
-      <label for="titleInput">页面标题 <span aria-hidden="true">*</span></label>
-      <input id="titleInput" type="text" name="title" value="{{ title }}" required maxlength="300" placeholder="例如：LingoFuse 提交流说明" autocomplete="off">
-    </div>
-    <div class="field-row">
-      <div class="field">
-        <label for="categorySelect">分类</label>
-        <select id="categorySelect" name="category">
-          {% for c in categories %}
-          <option value="{{ c }}" {{ 'selected' if category == c else '' }}>{{ category_labels.get(c, c) }}（{{ c }}）</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="field">
-        <label for="tagsInput">标签（逗号分隔）</label>
-        <input id="tagsInput" type="text" name="tags" value="{{ tags }}" placeholder="例如：指南, LingoFuse" autocomplete="off">
-      </div>
-    </div>
-    <div class="field-row">
-      <div class="field">
-        <label for="authorInput">作者</label>
-        <input id="authorInput" type="text" name="author" value="{{ author }}" placeholder="你的名字" autocomplete="name">
-      </div>
-      <div class="field">
-        <label for="summaryInput">修改摘要</label>
-        <input id="summaryInput" type="text" name="summary" value="{{ summary }}" placeholder="一句话说明这次改动" autocomplete="off">
-      </div>
-    </div>
-    <div class="editor-grid">
-      <div>
-        <div class="field">
-          <label for="editorText">正文（Markdown）<span aria-hidden="true">*</span></label>
-          <textarea id="editorText" name="content" required spellcheck="false" placeholder="# 标题&#10;&#10;正文…">{{ content }}</textarea>
-          <div class="field-hint" id="previewStatus" role="status" aria-live="polite">输入正文后自动预览。</div>
-        </div>
-      </div>
-      <div>
-        <div class="field">
-          <label>实时预览</label>
-          <div id="previewPane" class="preview-pane" aria-live="polite"><div class="empty">预览会显示在这里。</div></div>
-        </div>
-      </div>
-    </div>
-    <div class="editor-tools">
-      <button class="btn btn-primary" type="submit" id="savePageBtn">{{ '创建页面' if is_new else '保存修改' }}</button>
-      {% if not is_new %}<a class="btn" href="/wiki/{{ page.slug|urlencode }}">取消</a>{% else %}<a class="btn" href="/">取消</a>{% endif %}
-      <span class="hint">Ctrl/⌘ + Enter 保存</span>
-      <span class="char-count" id="charCount">0 字</span>
-    </div>
-  </form>
+
+{% if request.args.get('conflict') %}
+<div class="notice notice-warn">已加载最新版本 r{{ current_rev }}。你的本机草稿仍然保留：可在下方选择「恢复草稿」查看或覆盖，或直接丢弃后重新编辑。</div>
+{% endif %}
+
+<div class="draft-banner" id="draftBanner" role="status" aria-live="polite" hidden>
+  <div class="draft-banner-text">
+    <strong>发现未保存草稿</strong>
+    <span id="draftBannerText"></span>
+  </div>
+  <div class="draft-banner-actions">
+    <button type="button" class="btn btn-sm btn-primary" id="restoreDraftBtn">恢复草稿</button>
+    <button type="button" class="btn btn-sm" id="discardDraftBtn">丢弃草稿</button>
+  </div>
 </div>
+
+<form method="post" action="/save" id="editorForm" class="editor-workbench" data-view="edit"
+      data-is-new="{{ '1' if is_new else '0' }}"
+      data-slug="{{ page.slug if not is_new else '' }}"
+      data-base-rev="{{ base_rev }}" data-current-rev="{{ current_rev }}" novalidate>
+  <input type="hidden" name="is_new" value="{{ '1' if is_new else '0' }}">
+  {% if not is_new %}<input type="hidden" name="slug" value="{{ page.slug }}">{% endif %}
+  <input type="hidden" name="base_rev" id="baseRevInput" value="{{ base_rev }}">
+
+  <section class="card editor-meta-card">
+    <div class="editor-title-row">
+      <div class="field editor-title-field">
+        <label for="titleInput">页面标题 <span aria-hidden="true">*</span></label>
+        <input id="titleInput" type="text" name="title" value="{{ title }}" required maxlength="300"
+               placeholder="给页面起个清晰的名字，例如：LingoFuse 提交说明" autocomplete="off" enterkeyhint="next">
+      </div>
+      <button class="btn btn-primary editor-save-top" type="submit" id="savePageTopBtn">{{ '创建页面' if is_new else '保存修改' }}</button>
+    </div>
+
+    <details class="editor-meta" id="editorMeta" open>
+      <summary>页面设置 <span class="editor-meta-hint">分类、标签、作者与修改摘要（可选）</span></summary>
+      <div class="editor-meta-grid">
+        <div class="field">
+          <label for="categorySelect">分类</label>
+          <select id="categorySelect" name="category">
+            {% for c in categories %}
+            <option value="{{ c }}" {{ 'selected' if category == c else '' }}>{{ category_labels.get(c, c) }}（{{ c }}）</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="tagsInput">标签（逗号分隔）</label>
+          <input id="tagsInput" type="text" name="tags" value="{{ tags }}" placeholder="例如：指南, LingoFuse" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="authorInput">作者</label>
+          <input id="authorInput" type="text" name="author" value="{{ author }}" placeholder="你的名字" autocomplete="name">
+        </div>
+        <div class="field">
+          <label for="summaryInput">修改摘要</label>
+          <input id="summaryInput" type="text" name="summary" value="{{ summary }}" placeholder="一句话说明这次改动" autocomplete="off">
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <div class="editor-tabs" role="tablist" aria-label="编辑与预览切换">
+    <button type="button" role="tab" class="editor-tab" id="tabEdit" data-editor-tab="edit" aria-selected="true" aria-controls="editPane">编辑</button>
+    <button type="button" role="tab" class="editor-tab" id="tabPreview" data-editor-tab="preview" aria-selected="false" aria-controls="previewCol">预览</button>
+  </div>
+
+  <div class="editor-grid">
+    <section class="editor-pane edit-col" id="editPane" aria-label="Markdown 编辑区">
+      <div class="editor-toolbar" role="toolbar" aria-label="Markdown 格式工具栏">
+        <button type="button" class="md-tool" data-md="h2" title="二级标题" aria-label="插入二级标题">H2</button>
+        <button type="button" class="md-tool" data-md="bold" title="加粗（Ctrl/⌘ + B）" aria-label="加粗"><b>粗体</b></button>
+        <button type="button" class="md-tool" data-md="italic" title="斜体（Ctrl/⌘ + I）" aria-label="斜体"><i>斜体</i></button>
+        <span class="md-sep" aria-hidden="true"></span>
+        <button type="button" class="md-tool" data-md="quote" title="引用" aria-label="插入引用">引用</button>
+        <button type="button" class="md-tool" data-md="ul" title="无序列表" aria-label="插入无序列表">• 列表</button>
+        <button type="button" class="md-tool" data-md="ol" title="有序列表" aria-label="插入有序列表">1. 编号</button>
+        <span class="md-sep" aria-hidden="true"></span>
+        <button type="button" class="md-tool" data-md="code" title="行内代码" aria-label="插入行内代码">&lt;/&gt; 代码</button>
+        <button type="button" class="md-tool" data-md="codeblock" title="代码块" aria-label="插入代码块">代码块</button>
+        <button type="button" class="md-tool" data-md="link" title="外部链接（Ctrl/⌘ + K）" aria-label="插入外部链接">链接</button>
+        <button type="button" class="md-tool" data-md="wikilink" title="站内链接 [[页面标题]]" aria-label="插入站内链接">站内链</button>
+        <button type="button" class="md-tool" data-md="image" title="图片（图片 URL）" aria-label="插入图片">图片</button>
+        <button type="button" class="md-tool" data-md="table" title="表格" aria-label="插入表格">表格</button>
+        <button type="button" class="md-tool" data-md="hr" title="分隔线" aria-label="插入分隔线">分隔线</button>
+      </div>
+      <label class="sr-only" for="editorText">正文（Markdown）</label>
+      <textarea id="editorText" name="content" required spellcheck="false"
+                placeholder="从这里开始写正文…&#10;&#10;支持 Markdown 标题、列表、表格，站内链接写 [[页面标题]]。"
+                enterkeyhint="enter" autocomplete="off" autocapitalize="off" autocorrect="off">{{ content }}</textarea>
+      <div class="editor-status-line">
+        <span class="editor-state is-clean" id="editorState" role="status" aria-live="polite">未修改</span>
+        <span class="editor-dot" aria-hidden="true">·</span>
+        <span id="previewStatus" role="status" aria-live="polite">输入正文后自动预览</span>
+        <span class="char-count" id="charCount">0 字</span>
+      </div>
+    </section>
+
+    <section class="editor-pane preview-col" id="previewCol" aria-label="实时预览">
+      <div class="preview-head">
+        <span>实时预览</span>
+        <span class="preview-updated" id="previewUpdatedAt">等待输入</span>
+      </div>
+      <div id="previewPane" class="preview-pane article-body" aria-live="polite"><div class="empty">预览会显示在这里。</div></div>
+    </section>
+  </div>
+
+  <div class="editor-error" id="editorError" role="alert" hidden></div>
+
+  <div class="editor-savebar" id="editorSavebar">
+    <div class="savebar-info">
+      <span class="savebar-state" id="savebarState">草稿会自动保存到本机浏览器</span>
+      <span class="savebar-hint">Ctrl/⌘ + S 或 Ctrl/⌘ + Enter 保存</span>
+    </div>
+    <div class="savebar-actions">
+      <button type="button" class="btn preview-toggle-mobile" id="previewToggleBtn">预览</button>
+      <a class="btn btn-ghost" href="{{ return_href }}">取消</a>
+      <button class="btn btn-primary" type="submit" id="savePageBtn">{{ '创建页面' if is_new else '保存修改' }}</button>
+    </div>
+  </div>
+</form>
+
+<details class="card editor-help">
+  <summary>编辑技巧与快捷键</summary>
+  <div class="editor-help-grid">
+    <div>
+      <h3>Markdown 速查</h3>
+      <ul class="howto-list">
+        <li><b>标题</b>：<code>## 二级标题</code>（H2 按钮可插入）</li>
+        <li><b>强调</b>：<code>**粗体**</code>、<code>*斜体*</code>、<code>`行内代码`</code></li>
+        <li><b>列表 / 引用</b>：<code>- 条目</code>、<code>1. 条目</code>、<code>&gt; 引用</code></li>
+        <li><b>站内链接</b>：<code>[[页面标题]]</code> 或 <code>[[页面标题|显示文字]]</code></li>
+        <li><b>代码块</b>：三个反引号包住多行代码；<b>表格</b>：用 <code>| 列 | 列 |</code> 与分隔行</li>
+      </ul>
+    </div>
+    <div>
+      <h3>快捷键与草稿</h3>
+      <ul class="howto-list">
+        <li><b>保存</b>：<code>Ctrl/⌘ + S</code> 或 <code>Ctrl/⌘ + Enter</code></li>
+        <li><b>加粗 / 斜体 / 链接</b>：<code>Ctrl/⌘ + B</code>、<code>I</code>、<code>K</code>（光标在正文内时）</li>
+        <li><b>手机端</b>：点顶部「编辑 / 预览」切换；底部固定栏随时保存</li>
+        <li><b>草稿</b>：编辑中自动保存到本机；重新打开页面时可恢复或丢弃，不会上传服务器</li>
+        <li><b>版本冲突</b>：如果别人先保存了同一页，保存会被拦截并让你对比、加载最新版或覆盖</li>
+      </ul>
+    </div>
+  </div>
+</details>
 {% endblock %}
 {% block scripts %}
 <script>window.initWikiEditor && window.initWikiEditor();</script>

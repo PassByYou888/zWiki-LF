@@ -390,7 +390,7 @@ class WikiService:
     def save_page(self, title: str, content: str, summary: str = "", author: str = "",
                   tags: Any = "", category: str = "general", comment: str = "",
                   source: str = "web", slug: str = "", protected: Optional[bool] = None,
-                  force: bool = False) -> Dict[str, Any]:
+                  force: bool = False, base_rev: Optional[int] = None) -> Dict[str, Any]:
         title = (title or "").strip()
         if not title:
             raise ProtocolError(E_INVALID_ARGUMENT, "title is required")
@@ -412,6 +412,16 @@ class WikiService:
             existing = self.store.query_one("SELECT * FROM pages WHERE lower(title) = lower(?)", (title,))
         if existing is not None:
             slug = existing["slug"]
+            if base_rev is not None and not force:
+                try:
+                    expected = int(base_rev)
+                except (TypeError, ValueError):
+                    expected = None
+                if expected is not None and expected != int(existing["current_rev"]):
+                    raise ProtocolError(
+                        E_CONFLICT,
+                        "page was modified: based on r%d, current is r%d"
+                        % (expected, int(existing["current_rev"])))
             if source in ("lingofuse", "api", "cli", "submission", "mcp") and existing["protected"] and not force:
                 raise ProtocolError(E_FORBIDDEN, "page is protected: %s" % slug)
             same = (existing["title"] == title and existing["content"] == content
