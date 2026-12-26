@@ -6,6 +6,7 @@ program zWiki_Studio;
   designer) and paired with zWikiStudio.Form.pas.
   ============================================================================ }
 {$mode delphi}{$H+}{$CODEPAGE UTF8}
+{$R 'appicon.res'}
 
 uses
   SysUtils, Classes, Interfaces, Forms, zWikiStudio.Form;

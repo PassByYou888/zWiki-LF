@@ -4,6 +4,7 @@ program zWiki_Review;
   submissions.  Pairs with zWikiReview.Form.lfm (Lazarus form designer).
   ============================================================================ }
 {$mode delphi}{$H+}{$CODEPAGE UTF8}
+{$R 'appicon.res'}
 
 uses
   Interfaces, Forms, zWikiReview.Form;

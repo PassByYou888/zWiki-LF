@@ -4,6 +4,7 @@ program zWiki_Submitter;
   Pairs with zWikiSubmitter.Form.lfm (Lazarus form designer).
   ============================================================================ }
 {$mode delphi}{$H+}{$CODEPAGE UTF8}
+{$R 'appicon.res'}
 
 uses
   Interfaces, Forms, zWikiSubmitter.Form;
