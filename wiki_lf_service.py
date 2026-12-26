@@ -660,9 +660,11 @@ def main(argv=None) -> int:
     ap.add_argument("--health", action="store_true")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--demo", action="store_true",
-                    help="add the built-in Chinese demo data on start (keeps existing pages)")
+                    help="add built-in demo data on start (keeps existing pages); pair with --demo-lang en for English")
     ap.add_argument("--demo-reset", action="store_true",
-                    help="reset the wiki to the built-in Chinese demo data on start (wipes current content)")
+                    help="reset the wiki to built-in demo data only on start (wipes current content)")
+    ap.add_argument("--demo-lang", default=None, choices=["zh-CN", "zh", "en"],
+                    help="demo data language for --demo / --demo-reset / demo_on_start (zh-CN or en)")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args(argv)
 
@@ -691,11 +693,17 @@ def main(argv=None) -> int:
     host = cfg.get("host", "127.0.0.1")
     port = int(cfg.get("port", 8790))
     demo_mode = "reset" if args.demo_reset else ("append" if args.demo else str(cfg.get("demo_on_start") or "").strip().lower())
+    demo_lang_raw = str(args.demo_lang or cfg.get("demo_lang") or "").strip().lower()
+    demo_lang = "en" if demo_lang_raw in ("en", "en-us", "en-gb") else "zh-CN"
     if demo_mode in ("reset", "use", "replace", "append", "load", "add", "join"):
-        dres = svc.load_demo(reset=demo_mode in ("reset", "use", "replace"), actor="service-start")
-        tee.log("[wiki.service] demo data (%s): pages_created=%d skipped=%d revisions=%d submissions=%d reviewed=%d -> mode=%s"
-                % (demo_mode, dres["pages_created"], dres["pages_skipped"], dres["revisions_added"],
-                   dres["submissions_created"], dres["submissions_reviewed"], dres["demo"]["mode"]))
+        # Bilingual out of the box: when the user has not pinned a language,
+        # load both the Chinese and English demo datasets (idempotent).
+        demo_langs = [demo_lang] if demo_lang_raw else ["zh-CN", "en"]
+        for lg in demo_langs:
+            dres = svc.load_demo(reset=demo_mode in ("reset", "use", "replace"), actor="service-start", lang=lg)
+            tee.log("[wiki.service] demo data (%s, lang=%s): pages_created=%d skipped=%d revisions=%d submissions=%d reviewed=%d -> mode=%s"
+                    % (demo_mode, lg, dres["pages_created"], dres["pages_skipped"], dres["revisions_added"],
+                       dres["submissions_created"], dres["submissions_reviewed"], dres["demo"]["mode"]))
     if not args.no_web:
         try:
             _start_web(cfg, svc, host, port)

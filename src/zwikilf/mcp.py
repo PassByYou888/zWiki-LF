@@ -303,6 +303,272 @@ def build_tool_specs() -> List[Dict[str, Any]]:
     ]
 
 
+EN_TOOL_META: Dict[str, Dict[str, Any]] = {
+    "wiki_status": {
+        "title": "Wiki service status",
+        "description": "Inspect zWiki-LF service status: health checks, page/revision/review statistics, demo data mode, RAG configuration, and MCP information.",
+        "params": {},
+    },
+    "wiki_list_pages": {
+        "title": "List Wiki pages",
+        "description": "List Wiki pages with optional category and tag filters, pagination, and sorting.",
+        "params": {
+            "category": "Category filter, e.g. general / docs / python / lingofuse",
+            "tag": "Exact tag filter",
+            "limit": "Maximum items to return (default 50, max 500)",
+            "offset": "Pagination offset (default 0)",
+            "sort": "Sort order: updated (default) or title",
+        },
+    },
+    "wiki_get_page": {
+        "title": "Read a Wiki page",
+        "description": "Read a Wiki page by slug or title, including metadata, tags, backlinks, summary, and optional revision history.",
+        "params": {
+            "slug": "Page slug or title (for example: home or Home)",
+            "with_history": "Include the revision history list",
+        },
+    },
+    "wiki_search": {
+        "title": "Search Wiki pages",
+        "description": "Search titles, content, summaries, and tags; returns matching pages with highlighted snippets.",
+        "params": {
+            "q": "Search keywords",
+            "limit": "Maximum results (default 20, max 100)",
+        },
+    },
+    "wiki_history": {
+        "title": "View page revision history",
+        "description": "Show every revision of a page (revision number, author, source, summary, timestamp, and size).",
+        "params": {"slug": "Page slug or title"},
+    },
+    "wiki_diff": {
+        "title": "Compare page revisions",
+        "description": "Return a unified diff between two revisions of a page (defaults to the previous revision vs. current).",
+        "params": {
+            "slug": "Page slug or title",
+            "from_rev": "Starting revision; defaults to the revision before to_rev",
+            "to_rev": "Target revision; defaults to the current revision",
+        },
+    },
+    "wiki_recent": {
+        "title": "View recent activity",
+        "description": "View the recent activity stream (create, update, review, submit, RAG sync, etc.) with an optional kind filter.",
+        "params": {
+            "limit": "Maximum items (default 30, max 200)",
+            "kind": "Activity kind filter, e.g. create/update/approve/submit/rag_push",
+        },
+    },
+    "wiki_submissions": {
+        "title": "View review queue",
+        "description": "List the external submission review queue (pending / approved / rejected / all) with per-status counts.",
+        "params": {
+            "status": "Status: pending (default) / approved / rejected / all",
+            "limit": "Maximum items (default 100, max 500)",
+        },
+    },
+    "wiki_submission": {
+        "title": "View submission details",
+        "description": "Read one external submission in full (content, source, URL, dedupe key, review result, etc.).",
+        "params": {"id": "Submission ID"},
+    },
+    "wiki_demo_status": {
+        "title": "Inspect demo data status",
+        "description": "Check whether the built-in demo dataset (Chinese or English) is loaded and how many demo pages and sample submissions are present.",
+        "params": {"lang": "Demo pack language: zh-CN (default) or en"},
+    },
+    "wiki_save_page": {
+        "title": "Create or edit a page",
+        "description": "Create or update a Wiki page and automatically create a new revision. Ideal for assistants maintaining knowledge pages.",
+        "params": {
+            "title": "Page title (required when creating; may repeat the current title when updating)",
+            "content": "Markdown content",
+            "slug": "Existing page slug; when omitted, resolved by title or generated",
+            "summary": "One-line summary",
+            "author": "Author name (default mcp-client)",
+            "category": "Category (default general)",
+            "tags": "Tags: comma-separated string or array of strings",
+            "comment": "Revision note, e.g. MCP update",
+            "force": "Overwrite a protected page (default false)",
+        },
+    },
+    "wiki_delete_page": {
+        "title": "Delete a page",
+        "description": "Delete a Wiki page and all of its revisions (irreversible — use with care).",
+        "params": {
+            "slug": "Page slug or title",
+            "actor": "Actor name (default mcp-client)",
+        },
+    },
+    "wiki_revert_page": {
+        "title": "Revert a page revision",
+        "description": "Restore a page to a historical revision by creating a new current revision (history is preserved; you can revert again).",
+        "params": {
+            "slug": "Page slug or title",
+            "rev": "Revision number to restore",
+            "actor": "Actor name (default mcp-client)",
+        },
+    },
+    "wiki_submit": {
+        "title": "Submit an external item",
+        "description": "Submit one item from an external pipeline (crawler, remote system, another agent) into the review queue; on approval it creates a page or appends to an existing page.",
+        "params": {
+            "title": "Item title",
+            "content": "Markdown content",
+            "source": "Source tool name (default mcp-client)",
+            "author": "Author name (default mcp-client)",
+            "summary": "One-line summary",
+            "category": "Category (default general)",
+            "tags": "Tags: comma-separated string or array of strings",
+            "url": "Original URL",
+            "dedupe_key": "Dedupe key; when omitted and url is given, url is used",
+            "target_slug": "Target page slug (optional)",
+            "attach_mode": "Publish mode: auto / append / replace",
+        },
+    },
+    "wiki_ingest": {
+        "title": "Bulk submit external items",
+        "description": "Submit multiple external items into the review queue in one call (crawler batches, remote sync); up to 200 items per call.",
+        "params": {
+            "items": "Array of items; each supports title/content/source/author/summary/category/tags/url/dedupe_key/target_slug/attach_mode",
+            "source": "Default source tool (default mcp-client)",
+            "author": "Default author (default mcp-client)",
+            "category": "Default category (default general)",
+            "tags": "Default tags: comma-separated string or array of strings",
+        },
+    },
+    "wiki_review": {
+        "title": "Review an external submission",
+        "description": "Review a pending submission: approve publishes it (new page or append), reject marks it rejected.",
+        "params": {
+            "id": "Submission ID",
+            "action": "Review action: approve or reject",
+            "reviewer": "Reviewer name (default mcp-reviewer)",
+            "note": "Review note",
+        },
+    },
+    "wiki_demo_load": {
+        "title": "Load demo data",
+        "description": "Load built-in demo data: load adds only missing demo content; reset clears the current database and keeps only demo data. Supports Chinese and English demo packs.",
+        "params": {
+            "action": "load (add, default) or reset (replace with demo data)",
+            "actor": "Actor name (default mcp-demo)",
+            "lang": "Demo pack language: zh-CN (default) or en",
+        },
+    },
+    "wiki_rag_status": {
+        "title": "Check RAG cooperation status",
+        "description": "Check cooperation status with Z-AgentHub RAG / Weaver (returns standalone mode when not configured).",
+        "params": {"probe": "Probe Z-AgentHub (default true)"},
+    },
+    "wiki_rag_sync": {
+        "title": "Sync Wiki to RAG",
+        "description": "Push one Wiki page to Z-AgentHub RAG, or trigger a full/incremental Weaver sync (requires rag.base_url and token).",
+        "params": {
+            "slug": "Page slug to push one page; omit to trigger Weaver sync",
+            "full": "Trigger a full Weaver sync (default false)",
+            "category": "Category filter for Weaver sync",
+            "max_pages": "Maximum pages for Weaver sync (default 2000)",
+            "actor": "Actor name (default mcp-client)",
+        },
+    },
+    "wiki_rag_search": {
+        "title": "Search the RAG knowledge base",
+        "description": "Run hybrid retrieval against Z-AgentHub RAG and return relevant snippets with sources.",
+        "params": {
+            "query": "Question or keywords to retrieve",
+            "top_k": "Number of snippets (default 5, max 50)",
+            "alpha": "Hybrid weight 0.0-1.0 (optional)",
+            "hybrid": "Enable hybrid retrieval (optional)",
+        },
+    },
+    "wiki_rag_ask": {
+        "title": "Ask RAG a question",
+        "description": "Ask Z-AgentHub RAG a question and return the answer with cited sources (requires a chat model configured in the Hub).",
+        "params": {
+            "question": "Question for RAG",
+            "top_k": "Number of cited snippets (default 5, max 50)",
+        },
+    },
+}
+
+
+def _norm_mcp_lang(lang: Any) -> str:
+    raw = str(lang or "bilingual").strip().lower().replace("_", "-")
+    if raw.startswith("en"):
+        return "en"
+    if raw.startswith("zh"):
+        return "zh"
+    return "bilingual"
+
+
+def localize_tool_specs(specs: List[Dict[str, Any]], lang: Any = None) -> List[Dict[str, Any]]:
+    """Return tool specs localized for ``en``, ``zh`` or ``bilingual`` (default)."""
+    mode = _norm_mcp_lang(lang)
+    out = copy.deepcopy(specs)
+    for tool in out:
+        meta = EN_TOOL_META.get(tool.get("name"))
+        if not meta:
+            continue
+        en_desc = meta.get("description") or ""
+        zh_desc = tool.get("description") or ""
+        if mode == "en":
+            tool["description"] = en_desc
+        elif mode == "bilingual":
+            tool["description"] = en_desc + "\n\n中文：" + zh_desc
+        ann = tool.get("annotations")
+        if isinstance(ann, dict):
+            en_title = meta.get("title") or ""
+            zh_title = ann.get("title") or ""
+            if mode == "en":
+                ann["title"] = en_title
+            elif mode == "bilingual":
+                ann["title"] = en_title + " / " + zh_title
+        props = tool.get("inputSchema", {}).get("properties")
+        if isinstance(props, dict):
+            for pname, pmeta in meta.get("params", {}).items():
+                prop = props.get(pname)
+                if not isinstance(prop, dict):
+                    continue
+                zh_pdesc = prop.get("description") or ""
+                if mode == "en":
+                    prop["description"] = pmeta
+                elif mode == "bilingual":
+                    prop["description"] = pmeta + " / " + zh_pdesc
+                alts = prop.get("oneOf")
+                if isinstance(alts, list):
+                    for alt in alts:
+                        if not isinstance(alt, dict) or not alt.get("description"):
+                            continue
+                        alt_type = alt.get("type")
+                        if alt_type == "string" and pname == "tags":
+                            en_alt = "Comma-separated tags, e.g. guide, LingoFuse"
+                        elif alt_type == "array" and pname == "tags":
+                            en_alt = "Array of tags"
+                        else:
+                            en_alt = ""
+                        if not en_alt:
+                            continue
+                        if mode == "en":
+                            alt["description"] = en_alt
+                        elif mode == "bilingual":
+                            alt["description"] = en_alt + " / " + (alt.get("description") or "")
+            if tool.get("name") == "wiki_demo_load" and isinstance(props.get("lang"), dict):
+                # The Chinese source spec may not have a lang property yet.
+                pass
+    # Ensure demo tools expose lang even when called against older specs.
+    for tool in out:
+        if tool.get("name") in ("wiki_demo_status", "wiki_demo_load"):
+            props = tool.setdefault("inputSchema", {}).setdefault("properties", {})
+            if "lang" not in props:
+                desc_zh = "演示语言：zh-CN（默认）或 en"
+                desc_en = "Demo language: zh-CN (default) or en"
+                props["lang"] = {
+                    "type": "string",
+                    "enum": ["zh-CN", "en"],
+                    "description": desc_en if mode == "en" else (desc_zh if mode == "zh" else desc_en + " / " + desc_zh),
+                }
+    return out
+
 class WikiMCPCore:
     """JSON-RPC 2.0 / MCP dispatcher over a :class:`WikiService` instance."""
 
@@ -355,8 +621,9 @@ class WikiMCPCore:
     def allow_writes(self) -> bool:
         return bool(self.settings.get("allow_writes", True))
 
-    def tools(self) -> List[Dict[str, Any]]:
-        return copy.deepcopy(self._tools)
+    def tools(self, lang: Any = None) -> List[Dict[str, Any]]:
+        """Return MCP tool specs. ``lang`` may be en, zh*, or bilingual (default)."""
+        return localize_tool_specs(self._tools, lang)
 
     def tool_names(self) -> List[str]:
         return [t["name"] for t in self._tools]
@@ -380,6 +647,8 @@ class WikiMCPCore:
             "max_body_bytes": int(self.settings.get("max_body_bytes") or 0),
             "tools": self.tool_names(),
             "tool_count": len(self._tools),
+            "languages": ["en", "zh-CN"],
+            "default_language": "bilingual",
             "calls": self.stats(),
         }
 
@@ -424,10 +693,15 @@ class WikiMCPCore:
                 "version": MCP_SERVER_VERSION,
             },
             "instructions": (
-                "zWiki-LF MCP 服务：用 wiki_list_pages/wiki_get_page/wiki_search 阅读 Wiki，"
+                "EN: zWiki-LF MCP server (bilingual EN/ZH). Read with wiki_list_pages / wiki_get_page / wiki_search, "
+                "maintain pages with wiki_save_page, submit external content with wiki_submit / wiki_ingest, "
+                "review with wiki_submissions / wiki_review, manage built-in Chinese and English demo data with "
+                "wiki_demo_status / wiki_demo_load, and cooperate with Z-AgentHub RAG via wiki_rag_*. "
+                "Pass params.lang ('en', 'zh' or 'bilingual') to tools/list for localized tool descriptions.\n\n"
+                "ZH: zWiki-LF MCP 服务：用 wiki_list_pages/wiki_get_page/wiki_search 阅读 Wiki，"
                 "用 wiki_save_page 维护页面，用 wiki_submit/wiki_ingest 提交外部内容到审核队列，"
-                "用 wiki_submissions/wiki_review 审核，用 wiki_demo_status/wiki_demo_load 管理中文演示数据，"
-                "用 wiki_rag_* 与 Z-AgentHub RAG 协同。"
+                "用 wiki_submissions/wiki_review 审核，用 wiki_demo_status/wiki_demo_load 管理中文与英文演示数据，"
+                "用 wiki_rag_* 与 Z-AgentHub RAG 协同；tools/list 可传 params.lang（en / zh / bilingual）切换工具描述语言。"
             ),
         }
 
@@ -468,7 +742,10 @@ class WikiMCPCore:
         if method == "ping":
             return self.rpc_result(request_id, {})
         if method == "tools/list":
-            return self.rpc_result(request_id, {"tools": self.tools()})
+            tl = params.get("lang")
+            if not tl and isinstance(params.get("_meta"), dict):
+                tl = params["_meta"].get("lang")
+            return self.rpc_result(request_id, {"tools": self.tools(tl)})
         if method == "tools/call":
             if not has_id:
                 return None
@@ -682,8 +959,9 @@ class WikiMCPCore:
     def _tool_submission(self, args: Dict[str, Any]) -> Dict[str, Any]:
         return self.svc.get_submission(self._opt_int(args, "id", 0, minimum=1))
 
-    def _tool_demo_status(self, _args: Dict[str, Any]) -> Dict[str, Any]:
-        return self.svc.demo_status()
+    def _tool_demo_status(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        dlang = self._opt_str(args, "lang", "zh-CN") or "zh-CN"
+        return self.svc.demo_status(lang="en" if str(dlang).lower().startswith("en") else "zh-CN")
 
     def _tool_save_page(self, args: Dict[str, Any]) -> Dict[str, Any]:
         title = self._req_str(args, "title")
@@ -755,8 +1033,10 @@ class WikiMCPCore:
         action = (self._opt_str(args, "action", "load") or "load").lower()
         if action not in ("load", "append", "add", "reset", "use", "replace"):
             raise ProtocolError("INVALID_ARGUMENT", "action must be load or reset")
+        dlang = self._opt_str(args, "lang", "zh-CN") or "zh-CN"
         return self.svc.load_demo(reset=action in ("reset", "use", "replace"),
-                                  actor=self._opt_str(args, "actor", "mcp-demo") or "mcp-demo")
+                                  actor=self._opt_str(args, "actor", "mcp-demo") or "mcp-demo",
+                                  lang="en" if str(dlang).lower().startswith("en") else "zh-CN")
 
     def _tool_rag_status(self, args: Dict[str, Any]) -> Dict[str, Any]:
         return self.svc.rag_status(probe=self._opt_bool(args, "probe", True))

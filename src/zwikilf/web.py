@@ -7,12 +7,13 @@ import html as html_mod
 import json as json_mod
 import time
 from typing import Any, Dict, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from flask import (
     Flask,
     Response,
     abort,
+    g,
     jsonify,
     redirect,
     render_template,
@@ -22,6 +23,14 @@ from flask import (
 from markupsafe import Markup, escape
 
 from . import __version__, config as cfgmod
+from .i18n import (
+    COOKIE_NAME,
+    JS_MESSAGES,
+    SUPPORTED_LOCALES,
+    normalize_locale,
+    pick_locale,
+    translate,
+)
 from .agenthub_mcp import AgentHubMCPError, normalize_mcp_tool_result
 from .markdown_view import render_markdown, slugify
 from .mcp import (
@@ -58,6 +67,45 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         _mcp_host = "127.0.0.1"
     mcp_http_url = "http://%s:%s/mcp" % (_mcp_host, cfg.get("port", 8790))
 
+    @app.before_request
+    def _select_locale() -> None:
+        g.locale = pick_locale(request)
+
+    @app.after_request
+    def _remember_locale(resp):
+        try:
+            explicit = normalize_locale(request.args.get("lang"))
+            if explicit:
+                resp.set_cookie(COOKIE_NAME, explicit, max_age=365 * 86400,
+                                samesite="Lax", path="/")
+            resp.headers["Content-Language"] = getattr(g, "locale", "zh-CN")
+        except Exception:  # noqa: BLE001
+            pass
+        return resp
+
+    def tr(key: str, **kwargs: Any) -> str:
+        return translate(getattr(g, "locale", "zh-CN"), key, **kwargs)
+
+    def lang_url(code: str) -> str:
+        params: Dict[str, Any] = {}
+        for k, v in request.args.items(multi=True):
+            if k != "lang":
+                params.setdefault(k, []).append(v)
+        params["lang"] = code
+        flat = []
+        for k, values in params.items():
+            if isinstance(values, list):
+                for v in values:
+                    flat.append((k, v))
+            else:
+                flat.append((k, values))
+        return request.path + "?" + urlencode(flat)
+
+    def _subtitle(locale: str) -> str:
+        if locale == "en":
+            return str(cfg.get("web_subtitle_en") or "Z-series Wiki information system · Desktop & mobile editing · Revision history · LingoFuse & standard MCP submissions · Z-AgentHub MCP / RAG ready")
+        return str(cfg.get("web_subtitle") or "Z-series Wiki information system · Editable · Versioned · LingoFuse submissions · Mobile-friendly")
+
     def token_ok(expected_key: str) -> bool:
         expected = (cfg.get(expected_key) or "").strip()
         if not expected:
@@ -91,14 +139,23 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
             pos = idx + len(q)
         return Markup("".join(out))
 
+    CATEGORY_SOURCES = {
+        "general": "综合", "pascal": "Pascal", "lingofuse": "LingoFuse",
+        "python": "Python", "ai": "AI", "devops": "DevOps", "docs": "文档",
+        "research": "研究",
+    }
+
     @app.context_processor
     def inject_globals() -> Dict[str, Any]:
         probe_hub = request.path.startswith("/console")
         hub = svc.agenthub_status(probe=probe_hub)
+        locale = getattr(g, "locale", "zh-CN")
+        demo_lang = "en" if locale == "en" else "zh-CN"
+        cats = {c: tr(src) for c, src in CATEGORY_SOURCES.items()}
         return {
             "site": {
                 "title": cfg.get("web_title") or "zWiki-LF",
-                "subtitle": cfg.get("web_subtitle") or "",
+                "subtitle": _subtitle(locale),
                 "version": __version__,
                 "app": cfg.get("app") or "Wiki",
                 "endpoint": cfg.get("endpoint") or "ipc:wiki",
@@ -106,23 +163,28 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
                 "listen_host": cfg.get("host", "127.0.0.1"),
                 "port": cfg.get("port", 8790),
                 "lan_urls": cfgmod.lan_urls(cfg),
+                "github_url": "https://github.com/PassByYou888/zWiki-LF",
+                "gitee_url": "https://gitee.com/passbyyou888/zWiki-LF",
             },
             "categories": list(DEFAULT_CATEGORIES),
-            "category_labels": {
-                "general": "综合", "pascal": "Pascal", "lingofuse": "LingoFuse",
-                "python": "Python", "ai": "AI", "devops": "DevOps", "docs": "文档",
-                "research": "研究",
-            },
-            "status_labels": STATUS_LABELS,
-            "kind_labels": KIND_LABELS,
+            "category_labels": cats,
+            "status_labels": {k: tr(v) for k, v in STATUS_LABELS.items()},
+            "kind_labels": {k: tr(v) for k, v in KIND_LABELS.items()},
             "stats": svc.stats(),
-            "demo": svc.demo_status(),
+            "demo": svc.demo_status(lang=demo_lang),
             "rag": svc.rag_status(probe=True),
             "mcp": mcp_core.public_info(mcp_http_url),
             "mcp_http_url": mcp_http_url,
             "hub": hub,
             "current_path": request.path,
             "quote": quote,
+            "t": tr,
+            "lang": locale,
+            "html_lang": locale,
+            "is_en": locale == "en",
+            "js_i18n": JS_MESSAGES.get(locale, {}),
+            "lang_url": lang_url,
+            "supported_locales": SUPPORTED_LOCALES,
         }
 
     # ------------------------------------------------------------- pages
@@ -142,16 +204,20 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
     def demo_action():
         action = (request.form.get("action") or "append").strip().lower()
         author = (request.form.get("author") or "web-demo").strip()[:120]
+        demo_lang = "en" if getattr(g, "locale", "zh-CN") == "en" else "zh-CN"
         try:
-            res = svc.load_demo(reset=(action == "reset"), actor=author)
+            res = svc.load_demo(reset=(action == "reset"), actor=author, lang=demo_lang)
         except ProtocolError as exc:
             return render_template("error.html", code=exc.code, message=exc.message), 400
         flag = "reset" if res.get("reset") else ("appended" if res.get("pages_created") or res.get("submissions_created") else "unchanged")
+        if demo_lang == "en":
+            flag += "_en"
         return redirect(url_for("index") + "?demo=%s#demo-card" % flag)
 
     @app.get("/api/demo")
     def api_demo_get():
-        return jsonify({"ok": True, "data": svc.demo_status()})
+        dlang = normalize_locale(request.args.get("lang")) or getattr(g, "locale", "zh-CN")
+        return jsonify({"ok": True, "data": svc.demo_status(lang="en" if dlang == "en" else "zh-CN")})
 
     @app.post("/api/demo")
     def api_demo_post():
@@ -160,12 +226,14 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         body = request.get_json(silent=True) or {}
         action = str(body.get("action") or "status").strip().lower()
         try:
+            dlang = normalize_locale(body.get("lang")) or getattr(g, "locale", "zh-CN")
+            dlang = "en" if dlang == "en" else "zh-CN"
             if action in ("status", "info", ""):
-                return jsonify({"ok": True, "data": svc.demo_status()})
+                return jsonify({"ok": True, "data": svc.demo_status(lang=dlang)})
             if action in ("load", "append", "add", "join"):
-                res = svc.load_demo(reset=False, actor=str(body.get("actor") or "api-demo"))
+                res = svc.load_demo(reset=False, actor=str(body.get("actor") or "api-demo"), lang=dlang)
             elif action in ("reset", "use", "replace"):
-                res = svc.load_demo(reset=True, actor=str(body.get("actor") or "api-demo"))
+                res = svc.load_demo(reset=True, actor=str(body.get("actor") or "api-demo"), lang=dlang)
             else:
                 raise ProtocolError("INVALID_ARGUMENT", "action must be status, load (append) or reset (use demo data)")
             return jsonify({"ok": True, "data": res})
@@ -230,13 +298,16 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
                 hub_tools = svc.agenthub_client().list_tools(timeout=min(3.0, float(hub.get("timeout_s") or 3.0)))
             except AgentHubMCPError as exc:
                 hub_error = exc.message
+        locale = getattr(g, "locale", "zh-CN")
+        local_tools = mcp_core.tools(lang=locale)
         console_data = {
-            "local_tools": mcp_core.tools(),
+            "local_tools": local_tools,
             "hub_tools": hub_tools,
             "hub_error": hub_error,
             "mcp_url": mcp_http_url,
+            "lang": locale,
         }
-        return render_template("console.html", tools=mcp_core.tools(), hub=hub,
+        return render_template("console.html", tools=local_tools, hub=hub,
                                hub_tools=hub_tools, hub_error=hub_error,
                                console_data=console_data)
 
@@ -742,6 +813,7 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
     @app.get("/feed.xml")
     def feed_xml():
         pages = svc.list_pages(limit=30)["pages"]
+        locale = getattr(g, "locale", "zh-CN")
         base = (cfg.get("web_title") or "zWiki-LF")
         items = []
         for p in pages:
@@ -753,33 +825,40 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
                     html_mod.escape(p["updated_at"]), html_mod.escape(p["summary"] or "")))
         xml = ('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>'
                "<title>%s</title><link>/</link><description>%s</description>%s</channel></rss>" % (
-                   html_mod.escape(base), html_mod.escape(cfg.get("web_subtitle") or ""), "".join(items)))
+                   html_mod.escape(base), html_mod.escape(_subtitle(locale)), "".join(items)))
         return Response(xml, mimetype="application/rss+xml; charset=utf-8")
 
     @app.get("/llms.txt")
     def llms_txt():
+        locale = getattr(g, "locale", "zh-CN")
+        en = locale == "en"
         pages = svc.list_pages(limit=100)["pages"]
-        lines = ["# %s" % (cfg.get("web_title") or "zWiki-LF"), "",
-                 "> %s" % (cfg.get("web_subtitle") or "Z-series Wiki information system"),
-                 "", "## Pages", ""]
+        title = cfg.get("web_title") or "zWiki-LF"
+        lines = ["# %s" % title, "", "> %s" % (_subtitle(locale) or "Z-series Wiki information system"),
+                 "", ("## Interfaces" if en else "## 接口"), "",
+                 "- LingoFuse: App %s, endpoint %s (wiki.get/wiki.put/wiki.submit/wiki.ingest/wiki.review/wiki.search/wiki.demo/wiki.rag_status/wiki.rag_sync/wiki.rag_search/wiki.rag_ask)" % (
+                     cfg.get("app") or "Wiki", cfg.get("endpoint") or "ipc:wiki"),
+                 "- Native MCP (Streamable HTTP): POST %s (JSON-RPC 2.0; initialize, tools/list, tools/call, ping; %d tools)" % (
+                     mcp_http_url, len(mcp_core.tool_names())),
+                 "- Native MCP (stdio): python wiki_mcp.py --stdio",
+                 "- HTTP API: /api/pages, /api/page/<slug>, /api/search, /api/submit, /api/submissions, /api/review, /api/demo, /api/rag, /api/mcp/status, /api/agenthub/*",
+                 "- Z-AgentHub: add %s as sources.mcp_servers (id=zwiki) to expose mcp__zwiki__* tools in the Hub; set agenthub.base_url/agenthub.token so the web workspace can call Hub MCP tools." % mcp_http_url,
+                 "- Z-AgentHub RAG cooperation: set rag.base_url (and rag.token) in config/service.json; Z-AgentHub Weaver can pull Wiki pages via /api/pages + /api/page/<slug>, and Wiki can sync/search/ask RAG via /api/rag/* and wiki.rag_*. Both run standalone when rag.base_url is empty.",
+                 "- Languages: the web UI, desktop tools, and control center ship in English and Simplified Chinese (zh-CN); add ?lang=en or ?lang=zh-CN to any page.",
+                 "- Mobile: responsive web UI; run with host 0.0.0.0 to browse, search, and edit from a phone on the same network."]
+        lines += ["", ("## Pages" if en else "## 页面"), ""]
         for p in pages:
             lines.append("- [%s](/wiki/%s): %s" % (p["title"], quote(p["slug"]), p["summary"] or ""))
-        lines += ["", "## Interfaces", "",
-                  "- LingoFuse: App %s, endpoint %s (wiki.get/wiki.put/wiki.submit/wiki.ingest/wiki.review/wiki.search/wiki.demo/wiki.rag_status/wiki.rag_sync/wiki.rag_search/wiki.rag_ask)" % (
-                      cfg.get("app") or "Wiki", cfg.get("endpoint") or "ipc:wiki"),
-                  "- Native MCP (Streamable HTTP): POST %s (JSON-RPC 2.0; initialize, tools/list, tools/call, ping; %d tools)" % (
-                      mcp_http_url, len(mcp_core.tool_names())),
-                  "- Native MCP (stdio): python wiki_mcp.py --stdio",
-                  "- HTTP API: /api/pages, /api/page/<slug>, /api/search, /api/submit, /api/submissions, /api/review, /api/demo, /api/rag, /api/mcp/status, /api/agenthub/*",
-                  "- Z-AgentHub: add %s as sources.mcp_servers (id=zwiki) to expose mcp__zwiki__* tools in the Hub; set agenthub.base_url/agenthub.token to let the web maintenance console call Hub MCP tools." % mcp_http_url,
-                  "- Z-AgentHub RAG cooperation: set rag.base_url (and rag.token) in config/service.json; Z-AgentHub Weaver can pull Wiki pages via /api/pages + /api/page/<slug>, and Wiki can sync/search/ask RAG via /api/rag/* and wiki.rag_*. Both run standalone when rag.base_url is empty.",
-                  "- Mobile: responsive web UI; run with host 0.0.0.0 to browse and search from a phone on the same network."]
-        demo = svc.demo_status()
-        lines += ["", "## Demo data", "",
+        zh_demo = svc.demo_status(lang="zh-CN")
+        en_demo = svc.demo_status(lang="en")
+        zh_demo_label = "Chinese demo dataset (zh-CN)" if en else zh_demo["name"]
+        en_demo_label = en_demo["name"]
+        lines += ["", ("## Demo data" if en else "## 演示数据"), "",
                   "- Built-in Chinese demo dataset: %s (%d pages, %d external submissions)." % (
-                      demo["name"], demo["pages_total"], demo["submissions_total"]),
-                  "- Status: %s (%d/%d pages present). Enable with `wiki.demo` (action=load|reset) or `python wiki_lf_service.py --demo`." % (
-                      demo["mode"], demo["pages_present"], demo["pages_total"])]
+                      zh_demo_label, zh_demo["pages_total"], zh_demo["submissions_total"]),
+                  "- Built-in English demo dataset: %s (%d pages, %d external submissions)." % (
+                      en_demo_label, en_demo["pages_total"], en_demo["submissions_total"]),
+                  "- Enable with `wiki.demo` (action=load|reset; lang=en|zh-CN), the web UI language switcher, or `python wiki_lf_service.py --demo --demo-lang en`."]
         return Response("\n".join(lines) + "\n", mimetype="text/plain; charset=utf-8")
 
     @app.get("/sitemap.xml")
@@ -795,17 +874,18 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
 
     @app.get("/manifest.webmanifest")
     def web_manifest():
+        locale = getattr(g, "locale", "zh-CN")
         title = cfg.get("web_title") or "zWiki-LF"
         data = {
             "name": title,
             "short_name": title,
-            "description": cfg.get("web_subtitle") or "zWiki-LF Wiki",
-            "lang": "zh-CN",
+            "description": _subtitle(locale) or "zWiki-LF Wiki",
+            "lang": locale,
             "start_url": "/",
             "scope": "/",
             "display": "standalone",
-            "background_color": "#f6f7f9",
-            "theme_color": "#1f6feb",
+            "background_color": "#f6f7fb",
+            "theme_color": "#4f46e5",
             "icons": [
                 {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
                 {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},

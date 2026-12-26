@@ -18,6 +18,12 @@ from typing import Any, Dict, List, Optional
 
 from . import __version__, config as cfgmod
 from .demo_data import DEMO_NAME, DEMO_PAGES, DEMO_SUBMISSIONS, DEMO_VERSION
+from .demo_data_en import (
+    DEMO_NAME as DEMO_NAME_EN,
+    DEMO_PAGES as DEMO_PAGES_EN,
+    DEMO_SUBMISSIONS as DEMO_SUBMISSIONS_EN,
+    DEMO_VERSION as DEMO_VERSION_EN,
+)
 from .agenthub_mcp import AgentHubMCPClient, AgentHubMCPError
 from .markdown_view import extract_wikilinks, slugify, strip_markdown
 from .ragbridge import RagBridge, RagBridgeError
@@ -806,23 +812,32 @@ class WikiService:
         return {"created": created, "updated": updated, "skipped": skipped}
 
     # ------------------------------------------------------------ demo data
-    def demo_status(self) -> Dict[str, Any]:
-        """Report whether the built-in Chinese demo dataset is currently loaded."""
-        demo_slugs = [slugify(p["title"]) for p in DEMO_PAGES]
+    @staticmethod
+    def _demo_pack(lang: str = "zh-CN"):
+        """Return (name, version, pages, submissions) for a demo language."""
+        raw = str(lang or "").strip().lower()
+        if raw.startswith("en"):
+            return DEMO_NAME_EN, DEMO_VERSION_EN, DEMO_PAGES_EN, DEMO_SUBMISSIONS_EN
+        return DEMO_NAME, DEMO_VERSION, DEMO_PAGES, DEMO_SUBMISSIONS
+
+    def demo_status(self, lang: str = "zh-CN") -> Dict[str, Any]:
+        """Report whether the built-in demo dataset for ``lang`` is loaded."""
+        pack_name, pack_version, pages, submissions = self._demo_pack(lang)
+        demo_slugs = [slugify(p["title"]) for p in pages]
         present = 0
         if demo_slugs:
             marks = ",".join("?" * len(demo_slugs))
             row = self.store.query_one(
                 "SELECT COUNT(*) AS n FROM pages WHERE slug IN (%s)" % marks, tuple(demo_slugs))
             present = int((row or {}).get("n") or 0)
-        demo_keys = [s["dedupe_key"] for s in DEMO_SUBMISSIONS if s.get("dedupe_key")]
+        demo_keys = [s["dedupe_key"] for s in submissions if s.get("dedupe_key")]
         sub_present = 0
         if demo_keys:
             marks = ",".join("?" * len(demo_keys))
             row = self.store.query_one(
                 "SELECT COUNT(*) AS n FROM submissions WHERE dedupe_key IN (%s)" % marks, tuple(demo_keys))
             sub_present = int((row or {}).get("n") or 0)
-        pages_total = len(DEMO_PAGES)
+        pages_total = len(pages)
         if present == 0:
             mode = "off"
         elif present >= pages_total:
@@ -830,23 +845,29 @@ class WikiService:
         else:
             mode = "partial"
         return {
-            "name": DEMO_NAME,
-            "version": DEMO_VERSION,
+            "name": pack_name,
+            "version": pack_version,
+            "lang": "en" if str(lang or "").strip().lower().startswith("en") else "zh-CN",
             "pages_total": pages_total,
             "pages_present": present,
-            "submissions_total": len(DEMO_SUBMISSIONS),
+            "submissions_total": len(submissions),
             "submissions_present": sub_present,
             "loaded": present >= pages_total,
             "mode": mode,
         }
 
-    def load_demo(self, reset: bool = False, actor: str = "demo-loader") -> Dict[str, Any]:
-        """Load the built-in Chinese demo dataset.
+    def load_demo(self, reset: bool = False, actor: str = "demo-loader", lang: str = "zh-CN") -> Dict[str, Any]:
+        """Load the built-in demo dataset (Chinese or English).
 
-        ``reset=True``  ("使用演示数据"): wipe all wiki content first, then load the demo.
-        ``reset=False`` ("加入演示数据"): keep existing content and only add what is missing.
+        ``reset=True``  ("use demo data"): wipe all wiki content first, then load the demo.
+        ``reset=False`` ("add demo data"): keep existing content and only add what is missing.
         Both modes are idempotent for pages/submissions that already exist.
         """
+        pack_name, pack_version, pages, submissions = self._demo_pack(lang)
+        demo_lang = "en" if str(lang or "").strip().lower().startswith("en") else "zh-CN"
+        default_author = "Demo Loader" if demo_lang == "en" else "演示数据"
+        default_reviewer = "Demo Reviewer" if demo_lang == "en" else "演示审核员"
+
         if reset:
             for table in ("activity", "submissions", "revisions", "pages"):
                 self.store.execute("DELETE FROM %s" % table)
@@ -856,7 +877,7 @@ class WikiService:
                 pass
 
         pages_created = pages_skipped = revisions_added = 0
-        for spec in DEMO_PAGES:
+        for spec in pages:
             title = spec["title"]
             slug = slugify(title)
             existing = self.store.query_one("SELECT id FROM pages WHERE slug=?", (slug,))
@@ -864,11 +885,12 @@ class WikiService:
                 pages_skipped += 1
                 continue
             content = spec["content"]
-            res = self.save_page(
+            self.save_page(
                 title=title, content=content, summary=spec.get("summary") or "",
-                author=spec.get("author") or "演示数据", tags=spec.get("tags") or "",
+                author=spec.get("author") or default_author, tags=spec.get("tags") or "",
                 category=spec.get("category") or "general",
-                comment="演示数据 · 初始版本", source="demo", slug=slug, force=True)
+                comment="Demo data · initial revision" if demo_lang == "en" else "演示数据 · 初始版本",
+                source="demo", slug=slug, force=True)
             pages_created += 1
             revisions_added += 1
             for ed in spec.get("edits") or []:
@@ -880,14 +902,14 @@ class WikiService:
                     continue
                 self.save_page(
                     title=title, content=content, summary=ed.get("summary") or spec.get("summary") or "",
-                    author=ed.get("author") or spec.get("author") or "演示数据",
+                    author=ed.get("author") or spec.get("author") or default_author,
                     tags=spec.get("tags") or "", category=spec.get("category") or "general",
-                    comment=ed.get("comment") or "演示数据 · 修订", source="demo",
-                    slug=slug, force=True)
+                    comment=ed.get("comment") or ("Demo data · revision" if demo_lang == "en" else "演示数据 · 修订"),
+                    source="demo", slug=slug, force=True)
                 revisions_added += 1
 
         subs_created = subs_duplicate = subs_reviewed = 0
-        for s in DEMO_SUBMISSIONS:
+        for s in submissions:
             existing_sub = None
             if s.get("dedupe_key"):
                 existing_sub = self.store.query_one(
@@ -898,9 +920,9 @@ class WikiService:
                 continue
             r = self.submit(
                 title=s["title"], content=s["content"], source=s.get("source") or "demo-crawler",
-                author=s.get("author") or "演示爬虫", summary=s.get("summary") or "",
-                category=s.get("category") or "general", tags=s.get("tags") or "",
-                url=s.get("url") or "", dedupe_key=s.get("dedupe_key") or "",
+                author=s.get("author") or ("Demo Crawler" if demo_lang == "en" else "演示爬虫"),
+                summary=s.get("summary") or "", category=s.get("category") or "general",
+                tags=s.get("tags") or "", url=s.get("url") or "", dedupe_key=s.get("dedupe_key") or "",
                 target_slug=s.get("target_slug") or "", attach_mode=s.get("attach_mode") or "auto")
             if r.get("duplicate"):
                 subs_duplicate += 1
@@ -909,15 +931,16 @@ class WikiService:
             review = s.get("review")
             if isinstance(review, dict) and review.get("action") in ("approve", "reject"):
                 self.review(int(r["submission"]["id"]), review["action"],
-                            reviewer=review.get("reviewer") or "演示审核员",
+                            reviewer=review.get("reviewer") or default_reviewer,
                             note=review.get("note") or "")
                 subs_reviewed += 1
 
-        self._log("demo", actor, "demo", "", DEMO_NAME,
-                  "reset=1" if reset else "reset=0")
+        self._log("demo", actor, "demo", "", pack_name,
+                  ("reset=1" if reset else "reset=0") + " lang=" + demo_lang)
         return {
-            "name": DEMO_NAME,
-            "version": DEMO_VERSION,
+            "name": pack_name,
+            "version": pack_version,
+            "lang": demo_lang,
             "reset": bool(reset),
             "pages_created": pages_created,
             "pages_skipped": pages_skipped,
@@ -925,6 +948,6 @@ class WikiService:
             "submissions_created": subs_created,
             "submissions_duplicate": subs_duplicate,
             "submissions_reviewed": subs_reviewed,
-            "demo": self.demo_status(),
+            "demo": self.demo_status(lang=demo_lang),
             "stats": self.stats(),
         }

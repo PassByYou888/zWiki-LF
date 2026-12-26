@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 SERVICE_APP_NAME = "Wiki"
 SERVICE_DESCRIPTION = "zWiki-LF wiki system (web UI + revisions + external submission queue)"
 DEFAULT_ENDPOINT = "ipc:wiki"
-DEFAULT_VERSION = "0.6.0"
+DEFAULT_VERSION = "0.7.0"
 SERVICE_NAME = "zWiki-LF"
 
 API_INFO = "wiki.info"
@@ -124,6 +124,7 @@ def default_config() -> Dict[str, Any]:
         "log_dir": "",
         "web_title": "zWiki-LF",
         "web_subtitle": "Z 系 Wiki 信息系统 · 可编辑 · 可回溯 · 支持 LingoFuse 外部提交流 · 手机可浏览搜索",
+        "web_subtitle_en": "Z-series Wiki information system · Desktop & mobile editing · Revision history · LingoFuse & standard MCP submissions · Z-AgentHub MCP / RAG ready",
         "submit_token": "",
         "admin_token": "",
         "allow_direct_put": True,

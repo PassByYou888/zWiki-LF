@@ -1,11 +1,12 @@
 {
   "app": "Wiki",
   "endpoint": "ipc:wiki",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "host": "0.0.0.0",
   "port": 8790,
   "web_title": "zWiki-LF",
   "web_subtitle": "Z 系 Wiki 信息系统 · 桌面与手机在线编辑 · 可回溯 · 支持 LingoFuse 与标准 MCP 外部提交流 · 可与 Z-AgentHub MCP / RAG 协同",
+  "web_subtitle_en": "Z-series Wiki information system · Desktop & mobile editing · Revision history · LingoFuse & standard MCP submissions · Z-AgentHub MCP / RAG ready",
   "submit_token": "",
   "admin_token": "",
   "allow_direct_put": true,
