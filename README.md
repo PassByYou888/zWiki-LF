@@ -8,6 +8,17 @@ zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`Ap
 
 协议与语言无关：服务端返回统一 JSON envelope，Pascal 客户端由 7 个 `Wiki.*.pas` 单元组成，并附带 3 个真实运行的 Lazarus/LCL 图形 Demo：1710 桌面工作台、1711 外部工具流提交台、1712 审核工作台。后续接入 C++、Go、Rust、C# 等语言时，只需实现同一套 JSON envelope 即可。
 
+## v0.6 新增：Windows 安装程序（一键打包服务器 + 工具 + MCP + 本地大模型）
+
+- **一个安装包全部装好**：`zWiki-LF-Setup-0.6.0.exe` 把 Wiki 服务器、zWiki Studio / 提交台 / 审核台、Z-AgentHub MCP 中枢、llama.cpp 本地模型运行时、嵌入 Python 3.12 与 LingoFuse 运行时打在一起；安装到当前用户目录，无需管理员权限，并创建开始菜单与桌面快捷方式。
+- **zWiki 控制中心（图形界面）**：`zWiki 控制中心.exe` 提供四张状态卡（Wiki / 本地模型 / Z-AgentHub / OpenAI 网关）、一键启动与停止、模型下载与校验（断点续传、主备源）、打开数据/日志目录、复制手机地址、复制 MCP 配置 JSON、复制模型调用示例；窗口版无控制台弹窗，无界面参数（`--headless --setup --download-model --status --stop` 等）由同目录命令行孪生 `zWiki-ctl.exe` 承接，GUI 调用时自动委托。
+- **下载模型即用**：首次运行自动下载 `Qwen3-0.6B-Q8_0.gguf`（ModelScope 主源、hf-mirror 备源，639,446,688 字节校验）；未下载完成时 Wiki 与 Z-AgentHub 仍可启动。下载完成后 llama.cpp 与 OpenAI 兼容网关随控制中心启动，模型别名 `qwen3-0.6b`。
+- **三条使用路径**：① 图形界面 + Wiki 内置在线编辑器（`zWiki Studio` 桌面工具 / 网页 `/edit`、`/new`）；② Web UI 编辑工具（`/submit` 提交页、`/console` 维护台，桌面与手机均可）；③ 外部 AI 智能体经 MCP 操作（直连 `http://127.0.0.1:8790/mcp`，或经 Z-AgentHub `http://127.0.0.1:19261/mcp` 聚合）。
+- **全套品牌图标**：控制中心、Studio、提交台、审核台、安装程序、服务器/Web/MCP、llama、CLI 等 12 套 ICO/PNG 图标由 `installer\icons\generate_icons.py` 统一生成；Web 端补齐 PNG/ICO favicon、192/512 图标、`apple-touch-icon` 与 `manifest.webmanifest`。
+- **便携包**：`zWiki-LF-Portable-0.6.0.zip` 解压即用，配置/数据库/模型放在解压目录的 `userdata\`，不写系统目录。
+- **安装/卸载脚本**：`installer\install.ps1` 支持 SFX 安装包与就地安装两种模式，写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\zWiki-LF`；`uninstall.ps1` 先停服务再删快捷方式/程序（默认保留用户数据，`-PurgeUserData` 才清理）。
+- 详细说明、端口、CLI、目录布局与排错见 [`docs/INSTALLER.md`](docs/INSTALLER.md)。
+
 ## v0.5 新增：线上编辑工作台 + 手机版编辑（与线下双端一起支持）
 
 - **在线编辑工作台**：`/new` 与 `/edit/<slug>` 重写为完整编辑工作台——标题与可折叠页面设置、Markdown 工具栏（H2 / 粗体 / 斜体 / 引用 / 列表 / 编号 / 代码 / 代码块 / 链接 / 站内链 / 图片 / 表格 / 分隔线）、桌面端左侧编辑 + 右侧实时预览、字数/行数/阅读时长统计、`Ctrl/⌘+S` 保存等快捷键与编辑帮助。
@@ -75,6 +86,10 @@ zWiki-LF 与 Z-AgentHub 的 RAG 子系统是两套**可各自独立运行、也�
 - 编译 Pascal 需要 Lazarus 2.x（FPC 3.2.2）、Z 核心单元（`Z.Core` 等，来自本机核心库，编译期复制到 `demos\pascal\Temp\zcore`，不随仓库分发）。
 
 ## 快速开始
+
+**最快的 Windows 方式（无需装 Python）**：运行 `zWiki-LF-Setup-0.6.0.exe`，安装后打开「zWiki 控制中心」→ 等待模型下载完成 → 点「一键启动」。之后可从控制中心打开 zWiki Studio、Wiki 首页/在线编辑、提交台/审核台与 MCP 配置；详见 [`docs/INSTALLER.md`](docs/INSTALLER.md)。也可以解压 `zWiki-LF-Portable-0.6.0.zip` 直接运行 `zWiki 控制中心.exe`。
+
+从源码运行：
 
 1. **安装 Python 依赖**：
    ```powershell

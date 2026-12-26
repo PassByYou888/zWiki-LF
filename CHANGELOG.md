@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.6.0 — 2026-12-26
+
+Windows all-in-one installer and portable bundle: Wiki server + desktop tools + Z-AgentHub MCP + llama.cpp local model + embedded Python/LingoFuse, with a GUI control center and a console CLI twin.
+
+### Added
+
+- `installer/build_installer.ps1` — reproducible Windows build pipeline: icon generation (`installer/icons/generate_icons.py`), `windres` + `lazbuild` for the three LCL tools with icons, Wiki app + embedded Python 3.12 (`Flask` / `markdown-it-py` / `Werkzeug` / `lingofuse`), llama.cpp runtime, Z-AgentHub source snapshot, PyInstaller GUI/CLI control-center builds, 7zS SFX setup EXE and portable ZIP packaging.
+- `installer/zwiki_control_center.py` — `zWiki 控制中心.exe` (windowed GUI, Tkinter): four status cards (Wiki / local model / Z-AgentHub / OpenAI relay), start/stop, model download/verify with progress and resume, phone LAN URL copy, MCP config JSON copy, OpenAI sample copy, log panel, open data/log directories, open Studio / Submitter / Review and Web entries.
+- `installer/install.ps1`, `install.cmd`, `uninstall.ps1` — per-user installer/upgrader/uninstaller: per-user default `%LOCALAPPDATA%\Programs\zWiki-LF`, UTF-8 BOM for Windows PowerShell 5.1, bundled short-cut icons, HKCU uninstall entry, upgrade stops old services and closes the old control-center window before replacing files, install log at `%TEMP%\zWiki-LF-install.log` with a message box on failure.
+- `installer/zwiki_model_dl.py` — resumable `.part` model downloader: ModelScope primary + hf-mirror fallback, expected-size verification, JSON-lines progress.
+- `installer/icons/` — 12 icon families (control center, Studio, Submitter, Review, installer, server, web, MCP, llama, CLI, agent hub) as PNG + uncompressed-DIB ICO, plus Web PNG/ICO favicons, 192/512 icons, apple-touch-icon and `manifest.webmanifest`.
+- `docs/INSTALLER.md` — Chinese guide covering bundle contents, requirements/ports, first run, three usage paths, CLI, portable mode, layout, FAQ and build instructions.
+- `docs/screenshots/v06/` — real captured screenshots: `installer_prompt.png`, `icons_sheet.png`, `control_center.png`, `web_home_installed.png`.
+
+### Changed
+
+- `zWiki 控制中心.exe` is built as a windowed (`--windowed`) PyInstaller executable; a console-subsystem twin `zWiki-ctl.exe` (`--console`) handles headless CLI calls, and the GUI delegates headless calls to it while forwarding stdout/stderr.
+- `installer/build_installer.ps1` uses `-mf=off` (pure LZMA2) for the SFX payload to stay compatible with the 7zS stub, and falls back to the Tsinghua PyPI mirror when the default pip source times out.
+- `src/zwikilf/__init__.py` and `config/service.json` report version `0.6.0`.
+
+### Fixed
+
+- Control center GUI callbacks referenced unassigned `ui.start_all_bg` / `ui.open_path`, which prevented auto-start after model download and directory buttons from working; now call the local functions directly.
+- LCL desktop tools failed to start with `FPImageException: Bitmap with unknown compression (268435456)` when ICO files contained PNG-compressed 256px frames; icons now use standard DIB frames up to 128px.
+- `install.ps1` / `uninstall.ps1` now close a running control-center process from the target install directory so upgrades and uninstalls do not fail on locked EXE files.
+- `install.cmd` no longer hangs on an invisible `pause` when the SFX installer hits an error; it logs to `%TEMP%\zWiki-LF-install.log` and shows a message box.
+
+### Verified
+
+- `verify_v060_install.py` on the installed final build → `VERIFY OK passed=16/16`: health v0.6.0, demo data, `/`, `/new`, `/console`, `/submit`, `/review`, Wiki MCP initialize + 21 tools + `wiki_search`, Hub `/healthz` + MCP initialize + 21 registered `mcp__zwiki__*` tools + call through Hub, relay `/v1/models` + chat completion.
+- Real SFX install, in-place upgrade over a running control center, uninstall with `-Silent -PurgeUserData`; first-run model download completed (639,446,688 bytes) and all four services healthy; `--open-tool studio|submitter|review` opened all three desktop tools.
+- `zWiki 控制中心.exe --headless --status --json` and `zWiki-ctl.exe --headless --status --json` both return the same JSON (4/4 services, model ready).
+
 ## v0.5.0 — 2026-12-26
 
 Dual-end content editing: a full online editor workbench with mobile support alongside the offline desktop/CLI/LingoFuse editing path, with draft recovery and optimistic-concurrency conflict protection.

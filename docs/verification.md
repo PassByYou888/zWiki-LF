@@ -67,3 +67,56 @@
 | 合计 | 81 | PASS |
 
 结论：**PASS** — 所有 P0/P1 问题已闭环；保留 2 个 P2 后续建议（冲突页行内差异高亮、离线草稿跨设备同步）。
+
+---
+
+## v0.6.0 — Windows 安装程序与便携包（2026-12-26）
+
+### 1. 构建产物
+
+- `zWiki-LF-Setup-0.6.0.exe`（49.6 MB）：7zS SFX + 纯 LZMA2 payload；中文确认框；安装到 `%LOCALAPPDATA%\Programs\zWiki-LF`。
+- `zWiki-LF-Portable-0.6.0.zip`（67.6 MB）：解压即用，`portable.flag` 启用，配置/数据库/模型写入解压目录 `userdata\`。
+- `install_manifest.json`：1850 个文件 / 147,451,979 字节，版本 `0.6.0`；含 Wiki 服务、3 个桌面工具、Z-AgentHub、嵌入 Python 3.12、llama.cpp、LingoFuse 与全套图标。
+
+payload 内 5 个主要 EXE：`zWiki 控制中心.exe`（窗口子系统，无控制台弹窗）、`zWiki-ctl.exe`（控制台孪生，用于 `--headless` 自动化）、`zWiki Studio.exe`、`zWiki 提交台.exe`、`zWiki 审核台.exe`。
+
+### 2. 真实安装、首次运行与覆盖升级
+
+- 使用隔离 runtime 脚本 `launch_setup.py` 以 `DETACHED_PROCESS` 启动最终 Setup，弹出真实中文确认框（`screenshots\v06\installer_prompt.png`，477×201），自动化点击「是」后完成解压与安装；`%TEMP%\zWiki-LF-install.log` 记录复制、快捷方式、完成提示。
+- 首次运行（空数据目录）：控制中心窗口启动且无任何控制台窗口；自动下载 `Qwen3-0.6B-Q8_0.gguf`，实测 639,446,688 字节（ModelScope 主源，约 35 秒），随后自动启动 Wiki / Z-AgentHub / llama.cpp / OpenAI 网关。
+- 覆盖升级（旧控制中心与四个服务仍在运行时再次运行最终 Setup）：安装脚本先调用旧版 `--headless --stop`，再关闭安装目录内的旧控制中心窗口，替换全部 EXE，并自动拉起新版控制中心与四个服务。
+- 卸载：`uninstall.ps1 -Silent -PurgeUserData` 实测删除安装目录、开始菜单目录、桌面快捷方式、卸载注册项与 `%LOCALAPPDATA%\zWiki-LF` 用户数据，并关闭该安装目录内运行中的控制中心。
+
+### 3. 端到端验证（最终安装版）
+
+- **四服务健康（PASS）**：8790 / 18081 / 19161 / 19261 全部监听，控制中心显示 4/4 服务运行中。
+- **演示数据（PASS）**：页面 ≥13，待审核 ≥2（首页可一键重置）。
+- **Web 五个页面（PASS）**：`/`、`/new`、`/console`、`/submit`、`/review` 均 200 且含预期中文。
+- **Wiki MCP（PASS）**：`initialize` 成功，`tools/list` = 21，`wiki_search`（参数 `q`）返回结果。
+- **Z-AgentHub MCP（PASS）**：`/healthz` OK，`/mcp` initialize，注册 21 个 `mcp__zwiki__*`，经 Hub 调 `mcp__zwiki__wiki_search` 成功。
+- **本地模型与 OpenAI 网关（PASS）**：relay `/v1/models` 列出 `qwen3-0.6b`，chat completion 返回文本。
+- **三条使用路径（PASS）**：`--open-tool studio|submitter|review` 分别打开 Studio / 提交台 / 审核台窗口；Web 首页与手机版可访问；外部智能体走 Hub MCP 与网关。
+- **命令行双入口（PASS）**：`zWiki 控制中心.exe --headless --status --json` 自动委托给 `zWiki-ctl.exe` 并转发 stdout，与直接调用 `zWiki-ctl.exe` 返回同一 JSON（4/4 服务、模型就绪）。
+
+完整套件结果：`VERIFY OK passed=16/16`（隔离 runtime 中的 `verify_v060_install.py`）。
+
+### 4. 截图与视觉验收
+
+- `screenshots\v06\control_center.png` — 最终安装版控制中心（1236×939 PrintWindow 单窗口抓取）：4/4 服务运行中、模型已就绪（609.8 MB）、三种使用方式卡片、日志面板与底部按钮全部可见。
+- `screenshots\v06\installer_prompt.png` — SFX 真实中文安装确认框。
+- `screenshots\v06\icons_sheet.png` — 12 套程序图标总览（940×726）。
+- `screenshots\v06\web_home_installed.png` — 最终安装版 Wiki 首页（Edge 无头截图，1440×1050）：演示数据卡片、MCP 与 Hub 已配置、Z-AgentHub RAG 协同、待审核队列。
+
+### 5. 本轮发现并修复的问题
+
+- 控制中心 GUI 回调调用了未赋值的 `ui.start_all_bg` / `ui.open_path`，导致下载完成后不自动启动、目录按钮报错 → 改为直接调用本地函数。
+- 图标 ICO 含 256px PNG 压缩帧，LCL 的 FPImage 读取报 `Bitmap with unknown compression (268435456)`，三个桌面工具启动即退 → 改为 16–128px 标准 DIB 帧，重新编译 Pascal 工具后三者均正常打开窗口。
+- 覆盖升级时旧控制中心窗口占用 EXE 导致 `Copy-Item` 失败并卡在 `install.cmd` 的 `pause` → 安装/卸载脚本增加按安装目录关闭旧窗口；`install.cmd` 改为写 `%TEMP%\zWiki-LF-install.log`，失败时弹消息框并返回原错误码。
+- 窗口版控制中心委托 `zWiki-ctl.exe` 时未转发 stdout，管道捕获为空 → 显式把当前 stdout/stderr fd 传给子进程，实测两种调用返回相同 JSON。
+- 默认 pip 源超时导致构建失败 → 构建脚本优先使用清华镜像并保留默认源回退。
+
+### 6. 其它门禁
+
+- `python -m py_compile` 通过（控制中心、模型下载器、Wiki 源码）。
+- `git diff --check` 通过；`THIRD_PARTY_NOTICES.md` 更新 Windows 安装包/便携包组件清单（含 llama.cpp、Z-AgentHub、嵌入 Python 3.12）。
+- Z-AgentHub 仓库仅作为只读源码快照打包，未做任何修改。

@@ -8,6 +8,15 @@ The content editing system has three layers: **pages** (title, slug, Markdown bo
 
 The protocol is language-neutral: the server returns a uniform JSON envelope; the Pascal client consists of 7 `Wiki.*.pas` units and ships with 3 real Lazarus/LCL GUI demos: 1710 desktop studio, 1711 external submission desk and 1712 review workbench. Adding C++, Go, Rust, C# and other languages later only requires implementing the same JSON envelope.
 
+## New in v0.6: Windows all-in-one installer + portable bundle
+
+- **One installer installs the full stack**: `zWiki-LF-Setup-0.6.0.exe` bundles the Wiki server, zWiki Studio / Submitter / Review desktop tools, the Z-AgentHub MCP hub + OpenAI-compatible relay, llama.cpp and an embedded Python 3.12 runtime with LingoFuse. It installs per-user under `%LOCALAPPDATA%\Programs\zWiki-LF` without administrator rights and creates Start Menu / Desktop shortcuts with distinct icons.
+- **Control center + CLI twin**: `zWiki 控制中心.exe` is a windowed GUI (no console window) with four status cards (Wiki / local model / Z-AgentHub / OpenAI relay), one-click start/stop, model download and verification, phone URL, MCP config and tool shortcuts. `zWiki-ctl.exe` is the console-subsystem twin; `zWiki 控制中心.exe --headless ...` automatically delegates to it and forwards JSON output.
+- **Download the model, then use it**: first run downloads `Qwen3-0.6B-Q8_0.gguf` (ModelScope primary, hf-mirror fallback, 639,446,688-byte check) and then starts all four services; with a model already present it starts everything immediately. If the model is not downloaded yet, Wiki and Z-AgentHub still run.
+- **Three usage paths**: desktop GUI + built-in editor (Studio / Submitter / Review), browser Web UI editing on desktop and phone, and external AI agents over Z-AgentHub MCP / OpenAI-compatible gateway (`qwen3-0.6b`).
+- **Portable zip**: `zWiki-LF-Portable-0.6.0.zip` keeps config/database/logs/model under its own `userdata\` directory (`portable.flag`), without writing `%LOCALAPPDATA%` or registry entries.
+- **Verified**: real SFX install and in-place upgrade, first-run model download, 4/4 services healthy, 16/16 end-to-end checks (including Wiki MCP 21 tools, Hub `mcp__zwiki__*` tools, relay chat completion), the three desktop tools launched via `--open-tool`, and both CLI entry points returning the same JSON. See `docs/INSTALLER.md` and `docs/verification.md`.
+
 ## New in v0.5: online editor workbench + mobile editing (dual-end with offline tools)
 
 - **Online editor workbench**: `/new` and `/edit/<slug>` are rewritten into a full editor — title and collapsible page settings, a Markdown toolbar (H2, bold, italic, quote, lists, code, code block, link, wikilink, image, table, divider), left edit + right live preview on desktop, character/line/reading-time counters, `Ctrl/⌘+S` shortcuts and inline help.
