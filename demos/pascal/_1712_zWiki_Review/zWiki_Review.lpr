@@ -8,10 +8,12 @@ program zWiki_Review;
 
 uses
   Interfaces, Forms, zWikiReview.Form;
+{$R *.res}
 
 begin
   Application.Scaled := True;
   Application.Title := 'zWiki-LF Review';
+  RequireDerivedFormResource := True;
   Application.Initialize;
   Application.CreateForm(TfrmWikiReview, frmWikiReview);
   Application.Run;
