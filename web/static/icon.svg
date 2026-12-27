@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1f6feb"/>
-      <stop offset="1" stop-color="#38bdf8"/>
+      <stop offset="0" stop-color="#818CF8"/>
+      <stop offset="1" stop-color="#4338CA"/>
     </linearGradient>
   </defs>
   <rect width="128" height="128" rx="28" fill="url(#g)"/>
   <rect x="27" y="19" width="74" height="88" rx="9" fill="#ffffff"/>
-  <path d="M82 19 L101 38 L82 38 Z" fill="#bfdbfe"/>
-  <text x="62" y="79" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="54" fill="#2563eb">Z</text>
-  <rect x="39" y="83" width="34" height="5" rx="2.5" fill="#60a5fa"/>
-  <rect x="39" y="93" width="24" height="5" rx="2.5" fill="#93c5fd"/>
-  <circle cx="98" cy="97" r="15" fill="#0ea5e9" stroke="#ffffff" stroke-width="4"/>
+  <path d="M82 19 L101 38 L82 38 Z" fill="#C7D2FE"/>
+  <text x="62" y="79" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="54" fill="#4338CA">Z</text>
+  <rect x="39" y="83" width="34" height="5" rx="2.5" fill="#A5B4FC"/>
+  <rect x="39" y="93" width="24" height="5" rx="2.5" fill="#C7D2FE"/>
+  <circle cx="98" cy="97" r="15" fill="#6366F1" stroke="#ffffff" stroke-width="4"/>
   <circle cx="98" cy="91" r="3" fill="#ffffff"/>
   <circle cx="91" cy="101" r="3" fill="#ffffff"/>
   <circle cx="105" cy="101" r="3" fill="#ffffff"/>
