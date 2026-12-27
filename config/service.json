@@ -1,7 +1,7 @@
 {
   "app": "Wiki",
   "endpoint": "ipc:wiki",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "host": "0.0.0.0",
   "port": 8790,
   "web_title": "zWiki-LF",

@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 APP_NAME = "zWiki-LF"
-VERSION = "0.7.0"
+VERSION = "0.9.0"
 MODEL_ID = "qwen3-0.6b"
 MODEL_FILE = "Qwen3-0.6B-Q8_0.gguf"
 MODEL_SIZE = 639446688

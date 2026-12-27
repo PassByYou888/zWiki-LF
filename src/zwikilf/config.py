@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 SERVICE_APP_NAME = "Wiki"
 SERVICE_DESCRIPTION = "zWiki-LF wiki system (web UI + revisions + external submission queue)"
 DEFAULT_ENDPOINT = "ipc:wiki"
-DEFAULT_VERSION = "0.8.0"
+DEFAULT_VERSION = "0.9.0"
 SERVICE_NAME = "zWiki-LF"
 
 API_INFO = "wiki.info"
