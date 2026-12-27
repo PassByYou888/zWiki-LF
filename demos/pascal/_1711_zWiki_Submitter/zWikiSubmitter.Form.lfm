@@ -6,6 +6,7 @@ object frmWikiSubmitter: TfrmWikiSubmitter
   ClientWidth = 1160
   Color = 16513014
   Font.Height = -16
+  Font.Quality = fqCleartypeNatural
   Font.Name = 'Microsoft YaHei UI'
   OnCreate = FormCreate
   OnDestroy = FormDestroy
@@ -51,6 +52,7 @@ object frmWikiSubmitter: TfrmWikiSubmitter
         AutoSize = False
         Caption = 'Z'
         Font.Height = -27
+        Font.Quality = fqCleartypeNatural
         Font.Style = [fsBold]
         Font.Color = clWhite
         ParentColor = False
@@ -66,6 +68,7 @@ object frmWikiSubmitter: TfrmWikiSubmitter
       AutoSize = False
       Caption = 'zWiki Submitter'
       Font.Height = -27
+      Font.Quality = fqCleartypeNatural
       Font.Style = [fsBold]
       Font.Color = 2758415
       ParentColor = False
@@ -79,6 +82,7 @@ object frmWikiSubmitter: TfrmWikiSubmitter
       AutoSize = False
       Caption = '外部工具流提交台 · 爬虫 / 远程脚本 → wiki.submit / wiki.ingest → 审核队列'
       Font.Height = -15
+      Font.Quality = fqCleartypeNatural
       Font.Color = 9139300
       ParentColor = False
       ParentFont = False
@@ -314,6 +318,7 @@ object frmWikiSubmitter: TfrmWikiSubmitter
         Height = 302
         Anchors = [akLeft, akTop, akRight, akBottom]
         Font.Height = -16
+        Font.Quality = fqCleartypeNatural
         Font.Name = 'Consolas'
         ParentFont = False
         ScrollBars = ssBoth
@@ -353,6 +358,7 @@ object frmWikiSubmitter: TfrmWikiSubmitter
         AutoSize = False
         Caption = '就绪：填写条目后提交'
         Font.Height = -16
+        Font.Quality = fqCleartypeNatural
         Font.Style = [fsBold]
         Font.Color = 15025743
         ParentColor = False
@@ -367,6 +373,7 @@ object frmWikiSubmitter: TfrmWikiSubmitter
         BorderStyle = bsNone
         Color = 16513014
         Font.Height = -14
+        Font.Quality = fqCleartypeNatural
         Font.Name = 'Consolas'
         ParentColor = False
         ParentFont = False

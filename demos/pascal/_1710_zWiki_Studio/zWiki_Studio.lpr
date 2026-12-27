@@ -10,6 +10,7 @@ program zWiki_Studio;
 
 uses
   SysUtils, Classes, Interfaces, Forms, zWikiStudio.Form;
+{$R *.res}
 
 procedure BootFail(const S: string);
 var
@@ -34,6 +35,7 @@ begin
   try
     Application.Scaled := True;
     Application.Title := 'zWiki-LF Studio';
+    RequireDerivedFormResource := True;
     Application.Initialize;
     Application.CreateForm(TfrmWikiStudio, frmWikiStudio);
     Application.Run;

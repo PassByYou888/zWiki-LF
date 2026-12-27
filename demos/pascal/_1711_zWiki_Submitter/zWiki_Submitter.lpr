@@ -8,10 +8,12 @@ program zWiki_Submitter;
 
 uses
   Interfaces, Forms, zWikiSubmitter.Form;
+{$R *.res}
 
 begin
   Application.Scaled := True;
   Application.Title := 'zWiki-LF Submitter';
+  RequireDerivedFormResource := True;
   Application.Initialize;
   Application.CreateForm(TfrmWikiSubmitter, frmWikiSubmitter);
   Application.Run;

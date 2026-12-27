@@ -6,6 +6,7 @@ object frmWikiReview: TfrmWikiReview
   ClientWidth = 1200
   Color = 16513014
   Font.Height = -16
+  Font.Quality = fqCleartypeNatural
   Font.Name = 'Microsoft YaHei UI'
   OnCreate = FormCreate
   OnDestroy = FormDestroy
@@ -51,6 +52,7 @@ object frmWikiReview: TfrmWikiReview
         AutoSize = False
         Caption = 'Z'
         Font.Height = -27
+        Font.Quality = fqCleartypeNatural
         Font.Style = [fsBold]
         Font.Color = clWhite
         ParentColor = False
@@ -66,6 +68,7 @@ object frmWikiReview: TfrmWikiReview
       AutoSize = False
       Caption = 'zWiki Review'
       Font.Height = -27
+      Font.Quality = fqCleartypeNatural
       Font.Style = [fsBold]
       Font.Color = 2758415
       ParentColor = False
@@ -79,6 +82,7 @@ object frmWikiReview: TfrmWikiReview
       AutoSize = False
       Caption = '外部提交审核工作台 · 查看爬虫 / 远程提交 · 批准入库或驳回'
       Font.Height = -15
+      Font.Quality = fqCleartypeNatural
       Font.Color = 9139300
       ParentColor = False
       ParentFont = False
@@ -150,6 +154,7 @@ object frmWikiReview: TfrmWikiReview
         AutoSize = False
         Caption = '待审核 — · 已批准 — · 已驳回 —'
         Font.Height = -16
+        Font.Quality = fqCleartypeNatural
         Font.Style = [fsBold]
         Font.Color = 2758415
         ParentColor = False
@@ -186,6 +191,7 @@ object frmWikiReview: TfrmWikiReview
         Anchors = [akLeft, akTop, akRight, akBottom]
         BorderStyle = bsNone
         Font.Height = -16
+        Font.Quality = fqCleartypeNatural
         ItemHeight = 0
         ParentFont = False
         TabOrder = 0
@@ -211,6 +217,7 @@ object frmWikiReview: TfrmWikiReview
         AutoSize = False
         Caption = '（未选择提交）'
         Font.Height = -23
+        Font.Quality = fqCleartypeNatural
         Font.Style = [fsBold]
         Font.Color = 2758415
         ParentColor = False
@@ -225,6 +232,7 @@ object frmWikiReview: TfrmWikiReview
         AutoSize = False
         Caption = '提交编号 — · 来源 — · 作者 —'
         Font.Height = -15
+        Font.Quality = fqCleartypeNatural
         Font.Color = 9139300
         ParentColor = False
         ParentFont = False
@@ -259,6 +267,7 @@ object frmWikiReview: TfrmWikiReview
         Height = 260
         Anchors = [akLeft, akTop, akRight, akBottom]
         Font.Height = -16
+        Font.Quality = fqCleartypeNatural
         Font.Name = 'Consolas'
         ParentFont = False
         ReadOnly = True
@@ -330,6 +339,7 @@ object frmWikiReview: TfrmWikiReview
         AutoSize = False
         Caption = '就绪：刷新队列后选择一条提交'
         Font.Height = -16
+        Font.Quality = fqCleartypeNatural
         Font.Style = [fsBold]
         Font.Color = 15025743
         ParentColor = False
@@ -344,6 +354,7 @@ object frmWikiReview: TfrmWikiReview
         BorderStyle = bsNone
         Color = 16513014
         Font.Height = -14
+        Font.Quality = fqCleartypeNatural
         Font.Name = 'Consolas'
         ParentColor = False
         ParentFont = False
