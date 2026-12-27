@@ -15,7 +15,11 @@
     python wiki_cli.py rag status
     python wiki_cli.py rag sync [--slug 页面] [--full]
     python wiki_cli.py rag search "发布流程"
-    python wiki_cli.py rag ask "上线前要检查什么？"
+    python wiki_cli.py import-web https://example.org/page
+    python wiki_cli.py library list --kind video
+    python wiki_cli.py library submit 演示视频.mp4 --mode split
+    python wiki_cli.py library submit 资料.zip --mode archive
+    python wiki_cli.py library split 3
 """
 
 from __future__ import annotations
@@ -143,6 +147,23 @@ def main(argv=None) -> int:
     p = sub.add_parser("import", help="import pages from an export JSON file")
     p.add_argument("file")
     p.add_argument("--actor", default="cli-import")
+
+    p = sub.add_parser("library", help="media & file library: list | get | submit | split | capabilities")
+    p.add_argument("action", nargs="?", default="list",
+                   choices=["list", "get", "submit", "split", "capabilities", "stats"])
+    p.add_argument("target", nargs="?", default="", help="for list: search query; get/split: item id or sha256; submit: file/folder path")
+    p.add_argument("--paths", nargs="*", default=[], help="submit: additional file/folder paths")
+    p.add_argument("--mode", default="archive", choices=["archive", "split"],
+                   help="submit: archive = whole-file archive (default); split = split into knowledge base")
+    p.add_argument("--kind", default="", help="list filter: image/video/audio/document/archive/other")
+    p.add_argument("--category", default="auto")
+    p.add_argument("--title", default="")
+    p.add_argument("--summary", default="")
+    p.add_argument("--tags", default="")
+    p.add_argument("--author", default="cli-library")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--timeout", type=float, default=0, help="document split wait timeout seconds (0 = wait until done)")
+    p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("import-docs", help="convert documents/source code (office, text, data, web, all LingoFuse/Notepad++ languages) into Wiki pages")
     p.add_argument("roots", nargs="+", help="one or more files, folders, drive roots or UNC shares")
@@ -288,6 +309,73 @@ def main(argv=None) -> int:
             with open(args.file, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
             print(json.dumps(svc.import_data(data, actor=args.actor), ensure_ascii=False))
+        elif args.cmd == "library":
+            if args.action in ("capabilities", "stats"):
+                data = dict(svc.library.capabilities())
+                data["stats"] = svc.library.stats()
+                print(json.dumps(data, ensure_ascii=False, indent=2))
+            elif args.action == "list":
+                data = svc.library.list_items(q=args.target, kind=args.kind,
+                                              category=args.category if args.category != "auto" else "",
+                                              limit=args.limit)
+                if args.json:
+                    print(json.dumps(data, ensure_ascii=False, indent=2))
+                else:
+                    for it in data["items"]:
+                        print("#%-4d %-8s %-10s %s  %s" % (
+                            it["id"], it["kind"], it["size_human"], it["title"], it["filename"]))
+                        if it.get("page_slug"):
+                            print("      page: /wiki/%s" % it["page_slug"])
+                    print("total=%d" % data["total"])
+            elif args.action == "get":
+                if not args.target:
+                    print(json.dumps({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": "id or sha256 is required"}},
+                                     ensure_ascii=False))
+                    return 1
+                item = svc.library.get_item(args.target)
+                if args.json:
+                    print(json.dumps(item, ensure_ascii=False, indent=2))
+                else:
+                    for k in ("id", "title", "filename", "kind", "mime", "size_human", "sha256",
+                              "category", "author", "created_at", "url", "download_url", "page_slug", "embed_markdown"):
+                        print("%-14s %s" % (k + ":", item.get(k)))
+            elif args.action == "submit":
+                paths = [x for x in ([args.target] if args.target else []) + list(args.paths or []) if x]
+                if not paths:
+                    print(json.dumps({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": "at least one path is required"}},
+                                     ensure_ascii=False))
+                    return 1
+                res = svc.library.submit_paths(
+                    paths, mode=args.mode, title=args.title, summary=args.summary, tags=args.tags,
+                    category=args.category, author=args.author, source="cli")
+                job = res.get("job")
+                if job and job.get("id"):
+                    jid = int(job["id"])
+                    if args.timeout and args.timeout > 0:
+                        res["job"] = svc.docs.wait_job(jid, timeout=args.timeout)
+                    else:
+                        while True:
+                            jb = svc.docs.get_job(jid)
+                            if jb.get("status") not in ("queued", "running"):
+                                res["job"] = jb
+                                break
+                            time.sleep(0.3)
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+                if not res.get("ok_count"):
+                    return 1
+            elif args.action == "split":
+                if not args.target:
+                    print(json.dumps({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": "item id or sha256 is required"}},
+                                     ensure_ascii=False))
+                    return 1
+                res = svc.library.split_existing(
+                    args.target, author=args.author, category=args.category, tags=args.tags,
+                    title=args.title, summary=args.summary)
+                job = res.get("job")
+                if job and job.get("id"):
+                    jid = int(job["id"])
+                    res["job"] = svc.docs.wait_job(jid, timeout=args.timeout if args.timeout > 0 else 120.0)
+                print(json.dumps(res, ensure_ascii=False, indent=2))
         elif args.cmd == "import-docs":
             exts = [e.strip() for e in re.split(r"[,，;；\s]+", args.exts or "") if e.strip()] or None
             job = svc.docs.create_job(

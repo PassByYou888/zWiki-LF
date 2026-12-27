@@ -50,6 +50,9 @@ READ_ONLY_TOOLS = {
     "wiki_rag_status",
     "wiki_rag_search",
     "wiki_rag_ask",
+    "wiki_library_capabilities",
+    "wiki_library_list",
+    "wiki_library_get",
 }
 
 
@@ -362,6 +365,72 @@ def build_tool_specs() -> List[Dict[str, Any]]:
             }, required=["question"]),
             "annotations": _ann("向 RAG 提问", read_only=True, idempotent=True),
         },
+        {
+            "name": "wiki_library_capabilities",
+            "description": "查看媒体与文件库能力与统计：图片/视频/音频/文档/压缩包/其他数量、总占用、单文件上限（默认 2048 MB）、两种模式（archive 整文件存档 / split 拆分为知识库）、SHA-256 内容寻址存储与 HTTP Range 播放支持。",
+            "inputSchema": _obj({}),
+            "annotations": _ann("查看媒体库能力", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_library_list",
+            "description": "浏览或搜索媒体与文件库：按关键词、类型（image/video/audio/document/archive/other）、分类、标签、关联 Wiki 页面过滤，支持分页与排序。",
+            "inputSchema": _obj({
+                "q": _p("搜索关键词（标题 / 文件名 / 标签 / 说明）", type="string"),
+                "kind": _p("类型过滤：image / video / audio / document / archive / other", type="string", enum=["image", "video", "audio", "document", "archive", "other"]),
+                "category": _p("分类过滤，例如 media / docs / code", type="string"),
+                "tag": _p("标签过滤", type="string"),
+                "page_slug": _p("按关联 Wiki 页面 slug 过滤", type="string"),
+                "sort": _p("排序：newest（默认）/ oldest / title / largest", type="string", enum=["newest", "oldest", "title", "largest"]),
+                "limit": _p("返回数量上限，默认 20，最大 500", type="integer", minimum=1, maximum=500),
+                "offset": _p("翻页偏移，默认 0", type="integer", minimum=0),
+            }),
+            "annotations": _ann("浏览与搜索媒体库", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_library_get",
+            "description": "按媒体库条目 ID 或 SHA-256 查看单个文件详情（标题、文件名、类型、MIME、大小、标签、摘要、页面关联、嵌入 Markdown、播放与下载 URL）。",
+            "inputSchema": _obj({
+                "id": _p("媒体库条目 ID 或 64 位 SHA-256", type="string"),
+            }, required=["id"]),
+            "annotations": _ann("查看媒体库文件详情", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_library_submit",
+            "description": "把服务器本机路径（文件或目录）提交到媒体与文件库，必须明确 mode：archive = 整文件原样存档（支持任意格式与任意视频）；split = 拆分为知识库（图片/视频/音频生成可播放 Wiki 页面，文档/文本/源代码由转换引擎分卷成 Wiki 页面）。按 SHA-256 去重。",
+            "inputSchema": _obj({
+                "paths": {
+                    "oneOf": [
+                        {"type": "string", "description": "一个或多个路径：换行/分号分隔"},
+                        {"type": "array", "items": {"type": "string"}, "description": "文件或目录路径数组"},
+                    ],
+                    "description": "要入库的文件、目录或视频路径（服务器本机可访问）",
+                },
+                "path": _p("单个文件或目录路径（paths 的别名）", type="string"),
+                "mode": _p("入库方式：archive（整文件存档，默认）或 split（拆分为知识库）", type="string", enum=["archive", "split"]),
+                "title": _p("标题（仅单文件时生效；留空取文件名）", type="string"),
+                "summary": _p("说明 / 备注（进入搜索索引）", type="string"),
+                "category": _p("分类；auto（默认）存档→media，文档拆分→code / docs", type="string"),
+                "tags": tags_schema,
+                "author": _p("操作者署名，默认 mcp-library", type="string"),
+                "recursive": _p("目录是否递归，默认 true", type="boolean"),
+                "max_files": _p("单次最多处理文件数（默认取服务配置，通常 100）", type="integer", minimum=1, maximum=2000),
+                "wait_seconds": _p("文档拆分时等待转换任务完成的秒数，0（默认）立即返回", type="number", minimum=0, maximum=600),
+            }, required=["paths"]),
+            "annotations": _ann("提交图片/视频/文件到媒体库"),
+        },
+        {
+            "name": "wiki_library_split",
+            "description": "把已经整文件存档在媒体库中的条目拆分为知识库：图片/视频/音频生成可播放 Wiki 页面；支持的文档/文本/源代码交给转换引擎分卷入库。",
+            "inputSchema": _obj({
+                "id": _p("媒体库条目 ID 或 SHA-256", type="string"),
+                "title": _p("Wiki 页面标题（可选）", type="string"),
+                "summary": _p("页面摘要（可选）", type="string"),
+                "category": _p("目标分类；auto（默认）按类型自动识别", type="string"),
+                "tags": tags_schema,
+                "author": _p("操作者署名，默认 mcp-library", type="string"),
+            }, required=["id"]),
+            "annotations": _ann("把存档文件拆分为知识库"),
+        },
     ]
 
 
@@ -583,6 +652,61 @@ EN_TOOL_META: Dict[str, Dict[str, Any]] = {
             "top_k": "Number of cited snippets (default 5, max 50)",
         },
     },
+    "wiki_library_capabilities": {
+        "title": "Media & file library capabilities",
+        "description": "Inspect media & file library capabilities and stats: counts of images / videos / audio / documents / archives / other, total storage, max file size (default 2048 MB), two modes (archive whole file / split into wiki pages), SHA-256 content-addressed storage and HTTP Range playback.",
+        "params": {},
+    },
+    "wiki_library_list": {
+        "title": "Browse & search media library",
+        "description": "Browse or search the media & file library by keyword, kind (image/video/audio/document/archive/other), category, tag or linked Wiki page, with pagination and sorting.",
+        "params": {
+            "q": "Search keyword (title / filename / tags / description)",
+            "kind": "Kind filter: image / video / audio / document / archive / other",
+            "category": "Category filter, e.g. media / docs / code",
+            "tag": "Tag filter",
+            "page_slug": "Linked Wiki page slug filter",
+            "sort": "Sort: newest (default) / oldest / title / largest",
+            "limit": "Maximum items to return (default 20, max 500)",
+            "offset": "Pagination offset (default 0)",
+        },
+    },
+    "wiki_library_get": {
+        "title": "Get media library item",
+        "description": "Get one library item by ID or SHA-256 (title, filename, kind, MIME, size, tags, summary, linked page, embed Markdown, playback and download URLs).",
+        "params": {
+            "id": "Library item ID or 64-char SHA-256",
+        },
+    },
+    "wiki_library_submit": {
+        "title": "Submit media / files to library",
+        "description": "Submit server-local files or folders to the media & file library with an explicit mode: archive = whole-file archive (store files unchanged; any format, including any video); split = split into the knowledge base (images/videos/audio become a playable Wiki page; documents, text and source code are converted/chunked into Wiki pages). Deduplicated by SHA-256.",
+        "params": {
+            "paths": "File, folder or video path(s) accessible on the server",
+            "path": "Single path (alias of paths)",
+            "mode": "archive (whole-file archive, default) or split (split into wiki pages)",
+            "title": "Title (single file only; defaults to filename)",
+            "summary": "Description / note (searchable)",
+            "category": "Category; auto (default): archive → media, docs split → code / docs",
+            "tags": "Tags (comma-separated string or array)",
+            "author": "Operator signature (default mcp-library)",
+            "recursive": "Recurse into folders (default true)",
+            "max_files": "Maximum files per call (default from server config, usually 100)",
+            "wait_seconds": "Seconds to wait for document conversion jobs; 0 returns immediately",
+        },
+    },
+    "wiki_library_split": {
+        "title": "Split archived file into knowledge base",
+        "description": "Split an already archived library item into the knowledge base: images/videos/audio become a playable Wiki page; supported documents, text and source code go through the converter and are auto-chunked into Wiki pages.",
+        "params": {
+            "id": "Library item ID or SHA-256",
+            "title": "Wiki page title (optional)",
+            "summary": "Page summary (optional)",
+            "category": "Target category; auto (default) detects by kind",
+            "tags": "Tags (comma-separated string or array)",
+            "author": "Operator signature (default mcp-library)",
+        },
+    },
 }
 
 
@@ -698,6 +822,11 @@ class WikiMCPCore:
             "wiki_rag_sync": self._tool_rag_sync,
             "wiki_rag_search": self._tool_rag_search,
             "wiki_rag_ask": self._tool_rag_ask,
+            "wiki_library_capabilities": self._tool_library_capabilities,
+            "wiki_library_list": self._tool_library_list,
+            "wiki_library_get": self._tool_library_get,
+            "wiki_library_submit": self._tool_library_submit,
+            "wiki_library_split": self._tool_library_split,
         }
         self._lock = threading.Lock()
         self._counts = {"requests": 0, "tool_calls": 0, "errors": 0, "by_tool": {}}
@@ -1236,6 +1365,63 @@ class WikiMCPCore:
         return self.svc.rag_ask(
             self._req_str(args, "question"),
             top_k=self._opt_int(args, "top_k", 5, minimum=1, maximum=50),
+        )
+
+    # ---------------------------------------------------- media & file library
+    def _tool_library_capabilities(self, _args: Dict[str, Any]) -> Dict[str, Any]:
+        caps = dict(self.svc.library.capabilities())
+        caps["stats"] = self.svc.library.stats()
+        return caps
+
+    def _tool_library_list(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        return self.svc.library.list_items(
+            q=self._opt_str(args, "q"),
+            kind=self._opt_str(args, "kind"),
+            category=self._opt_str(args, "category"),
+            tag=self._opt_str(args, "tag"),
+            page_slug=self._opt_str(args, "page_slug"),
+            sort=self._opt_str(args, "sort", "newest") or "newest",
+            limit=self._opt_int(args, "limit", 20, minimum=1, maximum=500),
+            offset=self._opt_int(args, "offset", 0, minimum=0),
+        )
+
+    def _tool_library_get(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        ref = self._opt_str(args, "id") or self._opt_str(args, "sha256")
+        if not ref:
+            raise ProtocolError("INVALID_ARGUMENT", "id is required")
+        return self.svc.library.get_item(ref)
+
+    def _tool_library_submit(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        raw = args.get("paths")
+        if raw is None:
+            raw = args.get("path")
+        if isinstance(raw, str):
+            paths = [x.strip() for x in raw.replace(";", "\n").splitlines() if x.strip()]
+        elif isinstance(raw, list):
+            paths = [str(x).strip() for x in raw if str(x).strip()]
+        else:
+            paths = []
+        if not paths:
+            raise ProtocolError("INVALID_ARGUMENT", "paths is required")
+        return self.svc.library.submit_paths(
+            paths, mode=self._opt_str(args, "mode", "archive") or "archive",
+            title=self._opt_str(args, "title"), summary=self._opt_str(args, "summary"),
+            tags=args.get("tags") or "", category=self._opt_str(args, "category", "auto") or "auto",
+            author=self._opt_str(args, "author", "mcp-library") or "mcp-library",
+            source="mcp", recursive=self._opt_bool(args, "recursive", True),
+            max_files=self._opt_int(args, "max_files", 0, minimum=0, maximum=2000) or None,
+            wait_seconds=float(self._opt_float(args, "wait_seconds") or 0.0),
+        )
+
+    def _tool_library_split(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        ref = self._opt_str(args, "id") or self._opt_str(args, "sha256")
+        if not ref:
+            raise ProtocolError("INVALID_ARGUMENT", "id is required")
+        return self.svc.library.split_existing(
+            ref, author=self._opt_str(args, "author", "mcp-library") or "mcp-library",
+            category=self._opt_str(args, "category", "auto") or "auto",
+            tags=args.get("tags") or "", title=self._opt_str(args, "title"),
+            summary=self._opt_str(args, "summary"),
         )
 
 

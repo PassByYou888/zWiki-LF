@@ -67,6 +67,13 @@ def _selftest(cfg) -> int:
     c = dict(cfg)
     c["db_path"] = os.path.join(tmp, "wiki.db")
     c["data_dir"] = tmp
+    # Self test must be hermetic: never inherit a live RAG / AgentHub endpoint
+    # from the operator's config/service.json (it may be offline).
+    c["rag"] = {"base_url": "", "token": "", "timeout_s": 1, "auto_push": False,
+                "wiki_url": "", "category": "z-agenthub"}
+    c["agenthub"] = {"base_url": "", "token": "", "timeout_s": 1}
+    c["library"] = dict(cfg.get("library") or {})
+    c["library"]["split_max_mb"] = 64
     from zwikilf.service import WikiService
 
     svc = WikiService(c)
@@ -393,8 +400,11 @@ def _selftest(cfg) -> int:
                           "wiki_diff", "wiki_recent", "wiki_submissions", "wiki_submission", "wiki_demo_status",
                           "wiki_save_page", "wiki_delete_page", "wiki_revert_page", "wiki_submit", "wiki_ingest",
                           "wiki_review", "wiki_demo_load", "wiki_import_web",
-                          "wiki_rag_status", "wiki_rag_sync", "wiki_rag_search", "wiki_rag_ask"]
-        check("mcp tools/list 22 tools", len(tool_names) == len(expected_tools)
+                          "wiki_import_capabilities", "wiki_import_docs", "wiki_import_job",
+                          "wiki_rag_status", "wiki_rag_sync", "wiki_rag_search", "wiki_rag_ask",
+                          "wiki_library_capabilities", "wiki_library_list", "wiki_library_get",
+                          "wiki_library_submit", "wiki_library_split"]
+        check("mcp tools/list 30 tools", len(tool_names) == len(expected_tools)
               and all(n in tool_names for n in expected_tools))
         check("mcp tool schema shape", all(
             t.get("inputSchema", {}).get("type") == "object" and t.get("description")
@@ -457,6 +467,34 @@ def _selftest(cfg) -> int:
         check("mcp list_pages", pages_pay["ok"] and any(p["slug"] == mcp_slug for p in pages_pay["data"]["pages"]))
         recent_res, recent_pay = mcp_call("wiki_recent", {"limit": 10})
         check("mcp recent", recent_pay["ok"] and len(recent_pay["data"]["items"]) >= 1)
+
+        # ---- v0.10 media & file library (MCP + Range playback + split page)
+        lib_png = os.path.join(tmp, "selftest_图.png")
+        with open(lib_png, "wb") as fh:
+            fh.write(b"\x89PNG\r\n\x1a\n" + b"\x00" * 80)
+        lib_sub_res, lib_sub_pay = mcp_call("wiki_library_submit", {
+            "paths": [lib_png], "mode": "archive", "tags": "selftest, 媒体"})
+        lib_item = (lib_sub_pay.get("data") or {}).get("items", [{}])[0].get("item") or {}
+        lib_sha = lib_item.get("sha256", "")
+        check("mcp library submit archive", lib_sub_res["isError"] is False and lib_sub_pay["ok"]
+              and lib_item.get("kind") == "image" and len(lib_sha) == 64)
+        rng_resp = cl_mcp.get("/media/library/" + lib_sha, headers={"Range": "bytes=0-7"})
+        check("media library range 206", rng_resp.status_code == 206 and len(rng_resp.data) == 8
+              and rng_resp.headers.get("Content-Range", "").startswith("bytes 0-7/"))
+        lib_list_res, lib_list_pay = mcp_call("wiki_library_list", {"q": "selftest", "kind": "image"})
+        check("mcp library list/search", lib_list_pay["ok"] and lib_list_pay["data"]["total"] >= 1)
+        lib_split_res, lib_split_pay = mcp_call("wiki_library_split", {"id": lib_item.get("id"),
+                                                                       "title": "selftest_媒体页"})
+        check("mcp library split -> page", lib_split_res["isError"] is False and lib_split_pay["ok"]
+              and lib_split_pay["data"].get("target") == "page"
+              and bool(lib_split_pay["data"].get("page", {}).get("slug")))
+        if lib_split_pay.get("data", {}).get("page", {}).get("slug"):
+            media_html = cl_mcp.get("/wiki/" + lib_split_pay["data"]["page"]["slug"]).get_data(as_text=True)
+            check("media page embeds library image", "/media/library/" + lib_sha in media_html)
+        else:
+            check("media page embeds library image", False)
+        lib_cap_res, lib_cap_pay = mcp_call("wiki_library_capabilities")
+        check("mcp library capabilities", lib_cap_pay["ok"] and len(lib_cap_pay["data"].get("modes") or []) == 2)
 
         sub_res, sub_pay = mcp_call("wiki_submit", {
             "title": "MCP 外部提交", "content": "来自 MCP 工具流的正文。", "source": "mcp-selftest",
