@@ -4,8 +4,8 @@
 <section class="page-head import-head">
   <div>
     <div class="eyebrow"><span class="eyebrow-dot"></span> DOCUMENT INGESTION CENTER</div>
-    <h1>{{ t('文档转换中心') }}</h1>
-    <p class="hero-sub">{{ t('把 Word、PDF、PPT、Excel、HTML 等现有文档转换为 Markdown 并一键写入 Wiki；支持单文件、整目录、整盘、服务器目录与网络共享（UNC）批量扫描。') }}</p>
+    <h1>{{ t('文档转换与一键导入中心') }}</h1>
+    <p class="hero-sub">{{ t('把 Word、PDF、PPT、Excel 等办公文档，纯文本与超大文本，JSON / XML / HTML / H5 / 配置文件，以及 LingoFuse 全部语言和 Notepad++ 支持的全部源代码后缀，一键转换并写入 Wiki；所有源码入库后自动语法高亮。') }}</p>
   </div>
   <div class="head-status">
     <span class="badge {{ 'badge-ok' if caps.markitdown else 'badge-warn' }}">
@@ -19,15 +19,16 @@
 
 {% if error %}<div class="notice notice-danger" role="alert">{{ error }}</div>{% endif %}
 {% if not caps.markitdown %}
-<div class="notice notice-warn">{{ t('未检测到 MarkItDown，当前使用内置解析器（支持文本 / Markdown / HTML / CSV / JSON / DOCX / PPTX / XLSX / EPUB 等）；PDF 建议安装 MarkItDown 或 pdfplumber，或设置环境变量 ZWIKI_MARKITDOWN_PATH 指向 Python 依赖目录。') }}</div>
+<div class="notice notice-warn">{{ t('未检测到 MarkItDown，当前使用内置解析器；内置路径已覆盖全部办公、电子书、文本、网页、数据配置与源代码格式（PDF 深度解析建议安装 MarkItDown 或 pdfplumber，或设置环境变量 ZWIKI_MARKITDOWN_PATH 指向 Python 依赖目录）。') }}</div>
 {% endif %}
 
-<section class="stat-strip" aria-label="{{ t('文档导入统计') }}">
+<section class="stat-strip stat-strip-6" aria-label="{{ t('文档导入统计') }}">
   <div class="stat-cell"><span>{{ t('文档来源') }}</span><b>{{ doc_stats.sources }}</b><small>tracked files</small></div>
   <div class="stat-cell"><span>{{ t('已入库页面') }}</span><b>{{ doc_stats.imported_pages }}</b><small>Markdown pages</small></div>
   <div class="stat-cell"><span>{{ t('活跃任务') }}</span><b>{{ doc_stats.active_jobs }}</b><small>background jobs</small></div>
-  <div class="stat-cell"><span>{{ t('转换引擎') }}</span><b class="stat-text">{{ 'MarkItDown' if caps.markitdown else 'Builtin' }}</b><small>{{ caps.formats|length }} {{ t('种格式') }}</small></div>
-  <div class="stat-cell"><span>{{ t('大小上限') }}</span><b>{{ caps.default_max_file_mb }}<small>MB</small></b><small>{{ t('每批最多') }} {{ caps.default_max_files }} {{ t('个文件') }}</small></div>
+  <div class="stat-cell"><span>{{ t('转换引擎') }}</span><b class="stat-text">{{ 'MarkItDown' if caps.markitdown else 'Builtin' }}</b><small>{{ caps.formats|length }} {{ t('种格式') }} · {{ caps.format_summary.code_extensions }} {{ t('源码后缀') }}</small></div>
+  <div class="stat-cell"><span>{{ t('大小上限') }}</span><b>{{ caps.default_max_file_mb }}<small>MB</small></b><small>{{ t('每批最多') }} {{ caps.default_max_files }} {{ t('个文件') }} · {{ caps.max_page_parts }} {{ t('部分/文件') }}</small></div>
+  <div class="stat-cell"><span>{{ t('语法高亮') }}</span><b class="stat-text">{{ t('全覆盖') }}</b><small>{{ caps.highlight.engine }} · {{ caps.source_languages|length }} {{ t('种语言') }}</small></div>
 </section>
 
 <div class="import-grid">
@@ -35,31 +36,32 @@
     <div class="card-head">
       <div>
         <span class="eyebrow-sm">01 · SCAN & CONVERT</span>
-        <h2>{{ t('路径 / 整盘 / 网络共享一键导入') }}</h2>
+        <h2>{{ t('一键导入本地目录 / 整盘 / 网络共享') }}</h2>
       </div>
       <span class="badge">{{ t('服务端只读扫描') }}</span>
     </div>
     <p class="card-sub">{{ t('每行填写一个文件、目录、磁盘根目录或网络共享目录；支持一次添加多个来源。') }}</p>
     <div class="root-presets" aria-label="{{ t('快速选择来源') }}">
       {% for r in caps.roots %}
-      <button type="button" class="chip-btn" data-root="{{ r.path }}" title="{{ r.path }}">{{ r.label }} <small>{{ r.path }}</small></button>
+      <button type="button" class="chip-btn" data-root="{{ r.path }}" title="{{ r.path }}">{{ t(r.label) if r.kind != 'drive' else r.path[:2] }} <small>{{ r.path }}</small></button>
       {% endfor %}
     </div>
     <form method="post" action="/import/start" class="form-stack" id="importForm">
       <label class="field">
         <span>{{ t('文档路径') }}</span>
-        <textarea name="roots" id="rootsInput" rows="4" required placeholder="D 盘文档目录&#10;网络共享/手册&#10;项目/规格文档.docx"></textarea>
+        <textarea name="roots" id="rootsInput" rows="4" required placeholder="{{ t('文档目录/手册') }}&#10;{{ t('共享盘/手册') }}&#10;{{ t('项目/规格文档.docx') }}"></textarea>
       </label>
       <div class="field-grid">
         <label class="field">
           <span>{{ t('目标分类') }}</span>
           <select name="category">
-            {% for c in categories %}<option value="{{ c }}" {{ 'selected' if c == 'docs' else '' }}>{{ category_labels.get(c, c) }}（{{ c }}）</option>{% endfor %}
+            <option value="auto" selected>{{ t('自动识别（源代码→code，其余→docs）') }}</option>
+            {% for c in categories %}<option value="{{ c }}">{{ category_labels.get(c, c) }}（{{ c }}）</option>{% endfor %}
           </select>
         </label>
         <label class="field">
           <span>{{ t('标签') }}</span>
-          <input type="text" name="tags" placeholder="imported, 手册, 产品">
+          <input type="text" name="tags" placeholder="{{ t('imported, 手册, 产品') }}">
         </label>
         <label class="field">
           <span>{{ t('入库方式') }}</span>
@@ -87,13 +89,39 @@
           <span>{{ t('递归扫描子目录') }}</span>
         </label>
       </div>
-      <details class="ext-details">
-        <summary>{{ t('包含的文档类型') }}（{{ caps.formats|length }} {{ t('种') }}）</summary>
-        <div class="ext-grid">
-          {% for f in caps.formats %}
-          <label class="ext-chip"><input type="checkbox" name="exts" value="{{ f.ext }}" checked><span>{{ f.ext }} · {{ f.label }}</span></label>
+      <details class="ext-details" open>
+        <summary>{{ t('包含的格式组') }}（{{ caps.groups|length }} {{ t('组') }} · {{ caps.formats|length }} {{ t('种格式') }} · {{ caps.format_summary.languages }} {{ t('种源码语言') }}）</summary>
+        <div class="fmt-quick" role="group" aria-label="{{ t('格式组快捷选择') }}">
+          <button type="button" class="chip-btn" data-fmt-action="all">{{ t('全选') }}</button>
+          <button type="button" class="chip-btn" data-fmt-action="none">{{ t('清空') }}</button>
+          <button type="button" class="chip-btn" data-fmt-action="office">{{ t('仅办公文档') }}</button>
+          <button type="button" class="chip-btn" data-fmt-action="code">{{ t('仅源代码') }}</button>
+        </div>
+        <div class="format-group-grid">
+          {% for g in caps.groups %}
+          <label class="format-group-card">
+            <input type="checkbox" name="exts" value="@{{ g.group }}" checked data-format-group>
+            <span class="format-group-text">
+              <b>{{ t(g.label) }}</b>
+              <small>{{ g.count }} {{ t('种格式') }}{% if g.group == 'code' %} · LingoFuse + Notepad++{% endif %}</small>
+            </span>
+          </label>
           {% endfor %}
         </div>
+        <details class="format-catalog">
+          <summary>{{ t('查看全部格式清单') }}（{{ caps.formats|length }}）</summary>
+          <div class="format-catalog-grid">
+            {% for g in caps.groups %}
+            <div class="format-catalog-group">
+              <b>{{ t(g.label) }} <small>{{ g.count }}</small></b>
+              <div class="format-tags">
+                {% for f in caps.formats if f.group == g.group %}<span title="{{ f.label }}">{{ f.ext }}</span>{% endfor %}
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </details>
+        <p class="form-hint-small">{{ t('空选择时默认导入全部格式；超大文本与超大源码会自动分卷为多个 Wiki 页面，并保持代码块围栏与分卷导航。') }}</p>
       </details>
       <div class="form-actions">
         <button type="submit" class="btn btn-primary btn-lg">
@@ -108,67 +136,67 @@
   <section class="card import-card" id="webimport">
     <div class="card-head">
       <div>
-        <span class="eyebrow-sm">WEB MIRROR · 爬虫网页导入</span>
+        <span class="eyebrow-sm">{{ t('WEB MIRROR · 爬虫网页导入') }}</span>
         <h2>{{ t('网页整页搬到 Wiki（图片/视频本地化）') }}</h2>
       </div>
-      <span class="badge">Z 系爬虫镜像</span>
+      <span class="badge">{{ t('Z 系爬虫镜像') }}</span>
     </div>
-    <p class="card-sub">输入网址即可把网页完整复制到 Wiki：图片、视频、音频、样式等资源全部下载到本地并重写为本地地址，同时生成 Markdown 页面。可选择是否保留链接并下载一级/二级/三级链接；无法下载的链接会自动清除。</p>
-    {% if webimport_error %}<div class="alert alert-error">网页导入失败：{{ webimport_error }}</div>{% endif %}
+    <p class="card-sub">{{ t('输入网址即可把网页完整复制到 Wiki：图片、视频、音频、样式等资源全部下载到本地并重写为本地地址，同时生成 Markdown 页面。可选择是否保留链接并下载一级/二级/三级链接；无法下载的链接会自动清除。') }}</p>
+    {% if webimport_error %}<div class="alert alert-error">{{ t('网页导入失败') }}：{{ webimport_error }}</div>{% endif %}
     <form method="post" action="/webimport" class="form-stack" id="webimportForm">
       <label class="field">
-        <span>网页地址（URL）</span>
+        <span>{{ t('网页地址（URL）') }}</span>
         <input type="url" name="url" required placeholder="https://example.com/article" value="{{ webimport_url or '' }}">
       </label>
       <div class="field-grid">
         <label class="field">
-          <span>页面标题（可选）</span>
-          <input type="text" name="title" placeholder="留空则使用网页标题">
+          <span>{{ t('页面标题（可选）') }}</span>
+          <input type="text" name="title" placeholder="{{ t('留空则使用网页标题') }}">
         </label>
         <label class="field">
-          <span>目标分类</span>
+          <span>{{ t('目标分类') }}</span>
           <select name="category">
             {% for c in categories %}<option value="{{ c }}" {{ 'selected' if c == 'web' else '' }}>{{ category_labels.get(c, c) }}（{{ c }}）</option>{% endfor %}
           </select>
         </label>
         <label class="field">
-          <span>链接选项</span>
+          <span>{{ t('链接选项') }}</span>
           <select name="include_links">
-            <option value="0">不保留链接（清除全部超链接）</option>
-            <option value="1">保留并下载链接页面</option>
+            <option value="0">{{ t('不保留链接（清除全部超链接）') }}</option>
+            <option value="1">{{ t('保留并下载链接页面') }}</option>
           </select>
         </label>
         <label class="field">
-          <span>链接深度（启用链接时生效）</span>
+          <span>{{ t('链接深度（启用链接时生效）') }}</span>
           <select name="depth">
-            <option value="1">一级链接</option>
-            <option value="2">二级链接</option>
-            <option value="3">三级链接</option>
+            <option value="1">{{ t('一级链接') }}</option>
+            <option value="2">{{ t('二级链接') }}</option>
+            <option value="3">{{ t('三级链接') }}</option>
           </select>
         </label>
         <label class="field">
-          <span>最多下载页面数</span>
+          <span>{{ t('最多下载页面数') }}</span>
           <input type="number" name="max_pages" min="1" max="30" value="12">
         </label>
         <label class="field">
-          <span>标签</span>
-          <input type="text" name="tags" placeholder="web, 镜像">
+          <span>{{ t('标签') }}</span>
+          <input type="text" name="tags" placeholder="{{ t('web, 镜像') }}">
         </label>
         <label class="field">
-          <span>入库方式</span>
+          <span>{{ t('入库方式') }}</span>
           <select name="mode">
-            <option value="publish">直接发布到 Wiki（推荐）</option>
-            <option value="review">进入审核队列</option>
+            <option value="publish">{{ t('直接发布到 Wiki（推荐）') }}</option>
+            <option value="review">{{ t('进入审核队列') }}</option>
           </select>
         </label>
         <label class="field">
-          <span>操作者</span>
+          <span>{{ t('操作者') }}</span>
           <input type="text" name="author" value="zWiki WebImport">
         </label>
       </div>
       <div class="form-actions">
-        <button type="submit" class="btn btn-primary">下载并导入 Wiki</button>
-        <span class="form-hint">也可用 curl / MCP / 命令行触发：<code>curl "http://127.0.0.1:8790/api/webimport?url=https://example.com"</code></span>
+        <button type="submit" class="btn btn-primary">{{ t('下载并导入 Wiki') }}</button>
+        <span class="form-hint">{{ t('也可用 curl / MCP / 命令行触发') }}：<code>curl "http://127.0.0.1:8790/api/webimport?url=https://example.com"</code></span>
       </div>
     </form>
   </section>
@@ -178,22 +206,28 @@
       <div class="card-head">
         <div>
           <span class="eyebrow-sm">02 · UPLOAD</span>
-          <h2>{{ t('上传文档转换') }}</h2>
+          <h2>{{ t('上传文件 / 一键上传整个目录') }}</h2>
         </div>
       </div>
-      <p class="card-sub">{{ t('直接从浏览器选择多个文档（Word / PDF / PPT / Excel / HTML / Markdown 等），上传后自动转换并入库。') }}</p>
-      <form method="post" action="/import/upload" enctype="multipart/form-data" class="form-stack">
+      <p class="card-sub">{{ t('从浏览器选择任意受支持的文件或整个文件夹（Word / PDF / PPT / Excel / 文本 / JSON / XML / HTML / H5 / 配置 / 全部源代码），上传后自动转换、分卷并语法高亮入库。') }}</p>
+      <form method="post" action="/import/upload" enctype="multipart/form-data" class="form-stack" id="uploadForm">
         <label class="dropzone" id="dropzone">
-          <input type="file" name="files" id="fileInput" multiple accept=".docx,.pdf,.pptx,.xlsx,.xlsm,.html,.htm,.md,.markdown,.txt,.csv,.tsv,.json,.xml,.epub,.rtf">
+          <input type="file" name="files" id="fileInput" multiple>
           <span class="dropzone-icon" aria-hidden="true">⇧</span>
           <b>{{ t('点击选择文件，或拖拽到此处') }}</b>
-          <small id="fileLabel">{{ t('支持一次上传多个文档') }}</small>
+          <small id="fileLabel">{{ t('支持一次上传多个任意格式文件') }}</small>
+        </label>
+        <label class="folder-zone" for="folderInput">
+          <input type="file" name="files" id="folderInput" webkitdirectory directory multiple>
+          <span class="folder-zone-icon" aria-hidden="true">▤</span>
+          <span class="folder-zone-text"><b>{{ t('一键上传整个目录') }}</b><small id="folderLabel">{{ t('选择文件夹后自动遍历子目录并保留目录层级') }}</small></span>
         </label>
         <div class="field-grid compact">
           <label class="field">
             <span>{{ t('目标分类') }}</span>
             <select name="category">
-              {% for c in categories %}<option value="{{ c }}" {{ 'selected' if c == 'docs' else '' }}>{{ category_labels.get(c, c) }}</option>{% endfor %}
+              <option value="auto" selected>{{ t('自动识别') }}</option>
+              {% for c in categories %}<option value="{{ c }}">{{ category_labels.get(c, c) }}</option>{% endfor %}
             </select>
           </label>
           <label class="field">
@@ -201,16 +235,48 @@
             <select name="mode"><option value="publish">{{ t('直接发布') }}</option><option value="review">{{ t('进入审核队列') }}</option></select>
           </label>
         </div>
-        <label class="field"><span>{{ t('标签') }}</span><input type="text" name="tags" placeholder="imported, 产品文档"></label>
+        <details class="ext-details ext-details-compact">
+          <summary>{{ t('上传时包含的格式组') }}（{{ t('默认全部') }}）</summary>
+          <div class="ext-grid">
+            {% for g in caps.groups %}
+            <label class="ext-chip"><input type="checkbox" name="exts" value="@{{ g.group }}" checked><span>{{ t(g.label) }} · {{ g.count }}</span></label>
+            {% endfor %}
+          </div>
+        </details>
+        <label class="field"><span>{{ t('标签') }}</span><input type="text" name="tags" placeholder="{{ t('imported, product docs') }}"></label>
         <button type="submit" class="btn btn-primary btn-block">{{ t('上传并转换入库') }}</button>
       </form>
+    </section>
+
+    <section class="card import-card preview-card">
+      <div class="card-head">
+        <div>
+          <span class="eyebrow-sm">02.5 · CONVERT &amp; HIGHLIGHT PREVIEW</span>
+          <h2>{{ t('格式转换与语法高亮预览') }}</h2>
+        </div>
+        <span class="badge">{{ caps.source_languages|length }} {{ t('种语言') }}</span>
+      </div>
+      <p class="card-sub">{{ t('选择任意受支持的文件，先看转换结果和真实高亮效果：办公文档、电子书、超大文本、JSON / XML / HTML / H5、LingoFuse 与 Notepad++ 全部源代码格式都可以直接预览。') }}</p>
+      <form id="previewForm" class="form-stack">
+        <label class="dropzone dropzone-compact">
+          <input type="file" id="previewFile">
+          <span class="dropzone-icon" aria-hidden="true">◈</span>
+          <b>{{ t('选择要预览的文件') }}</b>
+          <small id="previewFileLabel">{{ t('不会写入 Wiki，仅做转换与高亮预览') }}</small>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">{{ t('转换并预览高亮') }}</button>
+      </form>
+      <div id="previewError" class="notice notice-danger" role="alert" hidden></div>
+      <div id="previewMeta" class="preview-meta" hidden></div>
+      <div id="previewStatus" class="muted preview-status" hidden></div>
+      <div id="previewOutput" class="preview-output article-body doc-content" hidden></div>
     </section>
 
     <section class="card import-card converter-card">
       <div class="card-head">
         <div>
           <span class="eyebrow-sm">ENGINE</span>
-          <h2>{{ t('转换能力') }}</h2>
+          <h2>{{ t('转换与高亮能力') }}</h2>
         </div>
         <a class="btn btn-sm" href="/api/convert/status" target="_blank" rel="noopener">JSON</a>
       </div>
@@ -218,6 +284,10 @@
         <div><span>{{ t('当前引擎') }}</span><code>{{ caps.engine }}</code></div>
         <div><span>{{ t('MarkItDown') }}</span><code>{{ t('已加载') if caps.markitdown else t('未安装 / 使用内置解析器') }}</code></div>
         <div><span>{{ t('格式数量') }}</span><code>{{ caps.formats|length }} → Markdown</code></div>
+        <div><span>{{ t('办公 / 电子书 / 文本 / 数据 / 网页 / 源码') }}</span><code>{% for g in caps.groups %}{{ g.count }}{{ ' / ' if not loop.last else '' }}{% endfor %}</code></div>
+        <div><span>{{ t('源码后缀与语言') }}</span><code>{{ caps.format_summary.code_extensions }} ext · {{ caps.format_summary.languages }} lang</code></div>
+        <div><span>{{ t('LingoFuse 覆盖') }}</span><code>{{ caps.format_summary.lingofuse_extensions }} ext</code></div>
+        <div><span>{{ t('语法高亮引擎') }}</span><code>{{ caps.highlight.engine }}{% if caps.highlight.version %} {{ caps.highlight.version }}{% endif %} + fallback tokenizer</code></div>
         <div><span>{{ t('搜索索引') }}</span><code>FTS5 trigram + LIKE fallback</code></div>
       </div>
       {% if not caps.markitdown and caps.markitdown_error %}<p class="card-foot">{{ t('检测信息') }}：{{ caps.markitdown_error }}</p>{% endif %}
@@ -271,7 +341,7 @@
             <td><b>{{ s.filename }}</b><small title="{{ s.path }}">{{ s.relative_path or s.path }}</small></td>
             <td><span class="badge {{ 'badge-ok' if s.status == 'imported' else ('badge-warn' if s.status in ('queued','pending') else 'badge-danger') }}">{{ s.status }}</span>{% if s.error %}<small class="err-text">{{ s.error[:80] }}</small>{% endif %}</td>
             <td><code>{{ s.converter or '—' }}</code></td>
-            <td>{% if s.page_slug %}<a href="/wiki/{{ s.page_slug|urlencode }}">{{ s.page_title or s.page_slug }}</a>{% else %}—{% endif %}</td>
+            <td>{% if s.page_slug %}<a href="/wiki/{{ s.page_slug|urlencode }}">{{ s.page_title or s.page_slug }}</a>{% if s.parts_count and s.parts_count > 1 %} <span class="parts-pill">×{{ s.parts_count }} {{ t('分卷') }}</span>{% endif %}{% else %}—{% endif %}</td>
             <td><small>{{ s.updated_at[:16] }}</small></td>
           </tr>
         {% endfor %}
@@ -300,10 +370,10 @@
     <section class="card">
       <div class="card-head"><div><span class="eyebrow-sm">AUTOMATION</span><h2>{{ t('命令行与 API') }}</h2></div></div>
       <div class="endpoint-list">
-        <div><span>CLI</span><code>python wiki_cli.py import-docs &lt;文档目录&gt; --mode publish</code></div>
+        <div><span>CLI</span><code>python wiki_cli.py import-docs &lt;directory&gt; --mode publish</code></div>
         <div><span>HTTP</span><code>POST /api/import/docs</code></div>
-        <div><span>上传</span><code>POST /api/import/upload</code></div>
-        <div><span>状态</span><code>GET /api/convert/status</code></div>
+        <div><span>{{ t('上传') }}</span><code>POST /api/import/upload</code></div>
+        <div><span>{{ t('状态') }}</span><code>GET /api/convert/status</code></div>
       </div>
     </section>
   </aside>
@@ -323,11 +393,138 @@
       rootsInput.focus();
     });
   });
+  var IMPORT_T = {
+    pickedFiles: {{ t('已选择 {n} 个文件')|tojson }},
+    folder: {{ t('文件夹')|tojson }},
+    pickedFolder: {{ t('已选择目录「{folder}」· {n} 个文件')|tojson }},
+    uploadHint: {{ t('支持一次上传多个任意格式文件')|tojson }},
+    folderHint: {{ t('选择文件夹后自动遍历子目录并保留目录层级')|tojson }},
+    previewOnly: {{ t('不会写入 Wiki，仅做转换与高亮预览')|tojson }},
+    choosePreview: {{ t('请先选择要预览的文件')|tojson }},
+    converting: {{ t('正在转换并生成高亮预览…')|tojson }},
+    previewFail: {{ t('预览失败')|tojson }},
+    truncated: {{ t('预览截断至 20K')|tojson }},
+    job: {{ t('任务')|tojson }},
+    statusDone: {{ t('完成')|tojson }},
+    statusRunning: {{ t('运行中')|tojson }},
+    statusQueued: {{ t('排队中')|tojson }},
+    statusFailed: {{ t('失败')|tojson }},
+    jobDone: {{ t('完成: 发现 {scanned} · 导入 {imported} · 更新 {updated} · 跳过 {skipped} · 失败 {failed}')|tojson }},
+    jobRunning: {{ t('正在处理: 扫描 {scanned}/{total} · 导入 {imported} · 更新 {updated} · 跳过 {skipped} · 失败 {failed}')|tojson }}
+  };
+  function JT(k, vars) {
+    var s = IMPORT_T[k] || k;
+    if (vars) { for (var p in vars) { if (Object.prototype.hasOwnProperty.call(vars, p)) s = s.replace(new RegExp("\\{" + p + "\\}", "g"), vars[p]); } }
+    return s;
+  }
   var fileInput = document.getElementById("fileInput");
+  var folderInput = document.getElementById("folderInput");
+  var fileLabel = document.getElementById("fileLabel");
+  var folderLabel = document.getElementById("folderLabel");
+  function updateUploadLabel() {
+    if (fileInput && fileInput.files && fileInput.files.length) {
+      if (fileLabel) fileLabel.textContent = JT('pickedFiles', {n: fileInput.files.length});
+    }
+    if (folderInput && folderInput.files && folderInput.files.length) {
+      if (folderLabel) {
+        var first = folderInput.files[0].webkitRelativePath || "";
+        var folder = first ? first.split("/")[0] : JT('folder');
+        folderLabel.textContent = JT('pickedFolder', {folder: folder, n: folderInput.files.length});
+      }
+    }
+  }
   if (fileInput) fileInput.addEventListener("change", function () {
-    var n = fileInput.files ? fileInput.files.length : 0;
-    var label = document.getElementById("fileLabel");
-    if (label) label.textContent = n ? ("已选择 " + n + " 个文档") : "支持一次上传多个文档";
+    if (folderInput) folderInput.value = "";
+    if (!fileInput.files || !fileInput.files.length) {
+      if (fileLabel) fileLabel.textContent = JT('uploadHint');
+      if (folderLabel) folderLabel.textContent = JT('folderHint');
+      return;
+    }
+    updateUploadLabel();
+  });
+  if (folderInput) folderInput.addEventListener("change", function () {
+    if (fileInput) fileInput.value = "";
+    if (!folderInput.files || !folderInput.files.length) {
+      if (folderLabel) folderLabel.textContent = JT('folderHint');
+      if (fileLabel) fileLabel.textContent = JT('uploadHint');
+      return;
+    }
+    updateUploadLabel();
+  });
+
+  // Format group quick actions on the path-import form.
+  var importForm = document.getElementById("importForm");
+  if (importForm) {
+    var groupBoxes = Array.prototype.slice.call(importForm.querySelectorAll("[data-format-group]"));
+    function setGroups(predicate) {
+      groupBoxes.forEach(function (cb) { cb.checked = predicate(cb.value.replace(/^@/, "")); });
+    }
+    importForm.querySelectorAll("[data-fmt-action]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var action = btn.getAttribute("data-fmt-action");
+        if (action === "all") setGroups(function () { return true; });
+        else if (action === "none") setGroups(function () { return false; });
+        else setGroups(function (g) { return g === action; });
+      });
+    });
+  }
+
+  // Local file convert + syntax-highlight preview.
+  var previewForm = document.getElementById("previewForm");
+  var previewFile = document.getElementById("previewFile");
+  var previewLabel = document.getElementById("previewFileLabel");
+  var previewOutput = document.getElementById("previewOutput");
+  var previewMeta = document.getElementById("previewMeta");
+  var previewError = document.getElementById("previewError");
+  var previewStatus = document.getElementById("previewStatus");
+  if (previewFile) previewFile.addEventListener("change", function () {
+    var f = previewFile.files && previewFile.files[0];
+    if (previewLabel) previewLabel.textContent = f ? (f.name + " · " + Math.max(1, Math.round(f.size / 1024)) + " KB") : JT('previewOnly');
+  });
+  function previewBadge(text) {
+    var span = document.createElement("span");
+    span.className = "badge";
+    span.textContent = text;
+    return span;
+  }
+  if (previewForm) previewForm.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var f = previewFile && previewFile.files && previewFile.files[0];
+    if (!f) {
+      if (previewError) { previewError.hidden = false; previewError.textContent = JT('choosePreview'); }
+      return;
+    }
+    if (previewError) previewError.hidden = true;
+    if (previewMeta) previewMeta.hidden = true;
+    if (previewOutput) { previewOutput.hidden = true; previewOutput.innerHTML = ""; }
+    if (previewStatus) { previewStatus.hidden = false; previewStatus.textContent = JT('converting'); }
+    var fd = new FormData();
+    fd.append("file", f);
+    fetch("/api/import/preview", { method: "POST", body: fd })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) throw new Error((d.error && d.error.message) || JT('previewFail'));
+        var data = d.data || {};
+        if (previewMeta) {
+          previewMeta.innerHTML = "";
+          previewMeta.appendChild(previewBadge((data.label || data.ext || "file") + " · " + (data.group || "format")));
+          if (data.language) previewMeta.appendChild(previewBadge("lang: " + data.language));
+          previewMeta.appendChild(previewBadge("engine: " + (data.converter || "builtin")));
+          previewMeta.appendChild(previewBadge((data.chars || 0) + " chars"));
+          if (data.truncated_preview) previewMeta.appendChild(previewBadge(JT('truncated')));
+          (data.warnings || []).forEach(function (w) { previewMeta.appendChild(previewBadge("⚠ " + w)); });
+          previewMeta.hidden = false;
+        }
+        if (previewOutput) {
+          previewOutput.innerHTML = data.html || "";
+          previewOutput.hidden = false;
+        }
+        if (previewStatus) previewStatus.hidden = true;
+      })
+      .catch(function (err) {
+        if (previewStatus) previewStatus.hidden = true;
+        if (previewError) { previewError.hidden = false; previewError.textContent = JT('previewFail') + ':' + err.message; }
+      });
   });
 
   var panel = document.getElementById("jobPanel");
@@ -338,9 +535,9 @@
     if (!j) return;
     document.getElementById("jobEmpty").hidden = true;
     document.getElementById("jobContent").hidden = false;
-    setText("jobStatusBadge", j.status);
-    setText("jobTitle", "任务 #" + j.id + " · " + (j.roots || []).join(" · "));
-    setText("jobMessage", j.message || "");
+    setText("jobStatusBadge", j.status === "done" ? JT('statusDone') : (j.status === "running" ? JT('statusRunning') : (j.status === "queued" ? JT('statusQueued') : (j.status === "failed" ? JT('statusFailed') : j.status))));
+    setText("jobTitle", JT('job') + " #" + j.id + " · " + (j.roots || []).join(" · "));
+    var jmsg = j.message || ""; if (window.ZWIKI_LANG === "en") { var jv = {scanned: j.scanned || 0, total: j.total || 0, imported: j.imported || 0, updated: j.updated || 0, skipped: j.skipped || 0, failed: j.failed || 0}; if (j.status === "done") jmsg = JT('jobDone', jv); else if (j.status === "running") jmsg = JT('jobRunning', jv); } setText("jobMessage", jmsg);
     setText("jobScanned", j.scanned || 0);
     setText("jobTotal", j.total || 0);
     setText("jobImported", j.imported || 0);
@@ -368,6 +565,13 @@
     }).catch(function () { pollTimer = setTimeout(poll, 2500); });
   }
   if (jobId) poll();
+  document.querySelectorAll(".job-history li[data-job]").forEach(function (li) {
+    li.addEventListener("click", function () {
+      jobId = li.getAttribute("data-job") || "";
+      if (pollTimer) clearTimeout(pollTimer);
+      if (jobId) poll();
+    });
+  });
   var refresh = document.getElementById("btnRefreshJob");
   if (refresh) refresh.addEventListener("click", function () { location.reload(); });
 })();

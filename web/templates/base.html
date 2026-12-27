@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#C2410C">
+<meta name="theme-color" content="#4338CA">
 <meta name="format-detection" content="telephone=no">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -31,7 +31,7 @@
     var theme = dark ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", theme);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "dark" ? "#12100E" : "#C2410C");
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#0B1120" : "#4338CA");
   } catch (e) {}
 })();
 </script>
@@ -96,7 +96,7 @@
         <form class="topsearch" action="/search" method="get" role="search">
           <svg class="search-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
           <input id="globalSearch" type="search" name="q" placeholder="{{ t('搜索标题 / 正文 / 标签…') }}" value="{{ q or '' }}" aria-label="{{ t('搜索') }}" enterkeyhint="search" autocomplete="off">
-          <span class="search-hint" aria-hidden="true">可被 ZSearch 检索</span>
+          <span class="search-hint" aria-hidden="true">{{ t('可被 ZSearch 检索') }}</span>
           <kbd aria-hidden="true">/</kbd>
         </form>
         <div class="topbar-tools">
