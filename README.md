@@ -1,12 +1,24 @@
 # zWiki-LF
 
-**面向 Z 系与 Pascal 生态的 Wiki 信息系统（服务器 + 手机可浏览）：浏览器里编辑内容、每次保存生成可对比的修订记录；后台服务器原生提供标准 MCP（Streamable HTTP + stdio，21 个工具），前台维护台与外部提交页也可通过 Z-AgentHub 调用 MCP；外部工具流（爬虫、远程脚本、其它 LingoFuse 服务、Pascal 客户端）通过 LingoFuse / HTTP / MCP 提交条目进入审核队列，由人工批准入库或驳回。内置一套中文演示数据，点一下按钮就能马上跑起来看效果。**
+**面向 Z 系与 Pascal 生态的 Wiki 信息系统（服务器 + 手机可浏览）：浏览器里编辑内容、每次保存生成可对比的修订记录；文档导入中心支持一键导入整个目录，覆盖 424 种格式（Office / 电子书 / 文本 / 数据配置 / 网页 / 284 种源代码后缀），所有源代码入库自动语法高亮；后台服务器原生提供标准 MCP（Streamable HTTP + stdio，25 个工具），前台维护台与外部提交页也可通过 Z-AgentHub 调用 MCP；外部工具流（爬虫、远程脚本、其它 LingoFuse 服务、Pascal 客户端）通过 LingoFuse / HTTP / MCP 提交条目进入审核队列，由人工批准入库或驳回。内置一套中文演示数据，点一下按钮就能马上跑起来看效果。**
 
-zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`App Wiki`，端点 `ipc:wiki`），内置 Flask Web UI 与 SQLite 存储，默认监听 `0.0.0.0:8790`：本机打开 `http://127.0.0.1:8790/`，同一 Wi-Fi 下的手机打开 `http://<本机局域网 IP>:8790/` 即可浏览与搜索。对外暴露 24 个 LingoFuse API、21 个 MCP 工具（`POST /mcp` 与 `python wiki_mcp.py --stdio`）与一组 HTTP JSON API：`wiki.info`、`wiki.health`、`wiki.ping`、`wiki.bye`、`wiki.shutdown`、`wiki.get`、`wiki.list`、`wiki.search`、`wiki.put`、`wiki.delete`、`wiki.submit`、`wiki.ingest`、`wiki.submissions`、`wiki.submission`、`wiki.review`、`wiki.history`、`wiki.diff`、`wiki.stats`、`wiki.recent`、`wiki.demo`、`wiki.rag_status`、`wiki.rag_sync`、`wiki.rag_search`、`wiki.rag_ask`。
+zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`App Wiki`，端点 `ipc:wiki`），内置 Flask Web UI 与 SQLite 存储，默认监听 `0.0.0.0:8790`：本机打开 `http://127.0.0.1:8790/`，同一 Wi-Fi 下的手机打开 `http://<本机局域网 IP>:8790/` 即可浏览与搜索。对外暴露 24 个 LingoFuse API、25 个 MCP 工具（`POST /mcp` 与 `python wiki_mcp.py --stdio`）与一组 HTTP JSON API：`wiki.info`、`wiki.health`、`wiki.ping`、`wiki.bye`、`wiki.shutdown`、`wiki.get`、`wiki.list`、`wiki.search`、`wiki.put`、`wiki.delete`、`wiki.submit`、`wiki.ingest`、`wiki.submissions`、`wiki.submission`、`wiki.review`、`wiki.history`、`wiki.diff`、`wiki.stats`、`wiki.recent`、`wiki.demo`、`wiki.rag_status`、`wiki.rag_sync`、`wiki.rag_search`、`wiki.rag_ask`。
 
 内容的编辑改造体系由三层组成：**页面**（标题、slug、Markdown 正文、摘要、分类、标签、保护标记）、**修订**（每次保存追加一条 `rN`，支持历史列表、任意两版 unified diff、回退生成新修订）与**审核队列**（外部提交先进入 `pending`，批准后新建页面或按 `attach_mode` 追加/替换到既有页面，驳回只改状态不动页面）。所有写操作记录在活动流，可在 Web 的「最近更改」、`wiki.recent` 与 Pascal 审核工作台中回溯。
 
 协议与语言无关：服务端返回统一 JSON envelope，Pascal 客户端由 7 个 `Wiki.*.pas` 单元组成，并附带 3 个真实运行的 Lazarus/LCL 图形 Demo：1710 桌面工作台、1711 外部工具流提交台、1712 审核工作台。后续接入 C++、Go、Rust、C# 等语言时，只需实现同一套 JSON envelope 即可。
+
+## v0.9 新增：一键导入目录、424 种格式覆盖与全语言语法高亮
+
+- **一键导入整个目录**：导入中心 `/import` 与 `POST /api/import/docs` 支持按目录递归扫描（本地磁盘、整盘、UNC 网络共享）、保留目录层级入库；上传区新增「一键上传整个目录」（`webkitdirectory`），一次选择整个文件夹即可自动遍历子目录、保留相对路径并转换入库。同一目录重复导入按 SHA-256 去重（已存在且未变化直接跳过），变化文件就地更新为新修订；后台任务实时显示扫描/导入/更新/跳过/失败计数与当前文件。
+- **424 种格式全目录**：`src/zwikilf/formats.py` 建立统一格式目录，分为 6 组：Office 与办公文档 41 种（DOC/DOCX、XLS/XLSX/XLSB、PPT/PPTX、PDF、RTF、ODF/ODS/ODP、OFD、VSDX、iWork 等）、电子书与邮件 6 种（EPUB、MOBI、AZW3、FB2、MHTML、EML）、文本与 Markdown 21 种、数据/配置/标记 62 种（JSON/JSONL/YAML/TOML/CSV/TSV/XML/HTML/H5/INI/ENV 等）、网页 10 种、源代码 284 种；另识别 Makefile、Dockerfile、CMakeLists.txt、`package.json`、`go.mod`、`.env`、`.editorconfig` 等特殊文件名。
+- **LingoFuse 与 Notepad++ 源代码全覆盖**：内置 110 种源代码语言、113 个 LingoFuse 相关扩展名，并对 LingoFuse 全部语言目录逐一映射；Notepad++ 官方语言清单的 95 种语言、243 个后缀全部覆盖（缺 0）。`.v` 依据内容自动区分 V 与 Verilog；Beef、C3、Cangjie（仓颉）、MoonBit、FreeBasic 等较新语言映射到相近词法器或内置 tokenizer。
+- **所有源代码入库必高亮**：`src/zwikilf/highlight.py` 以 Pygments（随安装包内置 `Pygments>=2.18`，0.9.0 安装包内置 2.21.1、98 个原生 lexer）优先，自研 tokenizer 兜底，输出统一 `.code-block.hljs` 代码块（标题栏 + 语言标识 + token 配色），页面渲染、导入预览、英文/中文界面与手机端保持一致；不认识的围栏语言也会走兜底高亮，不再出现纯文本代码。
+- **格式转换与语法高亮预览**：导入中心新增预览卡片，可先上传任意受支持文件（`.vue`、`.rs`、`.pas`、配置、办公文档等）查看转换后的 Markdown、识别到的语言、高亮引擎、字符数与警告，再决定是否正式入库。
+- **大文本自动分卷**：超大日志/文本超过 480K 字符自动拆分为多页（默认每文件最多 80 卷），续页自动重新打开原始代码围栏语言，页面顶部生成「Parts · 分卷」导航，保证每卷仍可读、可搜索、可高亮。
+- **MCP 与 CLI 同步升级**：新增 3 个 MCP 工具——`wiki_import_capabilities`、`wiki_import_docs`、`wiki_import_job`（MCP 工具总数达到 **25**，只读 15 个），支持通过 MCP 指定目录 `roots`/`paths`、格式组 `groups`/`exts`、自动分类与等待完成；CLI `wiki_cli.py import-docs` 默认 `category=auto`、单文件上限 64 MB，`--exts` 支持 `.py,.md,@office,@code`。
+- **导入中心 UI 现代化**：桌面端格式组卡片 + 全选/清空/仅办公/仅源码快捷按钮、可展开 424 种格式清单、上传/预览/转换能力三栏并排、6 项 KPI 统计条；手机端 390px 单列布局、格式组/预览/上传均可操作，CDP 实测零横向溢出。
+- **安装包**：`zWiki-LF-Setup-0.9.0.exe` 与 `zWiki-LF-Portable-0.9.0.zip` 将 Pygments 一并打入嵌入 Python 运行时，安装后无需联网即可高亮全部源代码。
 
 ## v0.8 新增：文档一键转 Markdown 入库、Ember & Slate 新 UI 与 ZSearch / Z-AgentChat 默认知识源
 
@@ -461,6 +473,74 @@ LingoFuse 调用：`app=Wiki`，端点 `ipc:wiki`，参数为 JSON 对象；响�
 **v0.5 手机阅读页快捷编辑栏** — 文章页底部固定「编辑本页 / 历史」栏，手机浏览时一键进入在线编辑。
 
 ![zWiki-LF v0.5 mobile page edit bar](screenshots/web/web_m17_online_editor_mobile_page_editbar.png)
+
+**v0.9 导入中心（中文桌面）** — `/import`：6 项 KPI 统计条、一键导入本地目录 / 整盘 / 网络共享、网页镜像、424 种格式与 110 种语言高亮能力。
+
+![zWiki-LF v0.9 import center zh](docs/screenshots/v09/import_zh.png)
+
+**v0.9 格式组选择（中文桌面）** — 按 Office / 电子书 / 文本 / 数据配置 / 网页 / 源代码 6 组筛选，支持全选、清空、仅办公、仅源码快捷按钮。
+
+![zWiki-LF v0.9 format groups zh](docs/screenshots/v09/import_formats_zh.png)
+
+**v0.9 全部格式清单（中文桌面）** — 可展开的 424 种格式清单，逐一列出扩展名、所属分组与高亮语言。
+
+![zWiki-LF v0.9 format catalog zh](docs/screenshots/v09/import_catalog_zh.png)
+
+**v0.9 上传与一键上传目录（中文桌面）** — 浏览器选择任意文件或整个文件夹，自动遍历子目录、保留目录层级、按 SHA-256 去重并分卷入库。
+
+![zWiki-LF v0.9 upload directory zh](docs/screenshots/v09/import_upload_zh.png)
+
+**v0.9 格式转换与语法高亮预览（中文桌面）** — 上传 Vue SFC 文件后先看转换结果与真实 token 高亮，再决定入库。
+
+![zWiki-LF v0.9 preview highlight zh](docs/screenshots/v09/import_preview_zh.png)
+
+**v0.9 导入后的 Rust 页面（中文桌面）** — 导入 `main.rs` 自动归入「源代码」分类，页面内代码块带标题栏、语言标识与完整高亮。
+
+![zWiki-LF v0.9 imported Rust page](docs/screenshots/v09/wiki_code_highlight_zh.png)
+
+**v0.9 超大日志自动分卷（中文桌面）** — 1.15 MB 日志自动拆分为多卷，顶部提供「Parts · 分卷」导航，续卷保留代码围栏与高亮。
+
+![zWiki-LF v0.9 large log parts](docs/screenshots/v09/wiki_parts_zh.png)
+
+**v0.9 导入中心（中文深色主题）** — 同一导入中心在深色主题下的显示。
+
+![zWiki-LF v0.9 import center dark](docs/screenshots/v09/import_zh_dark.png)
+
+**v0.9 Import Center（English desktop）** — full English UI for format groups, upload, preview and capability report.
+
+![zWiki-LF v0.9 import center en](docs/screenshots/v09/import_en.png)
+
+**v0.9 Upload directory（English desktop）** — file picker and one-click whole-directory upload with format-group filter.
+
+![zWiki-LF v0.9 upload directory en](docs/screenshots/v09/import_upload_en.png)
+
+**v0.9 Convert & highlight preview（English desktop）** — Rust source preview with language, engine and character-count badges.
+
+![zWiki-LF v0.9 preview highlight en](docs/screenshots/v09/import_preview_en.png)
+
+**v0.9 手机端导入中心（390×844 @2x，中文）** — 单列卡片布局，顶部搜索、语言/主题切换与底部导航完整可用，零横向溢出。
+
+![zWiki-LF v0.9 import center mobile zh](docs/screenshots/v09/import_mobile_zh.png)
+
+**v0.9 手机端格式组（中文）** — 格式组卡片在手机上单列排列，可勾选分组后再选择文件或目录。
+
+![zWiki-LF v0.9 mobile format groups zh](docs/screenshots/v09/import_mobile_formats_zh.png)
+
+**v0.9 手机端上传区（中文）** — 选择文件、一键上传整个目录、自动分类与入库方式在手机上一屏可操作。
+
+![zWiki-LF v0.9 mobile upload zh](docs/screenshots/v09/import_mobile_upload_zh.png)
+
+**v0.9 手机端高亮预览（中文）** — 预览 Vue SFC 后的真实高亮结果，代码块内部横向滚动、页面不溢出。
+
+![zWiki-LF v0.9 mobile preview zh](docs/screenshots/v09/import_mobile_preview_zh.png)
+
+**v0.9 Import Center（English mobile）** — English mobile import center at 390×844 with zero horizontal overflow.
+
+![zWiki-LF v0.9 import center mobile en](docs/screenshots/v09/import_mobile_en.png)
+
+**v0.9 手机端导入后的 Rust 页面（中文）** — 手机上阅读带语法高亮的源代码页面。
+
+![zWiki-LF v0.9 mobile Rust page](docs/screenshots/v09/wiki_code_highlight_mobile_zh.png)
 
 ## 关于作者
 

@@ -173,3 +173,13 @@ payload 内 5 个主要 EXE：`zWiki 控制中心.exe`（窗口子系统，无�
 - 三款桌面工具由 `build_demo.ps1 -ZCoreDir <zCore>\src -LazBuild <Lazarus>\lazbuild.exe` 编译通过（`BUILD_OK`），图标资源已嵌入。
 - 安装器构建使用完整 Python 3.14 + PyInstaller 6.22.3 + Pillow 13.0.0；`zWiki 控制中心.exe`（windowed）与 `zWiki-ctl.exe`（console）均构建完成。
 - Z-AgentHub 仓库仅只读快照打包，未修改；本机 `%LOCALAPPDATA%\zWiki-LF` 测试数据与原始截图临时目录不进入仓库。
+
+## v0.9.0 验证记录（2026-12-27）
+
+- **环境**：Windows x64（CPU）；最终安装包与便携包内置运行时 Python 3.12.7；未修改第三方引擎源码。
+- **能力实测（最终打包运行时）**：`DocConverter().capabilities()` 返回 `engine=markitdown`、`markitdown=true`；`highlight_capabilities()` 返回 `engine=pygments`、`version=2.21.1`、`native_lexers=98`、`fallback_tokenizer=true`；`all_format_summary()` 返回 `total=424`、`code_extensions=284`、`lingofuse_extensions=113`、`languages=110`，分组 `office=41`、`ebook=6`、`text=21`、`data=62`、`web=10`、`code=284`。
+- **自动化测试**：最终打包运行时执行 `tests/test_formats_highlight_import.py` → 7/7 OK（25.9 s）；执行 `tests/test_webimport.py` → 5/5 OK（27.4 s，含 ResourceWarning 但无失败）；带真实 Notepad++ 语言模型与 LingoFuse 语言目录执行覆盖校验通过（Notepad++ 95 语言/243 后缀、LingoFuse 113 扩展名缺 0）。说明：本轮未以 `--selftest` 作为通过证据（该自测在本地 mock HTTP 环节长时间阻塞，已停止进程），改用专项测试与打包运行时实测。
+- **服务实测**：用最终打包运行时启动 8790 服务，`GET /api/health` 返回 `version=0.9.0`、`status=ok`、`documents=9`、`pages=25`、`mcp_http=true`、`search_engine=fts5-trigram`；LingoFuse 日志出现 `Server 'Wiki' started on ipc:wiki`。
+- **最终截图（17 张，`docs/screenshots/v09/`）**：`import_zh.png`、`import_formats_zh.png`、`import_catalog_zh.png`、`import_upload_zh.png`、`import_preview_zh.png`、`wiki_code_highlight_zh.png`、`wiki_parts_zh.png`、`import_en.png`、`import_upload_en.png`、`import_preview_en.png`、`import_zh_dark.png`、`import_mobile_zh.png`、`import_mobile_formats_zh.png`、`import_mobile_preview_zh.png`、`import_mobile_upload_zh.png`、`import_mobile_en.png`、`wiki_code_highlight_mobile_zh.png`。全部由真实 Edge CDP 在最终打包运行时拍摄：桌面 1440×1050、手机 390×844（`innerWidth=scrollWidth` 零横向溢出）；中英文静态文案与动态任务进度完整本地化，顶栏搜索提示 `ZSearch` / `可被 ZSearch 检索` 在修复旧绝对定位覆盖后完整显示，预览区示例路径已改为相对占位 `docs/handbook`。
+- **门禁**：`check_submit_privacy.ps1` 扫描 115 个文本文件 → 0 违规；`check_md_layout.ps1` 检查 8 个 Markdown 文档 → 0 违规；`git diff --check` 通过（关键文件统一 LF；PowerShell 脚本保留 UTF-8 BOM）。
+- **最终安装包（2026-12-27）**：`zWiki-LF-Setup-0.9.0.exe` 105,903,187 B，SHA-256 `E8005638A198F16E5A1F575F7E26234DBAFD9AE081A3BAD7C7F7F5126726EE7E`；`zWiki-LF-Portable-0.9.0.zip` 163,278,873 B，SHA-256 `6881435635F8636C50301B48509C6A8B9C96C91BDC1BAC14D8629C5B505CEE92`。安装包内嵌入运行时的 `Lib/site-packages/lingofuse` 为正确的包目录（12 文件 / 254,567 B），`Pygments 2.21.1` 已随包安装。

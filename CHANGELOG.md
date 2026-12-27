@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.9.0 — 2026-12-27
+
+One-click whole-directory import, a 424-format catalog (Office, ebooks, text, data/config, web and 284 source-code suffixes across 110 languages), guaranteed syntax highlighting for every imported source file, oversized-file splitting, import preview, and three new MCP import tools.
+
+### Added
+
+- `src/zwikilf/formats.py` — unified 424-format catalog in six groups (office 41, ebook 6, text 21, data 62, web 10, code 284); 284 source extensions, 110 languages, 113 LingoFuse-related extensions, 95 Notepad++ languages / 243 suffixes fully covered; special filenames (`Makefile`, `Dockerfile`, `CMakeLists.txt`, `package.json`, `go.mod`, `.env`, `.editorconfig`, …); `@group`/`group` extension filters; content-based V vs Verilog detection.
+- `src/zwikilf/highlight.py` — Pygments-first highlight engine (98 native lexers) with a built-in tokenizer fallback so every code fence is highlighted; `highlight_code`, `highlight_capabilities`, `supported_language_matrix`; unified `.code-block.hljs` output with header bar and token colors.
+- Import center `/import`: expandable 424-format catalog, format-group cards with select-all/clear/office-only/code-only shortcuts, one-click whole-directory upload (`webkitdirectory`), automatic category detection (`auto`: code → `code`, others → `docs`), live job progress, source table part counts, and a "Convert & highlight preview" card (`POST /api/import/preview`) showing converted Markdown, detected language, engine, character count and warnings.
+- Very large text handling: split at ~480K characters into up to 80 numbered parts with re-opened code fences and a `Parts · 分卷` navigation; `doc_sources.parts_json` (with migration for existing databases); `code` default category.
+- MCP tools `wiki_import_capabilities`, `wiki_import_docs`, `wiki_import_job` (3 new; 25 tools in total, 15 read-only), with `roots`/`paths`, `groups`/`exts`, auto category and wait time.
+- CLI `wiki_cli.py import-docs`: default `category=auto`, 64 MB default per-file limit, `--exts` accepts `.py,.md,@office,@code`.
+- New deterministic converters and fallbacks for RTF, ODF/ODS/ODP, OFD, VSDX, FB2, MHTML, EML, legacy OLE Office, iWork, IPYNB, XLSB and source-code fences; MarkItDown restricted to formats where it adds value so source fences are not lost.
+- `tests/test_formats_highlight_import.py` — 7 tests for catalog, special filenames, Notepad++/LingoFuse coverage, fallback highlighting, part fence preservation, directory import/idempotency and MCP + bilingual web rendering.
+- `docs/screenshots/v09/` — 17 real Edge screenshots (desktop Chinese/English, dark theme, mobile 390×844).
+
+### Changed
+
+- Version 0.9.0 in `src/zwikilf/__init__.py`, `config/service.json` and `installer/build_installer.ps1`.
+- Import uploads default to 64 MB per file; directory and folder uploads preserve relative directory structure; `save_uploads` supports nested paths.
+- Import center layout: full-width three-column upload/preview/capability row on desktop, six-cell KPI strip, mobile single-column with `min-width: 0` containment for wide tables and code blocks (zero horizontal overflow).
+- Installer pip step now includes `Pygments>=2.18` in the embedded Python runtime.
+- Windows installer build now normalizes a Python root passed to `-LingoFusePython` to its real `Lib\site-packages\lingofuse` package directory, so packaged LingoFuse services import correctly and package size stays normal.
+- Import center English localization completed for all static labels, format group names, dynamic job progress/status strings, upload controls and CLI examples; top search hint is kept unclipped at 1440px in both languages (the legacy absolute-positioned `kbd` rule is reset inside the flex search bar).
+- Web UI, i18n, MCP metadata and README/README_en/llms.txt updated for the new import center.
+
 ## v0.8.0 — 2026-12-27
 
 Document conversion center, FTS5 knowledge-source upgrade, Ember & Slate Web UI and Search/Chat integration.

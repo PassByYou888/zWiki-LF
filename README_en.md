@@ -1,12 +1,32 @@
 # zWiki-LF
 
-**A wiki information system for the Z-series and the Pascal ecosystem (server + phone-friendly): edit pages in the browser and get a diffable revision on every save; the backend server exposes native MCP (Streamable HTTP + stdio, 21 tools) and the front-end console/submit pages can call MCP through Z-AgentHub; external tool streams (crawlers, remote scripts, other LingoFuse services, Pascal clients) submit items over LingoFuse / HTTP / MCP into a review queue where a human approves or rejects them. A built-in Chinese demo dataset lets you see a full wiki in one click.**
+**A wiki information system for the Z-series and the Pascal ecosystem (server + phone-friendly): edit pages in the browser and get a diffable revision on every save; the import center ingests a whole directory in one click across 424 formats (Office, ebooks, text, data/config, web and 284 source-code suffixes) with syntax highlighting for every imported source file; the backend server exposes native MCP (Streamable HTTP + stdio, 25 tools) and the front-end console/submit pages can call MCP through Z-AgentHub; external tool streams (crawlers, remote scripts, other LingoFuse services, Pascal clients) submit items over LingoFuse / HTTP / MCP into a review queue where a human approves or rejects them. A built-in Chinese demo dataset lets you see a full wiki in one click.**
 
-zWiki-LF is a standalone repository in the z series. The server is a long-running Python process (App `Wiki`, endpoint `ipc:wiki`) with an embedded Flask web UI and an SQLite store. It listens on `0.0.0.0:8790` by default: open `http://127.0.0.1:8790/` on this machine, or `http://<LAN-IP>:8790/` from a phone on the same Wi-Fi to browse and search. It exposes 24 LingoFuse APIs, 21 MCP tools (`POST /mcp` and `python wiki_mcp.py --stdio`) plus a set of HTTP JSON APIs: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`, `wiki.history`, `wiki.diff`, `wiki.stats`, `wiki.recent`, `wiki.demo`, `wiki.rag_status`, `wiki.rag_sync`, `wiki.rag_search`, `wiki.rag_ask`.
+zWiki-LF is a standalone repository in the z series. The server is a long-running Python process (App `Wiki`, endpoint `ipc:wiki`) with an embedded Flask web UI and an SQLite store. It listens on `0.0.0.0:8790` by default: open `http://127.0.0.1:8790/` on this machine, or `http://<LAN-IP>:8790/` from a phone on the same Wi-Fi to browse and search. It exposes 24 LingoFuse APIs, 25 MCP tools (`POST /mcp` and `python wiki_mcp.py --stdio`) plus a set of HTTP JSON APIs: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`, `wiki.history`, `wiki.diff`, `wiki.stats`, `wiki.recent`, `wiki.demo`, `wiki.rag_status`, `wiki.rag_sync`, `wiki.rag_search`, `wiki.rag_ask`.
 
 The content editing system has three layers: **pages** (title, slug, Markdown body, summary, category, tags, protection flag), **revisions** (every save appends `rN`; history list, unified diff between any two revisions, revert as a new revision) and the **review queue** (external submissions enter as `pending`; approval creates a page or appends/replaces into an existing page per `attach_mode`; rejection only closes the row). Every write is recorded in the activity stream, visible on the web "recent changes" page, through `wiki.recent` and in the Pascal review workbench.
 
 The protocol is language-neutral: the server returns a uniform JSON envelope; the Pascal client consists of 7 `Wiki.*.pas` units and ships with 3 real Lazarus/LCL GUI demos: 1710 desktop studio, 1711 external submission desk and 1712 review workbench. Adding C++, Go, Rust, C# and other languages later only requires implementing the same JSON envelope.
+
+## New in v0.9: one-click directory import, 424 formats and syntax highlighting for every language
+
+- **One-click whole-directory import**: the `/import` center and `POST /api/import/docs` recursively scan a directory (local disk, whole drive, UNC share) and keep the directory hierarchy in the wiki. The upload area adds a "upload entire directory" (`webkitdirectory`) control that walks sub-folders, preserves relative paths and imports every supported file. Re-importing the same directory deduplicates by SHA-256 (unchanged files are skipped), updates changed files as new revisions, and the background job shows live scan/import/update/skip/fail counters and the current file.
+- **424-format catalog**: `src/zwikilf/formats.py` defines six groups: Office & office documents (41: DOC/DOCX, XLS/XLSX/XLSB, PPT/PPTX, PDF, RTF, ODF/ODS/ODP, OFD, VSDX, iWork and more), ebooks & mail (6: EPUB, MOBI, AZW3, FB2, MHTML, EML), text & Markdown (21), data/config/markup (62: JSON/JSONL/YAML/TOML/CSV/TSV/XML/HTML/H5/INI/ENV and more), web (10) and source code (284). Special file names such as `Makefile`, `Dockerfile`, `CMakeLists.txt`, `package.json`, `go.mod`, `.env` and `.editorconfig` are recognized as well.
+- **Full LingoFuse and Notepad++ source coverage**: 110 source languages and 113 LingoFuse-related extensions, mapped against every LingoFuse language directory; all 95 languages / 243 suffixes declared in the Notepad++ language model (`langs.model.xml`) are covered (0 missing). `.v` is detected as V or Verilog from its content; newer languages such as Beef, C3, Cangjie, MoonBit and FreeBasic map to a close lexer or the built-in tokenizer.
+- **Every imported source file is highlighted**: `src/zwikilf/highlight.py` prefers Pygments (bundled `Pygments>=2.18`; the 0.9.0 installer ships 2.21.1 with 98 native lexers) and falls back to a built-in tokenizer. It emits a uniform `.code-block.hljs` block (header bar, language label, token colors) for page rendering, import preview, Chinese/English UI and mobile; even unknown fence languages use the fallback, so no plain-text code blocks remain.
+- **Convert & highlight preview**: a new preview card in the import center accepts any supported file (`.vue`, `.rs`, `.pas`, configs, Office docs, …), shows the converted Markdown, detected language, highlight engine, character count and warnings before committing it to the wiki.
+- **Automatic splitting for very large files**: oversized logs/text are split at ~480K characters into numbered pages (default up to 80 parts per file); continuation pages re-open the original code fence language and a "Parts · 分卷" navigation is generated at the top.
+- **MCP and CLI parity**: three new MCP tools — `wiki_import_capabilities`, `wiki_import_docs`, `wiki_import_job` (25 MCP tools in total, 15 read-only) — accept `roots`/`paths`, `groups`/`exts`, auto category and wait time. `wiki_cli.py import-docs` defaults to `category=auto`, a 64 MB per-file limit and `.py,.md,@office,@code` style `--exts`.
+- **Modern import-center UI**: desktop format-group cards with select-all/clear/office-only/code-only shortcuts, an expandable 424-format catalog, a three-column upload/preview/capabilities row and a six-cell KPI strip; mobile keeps a single-column 390px layout with format groups, preview and upload usable and zero horizontal overflow measured over CDP.
+- **Installer**: `zWiki-LF-Setup-0.9.0.exe` and `zWiki-LF-Portable-0.9.0.zip` bundle Pygments into the embedded Python runtime, so every source file is highlighted offline after installation.
+
+## New in v0.8: one-click document-to-Markdown ingestion, Ember & Slate UI, ZSearch / Z-AgentChat default knowledge source
+
+- **Document conversion & batch import center**: `/import`, `wiki_cli.py import-docs` and `/api/import/docs*`; scans single files, folders, whole drives and UNC shares; background job with scan/import/update/skip/fail counters. Uses bundled Microsoft MarkItDown first, falling back to the built-in parser.
+- **FTS5 trigram full-text search** with bm25 ranking and multi-term natural-language coverage; `/api/search` returns `url=/wiki/<slug>` and `/api/health` advertises `wiki_role=knowledge_source`.
+- **ZSearch Studio / Z-AgentChat default knowledge source**: both auto-detect the local wiki at `http://127.0.0.1:8790` and search it before public search.
+- **Unified Ember & Slate Web UI**: left rail, global search, light/dark themes, responsive mobile layout, knowledge pipeline and RAG status cards.
+- **Verification and installer**: `--selftest` **114/114 PASS**; PDF/DOCX conversion and dedupe checks passed; `zWiki-LF-Setup-0.8.0.exe` bundles MarkItDown and `zWiki-LF-Portable-0.8.0.zip`.
 
 ## New in v0.7: full English + Chinese bilingual stack, modern UI and complete MCP integration
 
@@ -427,6 +447,74 @@ Screenshots are in three groups: Lazarus/FPC GUI demos, desktop web UI (v0.2 dem
 **v0.5 mobile article edit bar** — a fixed bottom "编辑本页 / 历史" bar on article pages gives one-tap access to online editing.
 
 ![zWiki-LF v0.5 mobile page edit bar](screenshots/web/web_m17_online_editor_mobile_page_editbar.png)
+
+**v0.9 Import Center (Chinese desktop)** — `/import`: six KPI cells, one-click local directory / whole drive / UNC share import, web mirror, 424 formats and 110-language highlight capability.
+
+![zWiki-LF v0.9 import center zh](docs/screenshots/v09/import_zh.png)
+
+**v0.9 Format groups (Chinese desktop)** — filter by Office / ebooks / text / data-config / web / source code with select-all, clear, office-only and code-only shortcuts.
+
+![zWiki-LF v0.9 format groups zh](docs/screenshots/v09/import_formats_zh.png)
+
+**v0.9 Full format catalog (Chinese desktop)** — an expandable catalog of all 424 formats with extension, group and highlight language.
+
+![zWiki-LF v0.9 format catalog zh](docs/screenshots/v09/import_catalog_zh.png)
+
+**v0.9 Upload and whole-directory upload (Chinese desktop)** — pick any files or one entire folder; sub-directories and relative paths are preserved, deduplicated by SHA-256 and split into parts when needed.
+
+![zWiki-LF v0.9 upload directory zh](docs/screenshots/v09/import_upload_zh.png)
+
+**v0.9 Convert & highlight preview (Chinese desktop)** — a Vue SFC preview showing converted Markdown and real token colors before committing.
+
+![zWiki-LF v0.9 preview highlight zh](docs/screenshots/v09/import_preview_zh.png)
+
+**v0.9 Imported Rust page (Chinese desktop)** — `main.rs` lands in the Source Code category and renders with a header bar, language badge and full highlighting.
+
+![zWiki-LF v0.9 imported Rust page](docs/screenshots/v09/wiki_code_highlight_zh.png)
+
+**v0.9 Oversized log split into parts (Chinese desktop)** — a 1.15 MB log is split into numbered parts with a "Parts · 分卷" navigation and fenced, highlighted continuations.
+
+![zWiki-LF v0.9 large log parts](docs/screenshots/v09/wiki_parts_zh.png)
+
+**v0.9 Import Center (Chinese dark theme)** — the same import center in dark theme.
+
+![zWiki-LF v0.9 import center dark](docs/screenshots/v09/import_zh_dark.png)
+
+**v0.9 Import Center (English desktop)** — full English UI for format groups, upload, preview and capability report.
+
+![zWiki-LF v0.9 import center en](docs/screenshots/v09/import_en.png)
+
+**v0.9 Upload directory (English desktop)** — file picker and one-click whole-directory upload with format-group filter.
+
+![zWiki-LF v0.9 upload directory en](docs/screenshots/v09/import_upload_en.png)
+
+**v0.9 Convert & highlight preview (English desktop)** — Rust source preview with language, engine and character-count badges.
+
+![zWiki-LF v0.9 preview highlight en](docs/screenshots/v09/import_preview_en.png)
+
+**v0.9 Import Center (390×844 @2x, Chinese mobile)** — single-column cards, top search, language/theme toggles and bottom navigation all usable with zero horizontal overflow.
+
+![zWiki-LF v0.9 import center mobile zh](docs/screenshots/v09/import_mobile_zh.png)
+
+**v0.9 Format groups (Chinese mobile)** — format-group cards stack in one column; select groups before choosing files or a directory.
+
+![zWiki-LF v0.9 mobile format groups zh](docs/screenshots/v09/import_mobile_formats_zh.png)
+
+**v0.9 Upload area (Chinese mobile)** — file picker, whole-directory upload, auto category and commit mode fit on one mobile screen.
+
+![zWiki-LF v0.9 mobile upload zh](docs/screenshots/v09/import_mobile_upload_zh.png)
+
+**v0.9 Highlight preview (Chinese mobile)** — real highlight result after previewing a Vue SFC; code scrolls inside its block and the page does not overflow.
+
+![zWiki-LF v0.9 mobile preview zh](docs/screenshots/v09/import_mobile_preview_zh.png)
+
+**v0.9 Import Center (English mobile)** — English mobile import center at 390×844 with zero horizontal overflow.
+
+![zWiki-LF v0.9 import center mobile en](docs/screenshots/v09/import_mobile_en.png)
+
+**v0.9 Imported Rust page (Chinese mobile)** — reading a syntax-highlighted source page on a phone.
+
+![zWiki-LF v0.9 mobile Rust page](docs/screenshots/v09/wiki_code_highlight_mobile_zh.png)
 
 ## About the author
 

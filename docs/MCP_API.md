@@ -1,17 +1,17 @@
-# zWiki-LF MCP API 与 Z-AgentHub 接入（v0.4）
+# zWiki-LF MCP API 与 Z-AgentHub 接入（v0.4 起，v0.9 更新）
 
-zWiki-LF v0.4 在后台服务器与前台维护工具两层同时接入标准 Model Context Protocol（MCP）：
+zWiki-LF 在后台服务器与前台维护工具两层同时接入标准 Model Context Protocol（MCP）：
 
-- **后台服务器**：`src/zwikilf/mcp.py` 的 `WikiMCPCore` 同时服务 Streamable HTTP 与 stdio 两种传输，暴露 21 个任务导向工具。
+- **后台服务器**：`src/zwikilf/mcp.py` 的 `WikiMCPCore` 同时服务 Streamable HTTP 与 stdio 两种传输，当前暴露 25 个任务导向工具（15 个只读 + 10 个写工具），其中 v0.8 新增 `wiki_import_web`，v0.9 新增 `wiki_import_capabilities`、`wiki_import_docs`、`wiki_import_job`。
 - **前台维护台**：`/console` 与 `/submit` 通过后端代理调用 Z-AgentHub `/mcp` 或本机 Wiki MCP，浏览器不接触任何令牌。
-- **Z-AgentHub 绑定**：`integrations/z-agenthub/z_agenthub.zwiki.json` 把 zWiki 登记为 Hub 的 `sources.mcp_servers`，Hub 启动后自动发现 21 个 `mcp__zwiki__*` 工具；也可通过 Hub 统一调用其他工具。
+- **Z-AgentHub 绑定**：`integrations/z-agenthub/z_agenthub.zwiki.json` 把 zWiki 登记为 Hub 的 `sources.mcp_servers`，Hub 启动后自动发现全部 `mcp__zwiki__*` 工具（当前 25 个）；也可通过 Hub 统一调用其他工具。
 
 ## 1. 传输与协议
 
 ### 1.1 Streamable HTTP
 
 - 地址：`POST http://<host>:<port>/mcp`（默认 `http://127.0.0.1:8790/mcp`）。
-- 协议版本：`2025-06-18`；`serverInfo`：`{"name":"zwiki-lf-mcp","version":"0.4.0"}`。
+- 协议版本：`2025-06-18`；`serverInfo`：`{"name":"zwiki-lf-mcp","version":"<当前 __version__，v0.9.0 为 0.9.0>"}`。
 - 支持方法：`initialize`、`notifications/*`（HTTP 202 空响应）、`ping`、`tools/list`、`tools/call`、`resources/list`（空列表）、`prompts/list`（空列表），以及 JSON-RPC 批量请求数组。
 - `GET /mcp` 返回 405（不提供 SSE 流），`OPTIONS /mcp` 返回 204（CORS 预检）。
 - 请求体上限：`mcp.max_body_bytes`，默认 `8388608`（8 MiB）；超限返回 HTTP 400。
@@ -45,9 +45,9 @@ python wiki_mcp.py --list-tools
 
 - 工具业务错误：`isError: true`，`structuredContent` 为 `{"ok":false,"error":{"code":"INVALID_ARGUMENT","message":"slug is required"}}`；`mcp.allow_writes: false` 时写工具返回 `FORBIDDEN`。
 
-## 2. 工具清单（21 个）
+## 2. 工具清单（25 个）
 
-只读工具（13 个）：
+只读工具（15 个）：
 
 - `wiki_status` — 服务健康、页面/修订/审核统计、演示模式、RAG 与 MCP 信息。
 - `wiki_list_pages` — 分页列出页面，参数 `category` / `tag` / `limit` / `offset` / `sort`。
@@ -62,8 +62,10 @@ python wiki_mcp.py --list-tools
 - `wiki_rag_status` — RAG / Weaver 协同状态，参数 `probe`。
 - `wiki_rag_search` — RAG 混合检索，参数 `query*`、`top_k`、`alpha`、`hybrid`。
 - `wiki_rag_ask` — RAG 问答，参数 `question*`、`top_k`。
+- `wiki_import_capabilities` — 查看导入中心能力：424 种格式、6 大格式组、LingoFuse 与 Notepad++ 全部源代码后缀、高亮引擎与统计（v0.9）。
+- `wiki_import_job` — 查询文档导入任务进度与结果，参数 `job_id*`、`wait_seconds`（0–600，默认 0）（v0.9）。
 
-写工具（8 个）：
+写工具（10 个）：
 
 - `wiki_save_page` — 新建或更新页面，参数 `title*`、`content*`、`slug`、`summary`、`author`、`category`、`tags`、`comment`、`force`。
 - `wiki_delete_page` — 删除页面及修订，参数 `slug*`、`actor`。
@@ -73,8 +75,33 @@ python wiki_mcp.py --list-tools
 - `wiki_review` — 审核提交，参数 `id*`、`action*`（`approve` / `reject`）、`reviewer`、`note`。
 - `wiki_demo_load` — 载入演示数据，参数 `action`（`load` / `reset`）、`actor`。
 - `wiki_rag_sync` — 推送单页或触发 Weaver 同步，参数 `slug`、`full`、`category`、`max_pages`、`actor`。
+- `wiki_import_web` — 网页镜像导入，参数 `url*`、`title`、`include_links`、`depth`、`max_pages`、`category`、`tags`、`author`、`review`、`html`、`timeout_s`、`max_asset_mb`（v0.8）。
+- `wiki_import_docs` — 一键导入目录或文件，参数 `roots` / `paths` / `root`、`groups`、`exts`、`mode`、`category`（默认 `auto`）、`tags`、`recursive`、`max_files`、`max_file_mb`、`author`、`wait_seconds`（0–600，默认 0）（v0.9）。
 
 参数名后带 `*` 为必填；完整 JSON Schema 可通过 `tools/list`、`python wiki_mcp.py --list-tools` 或 `GET /api/mcp/tools` 获取。
+
+### 2.1 导入类工具调用示例（v0.9）
+
+```json
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{
+  "name":"wiki_import_capabilities","arguments":{}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{
+  "name":"wiki_import_docs","arguments":{
+    "roots":["docs/手册","code/仓库"],
+    "groups":["@office","@code"],
+    "category":"auto","mode":"publish","max_files":2000,"max_file_mb":64,
+    "wait_seconds":30}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{
+  "name":"wiki_import_job","arguments":{"job_id":1,"wait_seconds":10}}}
+```
+
+`wiki_import_docs` 与网页导入、`/api/import/docs` 共用同一个任务管理器；`mode=review` 时逐文件进入审核队列，`category=auto` 会把源代码归入 `code` 分类、其余归入 `docs` 分类。
 
 ## 3. 调用示例
 
@@ -135,7 +162,7 @@ $init | python wiki_mcp.py --stdio
 1. 复制 `integrations/z-agenthub/z_agenthub.zwiki.json` 为 Hub 配置（示例端口 `19261`，令牌 `zah-demo-token`）。
 2. 先启动 zWiki-LF（`http://127.0.0.1:8790`），再启动 Z-AgentHub。Hub 只在启动时注册外部 MCP，若先启动 Hub 后启动 zWiki，需要重启 Hub。
 3. Hub 的 `sources.mcp_servers` 中 `id=zwiki`、`url=http://127.0.0.1:8790/mcp`，携带 `Authorization: Bearer zwiki-mcp-demo-token`，`risk=write`、`timeout_s=30`。
-4. 验证：Hub 工具数从 21 变为 42，包含 21 个 `mcp__zwiki__wiki_*`；经 Hub 调用 `mcp__zwiki__wiki_search` 返回 Wiki 结果。
+4. 验证：v0.9 起 Hub 会发现 25 个 `mcp__zwiki__wiki_*` 工具（在 v0.4 的 21 个基础上新增 `wiki_import_web`、`wiki_import_capabilities`、`wiki_import_docs`、`wiki_import_job`）；经 Hub 调用 `mcp__zwiki__wiki_search` 或 `mcp__zwiki__wiki_import_capabilities` 均返回 Wiki 结果。
 5. 前台在 `config/service.local.json` 配置 `agenthub.base_url=http://127.0.0.1:19261` 与 `agenthub.token=zah-demo-token` 后，`/console` 默认使用「Z-AgentHub 工具」来源。
 
 Hub 返回格式为 `{"ok":true,"result":"<JSON 文本>"}`，zWiki 的 `normalize_mcp_tool_result` 会自动解包内层 JSON，并统一错误结构。完整示例见 `integrations/z-agenthub/README.md`。
