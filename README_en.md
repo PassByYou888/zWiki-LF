@@ -189,6 +189,28 @@ Error codes: `BAD_REQUEST`, `INVALID_ARGUMENT`, `NOT_FOUND`, `CONFLICT`, `FORBID
 - Pascal build dependencies: FPC 3.2.2, Lazarus LCL (three demos), Z core units (`Z.Core` etc., from the local core library, not redistributed).
 - Related projects: zCrawl-LF (service skeleton, Pascal client unit style and demo layout; its crawler output is what the "crawler回传" samples in this wiki imitate), zCaption-LF / zTTS (LingoFuse service patterns); upstream Flask (https://github.com/pallets/flask ) and markdown-it-py (https://github.com/executablebooks/markdown-it-py ). The demo site's people, policies and numbers are fictional.
 
+## Z-Series Tool System and Repository Links
+
+- Base of the tool system: Z-AgentHub (including the Z-AgentHub RAG information support subsystem).
+- Tools that depend on Z-AgentHub: Z-AgentHub RAG, Z-AgentChat, ZSearch Studio, zWiki-LF.
+- Layering: Z-AgentChat is the top-level application; below it sits ZSearch Studio in the middle; the base is Z-AgentHub (with RAG).
+- Retrieval chain: when Z-AgentChat triggers a search, it forwards the request to ZSearch Studio; ZSearch Studio decides by environment whether to search zWiki-LF, and forwards the query to Z-AgentHub RAG at the same time.
+- This repository: This repository is the local knowledge base of the Z-series tool system; it depends on Z-AgentHub (RAG / Weaver) and is searched automatically by ZSearch Studio and Z-AgentChat.
+
+### Other Z-series tool repositories
+
+- Z-Studio Desktop: https://github.com/PassByYou888/Z-Studio
+- Z-AgentHub (with RAG): https://github.com/PassByYou888/Z-AgentHub
+- Z-AgentChat: https://github.com/PassByYou888/Z-AgentChat
+- ZSearch Studio: https://github.com/PassByYou888/ZSearch-Studio
+- Z-MediaStudio: https://github.com/PassByYou888/Z-MediaStudio
+- Z.ImLang Studio: https://github.com/PassByYou888/Z-ImLang
+- zCaption Studio (zCaption-LF): https://github.com/PassByYou888/zCaption-LF
+- zFileTunnel-LF: https://github.com/PassByYou888/zFileTunnel-LF
+- Z-Snap: https://github.com/PassByYou888/Z-Snap
+- zSDCPP-LF (zSDStudio): https://github.com/PassByYou888/zSDCPP-LF
+- zShell (remote execution studio): https://github.com/PassByYou888/zShell
+
 ## Technology systems
 
 - **S07 Cross-language RPC and distributed systems** — LingoFuse service (App `Wiki`, endpoint `ipc:wiki`), JSON envelope v1 protocol, 24 APIs, 7-unit Pascal client + 2 LingoFuse binding units, `TWIKIServiceManager` auto-start and attach management.

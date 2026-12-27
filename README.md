@@ -211,6 +211,28 @@ LingoFuse 调用：`app=Wiki`，端点 `ipc:wiki`，参数为 JSON 对象；响�
 - Pascal 编译依赖：FPC 3.2.2、Lazarus LCL（三个 Demo）、Z 核心单元（`Z.Core` 等，来自本机核心库，不随仓库分发）。
 - 参考项目：zCrawl-LF（服务骨架、Pascal 客户端单元风格与 Demo 布局；本项目的「爬虫回传示例」即对应 zCrawl-LF 的爬虫输出）、zCaption-LF / zTTS（LingoFuse 服务化范式）；上游 Flask（https://github.com/pallets/flask ）、markdown-it-py（https://github.com/executablebooks/markdown-it-py ）。演示站点人物、制度与数值均为虚构内容。
 
+## Z 系工具体系与仓库互链
+
+- 工具体系底座：Z-AgentHub（含 Z-AgentHub RAG 信息支持子系统）。
+- 依赖 Z-AgentHub 的工具：Z-AgentHub RAG、Z-AgentChat、ZSearch Studio、zWiki-LF。
+- 层级关系：Z-AgentChat 是最高层应用；其下为中间层 ZSearch Studio；底座为 Z-AgentHub（含 RAG）。
+- 检索链路：Z-AgentChat 触发搜索时，把搜索请求转给 ZSearch Studio；ZSearch Studio 按当前环境决定是否检索 zWiki-LF，并同时把查询转给 Z-AgentHub RAG。
+- 本仓库定位：本仓库是 Z 系工具体系的本地知识库；依赖 Z-AgentHub（RAG / Weaver），被 ZSearch Studio 与 Z-AgentChat 自动检索。
+
+### 其他 Z 系工具仓库
+
+- Z-Studio Desktop：https://github.com/PassByYou888/Z-Studio
+- Z-AgentHub（含 RAG）：https://github.com/PassByYou888/Z-AgentHub
+- Z-AgentChat：https://github.com/PassByYou888/Z-AgentChat
+- ZSearch Studio：https://github.com/PassByYou888/ZSearch-Studio
+- Z-MediaStudio：https://github.com/PassByYou888/Z-MediaStudio
+- Z.ImLang Studio：https://github.com/PassByYou888/Z-ImLang
+- zCaption Studio（zCaption-LF）：https://github.com/PassByYou888/zCaption-LF
+- zFileTunnel-LF：https://github.com/PassByYou888/zFileTunnel-LF
+- Z-Snap：https://github.com/PassByYou888/Z-Snap
+- zSDCPP-LF（zSDStudio）：https://github.com/PassByYou888/zSDCPP-LF
+- zShell（远程执行工作室）：https://github.com/PassByYou888/zShell
+
 ## 技术体系构成
 
 - **S07 跨语言 RPC 与分布式系统** — LingoFuse 服务（App `Wiki`，端点 `ipc:wiki`）、JSON envelope v1 协议、24 个 API、Pascal 客户端 7 单元 + 2 个 LingoFuse 绑定单元、`TWIKIServiceManager` 自动拉起与附着管理。
