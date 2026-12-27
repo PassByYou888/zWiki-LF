@@ -19,6 +19,7 @@ from markdown_it import MarkdownIt
 from .highlight import highlight_code
 
 _WIKILINK_RE = re.compile(r"\[\[([^\[\]\|\n]{1,160})(?:\|([^\[\]\n]{1,160}))?\]\]")
+_MEDIA_RE = re.compile(r"!(video|audio)\[([^\]\n]*)\]\(([^)\n]+)\)")
 _TAG_RE = re.compile(r"<[^>]+>")
 
 
@@ -64,7 +65,8 @@ def extract_wikilinks(text: str):
 
 def strip_markdown(text: str, limit: int = 160) -> str:
     """Plain-text excerpt for search results and meta descriptions."""
-    s = _WIKILINK_RE.sub(lambda m: (m.group(2) or m.group(1)), text or "")
+    s = _MEDIA_RE.sub(lambda m: (m.group(2) or ""), text or "")
+    s = _WIKILINK_RE.sub(lambda m: (m.group(2) or m.group(1)), s)
     s = _TAG_RE.sub(" ", _MD.render(s))
     s = html.unescape(s)
     s = re.sub(r"\s+", " ", s).strip()
@@ -79,7 +81,35 @@ def render_markdown(text: str, resolver: Optional[Callable[[str], Optional[str]]
     *resolver* receives a link target title and returns the existing slug or
     ``None`` when the page does not exist yet.
     """
-    raw = _MD.render(text or "")
+    # Media embeds: !video[title](url) / !audio[title](url) become native HTML5
+    # players (raw HTML stays disabled for everything else).
+    placeholders = {}
+
+    def _stash_media(m: re.Match) -> str:
+        kind = m.group(1)
+        label = (m.group(2) or "").strip()
+        src = (m.group(3) or "").strip()
+        if not (src.startswith("/") or src.startswith("http://") or src.startswith("https://")):
+            return m.group(0)
+        token = "ZWIKILIBMEDIA%dTOKEN" % len(placeholders)
+        if kind == "video":
+            player = ('<video class="md-video-player" controls playsinline preload="metadata" '
+                      'src="%s" title="%s"></video>') % (
+                          html.escape(src, quote=True), html.escape(label, quote=True))
+            cap = label or "视频"
+        else:
+            player = ('<audio class="md-audio-player" controls preload="metadata" '
+                      'src="%s" title="%s"></audio>') % (
+                          html.escape(src, quote=True), html.escape(label, quote=True))
+            cap = label or "音频"
+        caption = ("<figcaption>%s</figcaption>" % html.escape(cap)) if cap else ""
+        placeholders[token] = '<figure class="md-media md-%s">%s%s</figure>' % (kind, player, caption)
+        return "\n\n" + token + "\n\n"
+
+    pre = _MEDIA_RE.sub(_stash_media, text or "")
+    raw = _MD.render(pre)
+    for token, snippet in placeholders.items():
+        raw = raw.replace("<p>" + token + "</p>", snippet)
 
     def _link(m: re.Match) -> str:
         target = (m.group(1) or "").strip()

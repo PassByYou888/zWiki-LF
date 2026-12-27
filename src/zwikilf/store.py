@@ -124,6 +124,46 @@ CREATE TABLE IF NOT EXISTS import_jobs (
     finished_at TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_import_jobs_status ON import_jobs(status, id DESC);
+CREATE TABLE IF NOT EXISTS library_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sha256 TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL DEFAULT 'other',
+    title TEXT NOT NULL DEFAULT '',
+    filename TEXT NOT NULL DEFAULT '',
+    ext TEXT NOT NULL DEFAULT '',
+    mime TEXT NOT NULL DEFAULT 'application/octet-stream',
+    size INTEGER NOT NULL DEFAULT 0,
+    summary TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'media',
+    tags TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'web',
+    page_slug TEXT NOT NULL DEFAULT '',
+    origin TEXT NOT NULL DEFAULT '',
+    original_mode TEXT NOT NULL DEFAULT 'archive',
+    meta_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_library_kind ON library_items(kind, id DESC);
+CREATE INDEX IF NOT EXISTS idx_library_created ON library_items(id DESC);
+CREATE INDEX IF NOT EXISTS idx_library_page ON library_items(page_slug);
+"""
+
+LIBRARY_FTS_SCHEMA = """
+CREATE VIRTUAL TABLE IF NOT EXISTS library_fts USING fts5(
+    title, summary, filename, tags, content='library_items', content_rowid='id', tokenize='trigram');
+CREATE TRIGGER IF NOT EXISTS library_fts_ai AFTER INSERT ON library_items BEGIN
+    INSERT INTO library_fts(rowid, title, summary, filename, tags)
+    VALUES (new.id, new.title, new.summary, new.filename, new.tags); END;
+CREATE TRIGGER IF NOT EXISTS library_fts_ad AFTER DELETE ON library_items BEGIN
+    INSERT INTO library_fts(library_fts, rowid, title, summary, filename, tags)
+    VALUES ('delete', old.id, old.title, old.summary, old.filename, old.tags); END;
+CREATE TRIGGER IF NOT EXISTS library_fts_au AFTER UPDATE ON library_items BEGIN
+    INSERT INTO library_fts(library_fts, rowid, title, summary, filename, tags)
+    VALUES ('delete', old.id, old.title, old.summary, old.filename, old.tags);
+    INSERT INTO library_fts(rowid, title, summary, filename, tags)
+    VALUES (new.id, new.title, new.summary, new.filename, new.tags); END;
 """
 
 
@@ -133,6 +173,7 @@ class WikiStore:
         os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
         self._lock = threading.RLock()
         self.fts_enabled = False
+        self.library_fts_enabled = False
         self.init_schema()
 
     def conn(self) -> sqlite3.Connection:
@@ -160,6 +201,7 @@ class WikiStore:
                 except Exception:  # noqa: BLE001
                     pass
                 self._init_fts(c)
+                self._init_library_fts(c)
                 c.commit()
             finally:
                 c.close()
@@ -191,6 +233,21 @@ class WikiStore:
             self.fts_enabled = True
         except Exception:  # noqa: BLE001 - SQLite build may lack FTS5/trigram
             self.fts_enabled = False
+
+    def _init_library_fts(self, c: sqlite3.Connection) -> None:
+        """Trigram FTS index for the media/file library metadata (best effort)."""
+        if not self.fts_enabled:
+            self.library_fts_enabled = False
+            return
+        try:
+            c.executescript(LIBRARY_FTS_SCHEMA)
+            n_items = c.execute("SELECT COUNT(*) FROM library_items").fetchone()[0]
+            n_fts = c.execute("SELECT COUNT(*) FROM library_fts").fetchone()[0]
+            if int(n_items) != int(n_fts):
+                c.execute("INSERT INTO library_fts(library_fts) VALUES('rebuild')")
+            self.library_fts_enabled = True
+        except Exception:  # noqa: BLE001 - degrade to LIKE search
+            self.library_fts_enabled = False
 
     # ------------------------------------------------------------- helpers
     @staticmethod

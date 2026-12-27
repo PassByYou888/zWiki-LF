@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 SERVICE_APP_NAME = "Wiki"
 SERVICE_DESCRIPTION = "zWiki-LF wiki system (web UI + revisions + external submission queue)"
 DEFAULT_ENDPOINT = "ipc:wiki"
-DEFAULT_VERSION = "0.9.0"
+DEFAULT_VERSION = "0.10.0"
 SERVICE_NAME = "zWiki-LF"
 
 API_INFO = "wiki.info"
@@ -96,6 +96,19 @@ DEFAULT_CONVERT = {
     "roots": [],
 }
 
+# Media & file library (images, arbitrary videos, documents stored as whole files).
+# Storage = SQLite/ZDB2-style metadata + SHA-256 content-addressed blobs under data_dir/library.
+DEFAULT_LIBRARY = {
+    # Maximum size of a single uploaded/archived file (MB). Applies to video too.
+    "max_file_mb": 2048,
+    # Maximum number of files in one upload / submit call.
+    "max_batch": 100,
+    # Streaming copy buffer when writing blobs / serving Range responses (KB).
+    "chunk_kb": 1024,
+    # When split mode converts documents, max document size handled by the importer (MB).
+    "split_max_mb": 64,
+}
+
 DEFAULT_RAG = {
     # Empty base_url = standalone Wiki (no RAG required). When set, e.g.
     # "http://127.0.0.1:19200", the Wiki can cooperate with Z-AgentHub RAG/Weaver.
@@ -146,6 +159,8 @@ def default_config() -> Dict[str, Any]:
         "agenthub": dict(DEFAULT_AGENTHUB),
         # Document conversion / bulk import settings
         "convert": dict(DEFAULT_CONVERT),
+        # Media & file library settings (whole-file archive + split-to-wiki)
+        "library": dict(DEFAULT_LIBRARY),
     }
 
 
@@ -259,6 +274,42 @@ def agenthub_settings(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "base_url": str(merged.get("base_url") or "").strip().rstrip("/"),
         "token": resolve_token(merged.get("token")),
         "timeout_s": timeout,
+    }
+
+
+def library_settings(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize the ``library`` section (media & file library)."""
+    raw = cfg.get("library") if isinstance(cfg, dict) else None
+    section: Dict[str, Any] = raw if isinstance(raw, dict) else {}
+    merged = dict(DEFAULT_LIBRARY)
+    merged.update(section)
+    try:
+        max_mb = float(merged.get("max_file_mb") or DEFAULT_LIBRARY["max_file_mb"])
+    except (TypeError, ValueError):
+        max_mb = float(DEFAULT_LIBRARY["max_file_mb"])
+    max_mb = max(1.0, min(max_mb, 65536.0))
+    try:
+        max_batch = int(merged.get("max_batch") or DEFAULT_LIBRARY["max_batch"])
+    except (TypeError, ValueError):
+        max_batch = int(DEFAULT_LIBRARY["max_batch"])
+    max_batch = max(1, min(max_batch, 2000))
+    try:
+        chunk_kb = int(merged.get("chunk_kb") or DEFAULT_LIBRARY["chunk_kb"])
+    except (TypeError, ValueError):
+        chunk_kb = int(DEFAULT_LIBRARY["chunk_kb"])
+    chunk_kb = max(4, min(chunk_kb, 8192))
+    try:
+        split_max_mb = float(merged.get("split_max_mb") or DEFAULT_LIBRARY["split_max_mb"])
+    except (TypeError, ValueError):
+        split_max_mb = float(DEFAULT_LIBRARY["split_max_mb"])
+    split_max_mb = max(1.0, min(split_max_mb, 2048.0))
+    return {
+        "max_file_mb": max_mb,
+        "max_file_bytes": int(max_mb * 1024 * 1024),
+        "max_batch": max_batch,
+        "chunk_bytes": int(chunk_kb * 1024),
+        "split_max_mb": split_max_mb,
+        "split_max_bytes": int(split_max_mb * 1024 * 1024),
     }
 
 

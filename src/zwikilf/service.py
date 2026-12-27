@@ -26,6 +26,7 @@ from .demo_data_en import (
 )
 from .agenthub_mcp import AgentHubMCPClient, AgentHubMCPError
 from .docimport import DocImportManager
+from .library import LibraryManager
 from .markdown_view import extract_wikilinks, slugify, strip_markdown
 from .ragbridge import RagBridge, RagBridgeError
 from .proto import (
@@ -42,7 +43,7 @@ from .store import WikiStore
 MAX_TITLE = 300
 MAX_CONTENT = 512 * 1024
 MAX_SUBMISSION_CONTENT = 256 * 1024
-DEFAULT_CATEGORIES = ("general", "web", "pascal", "lingofuse", "python", "ai", "devops", "code", "docs", "research")
+DEFAULT_CATEGORIES = ("general", "media", "web", "pascal", "lingofuse", "python", "ai", "devops", "code", "docs", "research")
 
 
 def now_iso() -> str:
@@ -76,6 +77,8 @@ class WikiService:
         self._hub_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
         # Document conversion / one-click import center.
         self.docs = DocImportManager(self)
+        # Media & whole-file library (images, arbitrary videos, archive vs split).
+        self.library = LibraryManager(self, cfg)
         # Web page mirror / crawler import into the wiki (assets + localized HTML + Markdown page).
         from .webimport import WebImportManager
         self.webimport = WebImportManager(self, cfg)
@@ -274,6 +277,7 @@ class WikiService:
         cats = self.store.query(
             "SELECT category, COUNT(*) AS n FROM pages GROUP BY category ORDER BY n DESC")
         docs = self.docs.stats()
+        lib = self.library.stats()
         return {
             "pages": int(p["n"]),
             "revisions": int(r["n"]),
@@ -285,6 +289,11 @@ class WikiService:
             "documents": docs.get("sources", 0),
             "documents_imported": docs.get("imported_pages", 0),
             "import_jobs_active": docs.get("active_jobs", 0),
+            "library_items": lib.get("items", 0),
+            "library_images": lib.get("images", 0),
+            "library_videos": lib.get("videos", 0),
+            "library_bytes": lib.get("total_bytes", 0),
+            "library_bytes_human": lib.get("total_bytes_human", "0 B"),
             "search_engine": "fts5-trigram" if self.store.fts_enabled else "like",
             "version": __version__,
         }
@@ -351,6 +360,9 @@ class WikiService:
             "pending": st["pending"],
             "documents": st["documents"],
             "documents_imported": st["documents_imported"],
+            "library_items": st["library_items"],
+            "library_videos": st["library_videos"],
+            "library_api": "/api/library?q={query}&limit=20",
             "search_engine": st["search_engine"],
             "wiki_role": "knowledge_source",
             "search_api": "/api/search?q={query}&limit=10",
@@ -709,8 +721,21 @@ class WikiService:
                 "updated_at": r["updated_at"], "current_rev": r["current_rev"],
                 "source": "zWiki-LF",
             })
+        # Merge media/file library hits with page hits.  Reserve a few slots so
+        # an uploaded video / image is discoverable from the same search box.
+        file_cap = max(1, min(max(limit // 3, 1), 20))
+        file_results: List[Dict[str, Any]] = []
+        try:
+            file_results = self.library.search(q, limit=file_cap)
+        except Exception:  # noqa: BLE001 - library search must never break page search
+            file_results = []
+        if file_results:
+            keep = max(0, limit - len(file_results))
+            results = results[:keep] + file_results
         return {"query": q, "results": results, "total": len(results),
-                "mode": mode, "source": "zWiki-LF"}
+                "mode": mode, "source": "zWiki-LF",
+                "page_hits": len(results) - len(file_results),
+                "file_hits": len(file_results)}
 
     # --------------------------------------------------------- submissions
     def submit(self, title: str, content: str, source: str = "lingofuse", author: str = "",
