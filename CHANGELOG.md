@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.10.0 — 2026-12-27
+
+Image/video media and whole-file library: upload any file, explicitly choose "archive whole file" or "split into wiki knowledge", search/browse/play/download on phone and desktop, stored with SQLite metadata + FTS5 + SHA-256 content-addressed blobs (Z-series object-store ideas), plus 5 new MCP tools and CLI `library`.
+
+### Added
+
+- `src/zwikilf/library.py` — media & file library core: `submit_paths` / `submit_uploads` (multipart uploads), two modes `archive` (immutable whole file) and `split` (image/video/audio → playable/embeddable wiki page; documents, text, configs and 424 source formats → existing conversion/splitting/highlighting pipeline), SHA-256 dedupe, atomic blob writes (`data_dir/library/blobs/<sha[:2]>/<sha[2:4]>/<sha>`), ranged streaming reads, `split_archived_item`, `list_items`/`get_item`/`stats`/`capabilities`, idempotent media page creation, `sync_document_links` backfilling `page_slug` for split documents.
+- SQLite schema: `library_items` metadata table and `library_fts` FTS5 trigram index; config `library` defaults (`max_file_mb=2048`, `max_batch=100`, `chunk_kb=1024`, `split_max_mb=64`).
+- Web UI `/library` and `/library/item/<id>`: upload form with mode/kind selector, drag-and-drop file input, batch upload, type/keyword filters, responsive media grid, image lightbox, native `<video>`/`<audio>` players, file metadata and download, "split archived item" action, bilingual (zh/CN + EN), light/dark themes, mobile 390px layout; library item count on the home stats strip.
+- Editor media picker (toolbar "媒体库"): lists library items, inserts `![title](/media/library/<sha>)`, `!video[...]`, `!audio[...]`; Markdown renderer supports video/audio embeds and validates media URLs; global `/search` mixes wiki pages and library items.
+- HTTP routes: `GET /library`, `POST /library/upload`, `GET /library/item/<id>`, `POST /library/item/<id>/split`; APIs `GET /api/library/capabilities`, `GET /api/library`, `GET /api/library/<id-or-sha>`, `POST /api/library/upload` (multipart or JSON paths), `POST /api/library/submit`, `POST /api/library/<id>/split`; media `GET|HEAD /media/library/<sha>` (inline / Range 206 / `?download=1` attachment, SVG served with CSP sandbox).
+- MCP tools (5 new; **30 tools total**, 18 read-only + 12 write): `wiki_library_capabilities`, `wiki_library_list`, `wiki_library_get`, `wiki_library_submit` (`paths`/`path`, `mode=archive|split`, title/summary/tags/category/author/recursive/max_files/wait_seconds), `wiki_library_split` (`id` or sha). README/metadata localized for zh/en.
+- CLI `wiki_cli.py library list|get|submit|split|capabilities|stats` with `--mode archive|split`, `--kind`, `--category`, `--title`, `--summary`, `--tags`, `--author`, `--limit`, `--timeout`, `--json`.
+- `tests/test_library.py` — 12 unittest cases (archive dedupe/stats, video Range/HEAD/download/416, SVG CSP, video split page, document/source split, oversized/unsupported split, re-split archived item, list search + bilingual UI, web form upload, Markdown media embed + editor, path API/MCP tools, CLI library).
+- `docs/screenshots/v10/` — 25 real Edge screenshots + `browser_report.json` (desktop 1440px and mobile 390×844, zh/en/dark).
+
+### Changed
+
+- Version 0.10.0 in `src/zwikilf/__init__.py`, `src/zwikilf/config.py`, `config/service.json` and `installer/build_installer.ps1`.
+- `wiki_lf_service.py --selftest` expects 30 tools and adds 6 media-library checks; selftest isolates `rag`/`agenthub` config so an offline Hub cannot fail the run.
+- Home page, nav, search results, editor toolbar, i18n dictionaries (`MESSAGES["en"].update` for server-rendered English) and CSS updated for the media library; mobile 6-cell stat strip keeps the last row balanced.
+- Web header, README, README_en, llms.txt, MCP/API docs and verification notes updated to 30 MCP tools and v0.10 features.
+
 ## v0.9.0 — 2026-12-27
 
 One-click whole-directory import, a 424-format catalog (Office, ebooks, text, data/config, web and 284 source-code suffixes across 110 languages), guaranteed syntax highlighting for every imported source file, oversized-file splitting, import preview, and three new MCP import tools.

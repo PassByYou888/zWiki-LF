@@ -2,7 +2,7 @@
 
 本目录给出把 zWiki-LF 的 **后台 MCP 服务** 注册到 Z-AgentHub 的最小配置与验证方式。zWiki-LF 自带原生 MCP（HTTP + stdio），不依赖第三方 MCP SDK；Z-AgentHub 只需在 `sources.mcp_servers` 登记即可看到 `mcp__zwiki__*` 工具。
 
-> Z-AgentHub 是独立仓库，不随 zWiki-LF 打包；这里只提供配置与操作说明。完整协议与 21 个工具说明见 [docs/MCP_API.md](../../docs/MCP_API.md)。
+> Z-AgentHub 是独立仓库，不随 zWiki-LF 打包；这里只提供配置与操作说明。完整协议与 30 个工具说明见 [docs/MCP_API.md](../../docs/MCP_API.md)。
 
 ## 两条链路
 
@@ -62,7 +62,7 @@ $h = @{ Authorization = 'Bearer zah-demo-token' }
   Where-Object { $_.name -like 'mcp__zwiki__*' } | Select-Object -ExpandProperty name
 ```
 
-应看到 21 个工具：`mcp__zwiki__wiki_status`、`wiki_list_pages`、`wiki_get_page`、`wiki_search`、`wiki_history`、`wiki_diff`、`wiki_recent`、`wiki_submissions`、`wiki_submission`、`wiki_demo_status`、`wiki_save_page`、`wiki_delete_page`、`wiki_revert_page`、`wiki_submit`、`wiki_ingest`、`wiki_review`、`wiki_demo_load`、`wiki_rag_status`、`wiki_rag_sync`、`wiki_rag_search`、`wiki_rag_ask`。
+应看到 30 个工具：`mcp__zwiki__wiki_status`、`wiki_list_pages`、`wiki_get_page`、`wiki_search`、`wiki_history`、`wiki_diff`、`wiki_recent`、`wiki_submissions`、`wiki_submission`、`wiki_demo_status`、`wiki_rag_status`、`wiki_rag_search`、`wiki_rag_ask`、`wiki_import_capabilities`、`wiki_import_docs`、`wiki_import_job`、`wiki_import_web`、`wiki_save_page`、`wiki_delete_page`、`wiki_revert_page`、`wiki_submit`、`wiki_ingest`、`wiki_review`、`wiki_demo_load`、`wiki_rag_sync`、`wiki_library_capabilities`、`wiki_library_list`、`wiki_library_get`、`wiki_library_submit`、`wiki_library_split`。
 
 6. 经 Hub 的 `/mcp` 调用示例：
 

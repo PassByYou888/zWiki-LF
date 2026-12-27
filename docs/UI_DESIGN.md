@@ -49,7 +49,14 @@
   - R-504：截图流程中工具栏测试产生的草稿残留到深色截图 → 增加「草稿横幅出现→丢弃草稿」断言后再拍深色主题。
 - 结论：**PASS**。
 
-## 7. v0.4 视觉验收记录（保留）
+## 7. v0.10 媒体与文件库视觉验收（2026-12-27）
+
+- 评审对象：`docs/screenshots/v10/` 25 张真实 Edge 截图 + `browser_report.json`；覆盖 `/library` 上传区、媒体网格（中/英/深色）、条目详情（视频/图片/归档压缩包）、搜索混排、视频/文档拆分页面、编辑器媒体选择器与插入效果，桌面 1440px 与手机 390×844@2x 两套。
+- 客观门禁：selftest 120/120；unittest 24/24；CDP 23 个检查点全部 `overflow:false`；视频 `readyState=4` 可播放；媒体选择器插入脚本成功；无 JS 异常；英文页面服务端直出英文（`translate('en','媒体与文件库') == 'Media & File Library'`）。
+- 已闭环问题：R-1001 统计条 `libstats.items` 方法冲突 → 改下标访问；R-1002 英文翻译块误放 `JS_MESSAGES` → 并入服务端 `MESSAGES["en"]`；R-1003 手机 6 格统计条第 5 格留空 → `nth-child(5){grid-column:span 2}`。
+- 结论：**PASS**。
+
+## 8. v0.4 视觉验收记录（保留）
 
 - 评审对象：`screenshots/web/` 下 11 张 v0.4 截图 + `docs/DESIGN.md` + 实测结果。
 - 客观门禁：selftest 102/102；真实 e2e 35/35；截图桌面 1440 与手机 390 全部 `overflow=False`。

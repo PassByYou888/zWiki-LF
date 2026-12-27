@@ -1,12 +1,21 @@
 # zWiki-LF
 
-**A wiki information system for the Z-series and the Pascal ecosystem (server + phone-friendly): edit pages in the browser and get a diffable revision on every save; the import center ingests a whole directory in one click across 424 formats (Office, ebooks, text, data/config, web and 284 source-code suffixes) with syntax highlighting for every imported source file; the backend server exposes native MCP (Streamable HTTP + stdio, 25 tools) and the front-end console/submit pages can call MCP through Z-AgentHub; external tool streams (crawlers, remote scripts, other LingoFuse services, Pascal clients) submit items over LingoFuse / HTTP / MCP into a review queue where a human approves or rejects them. A built-in Chinese demo dataset lets you see a full wiki in one click.**
+**A wiki information system for the Z-series and the Pascal ecosystem (server + phone-friendly): edit pages in the browser and get a diffable revision on every save; the import center ingests a whole directory in one click across 424 formats (Office, ebooks, text, data/config, web and 284 source-code suffixes) with syntax highlighting for every imported source file; the media & file library accepts any image, video or whole file and asks you to pick "archive as-is" or "split into wiki knowledge"; the backend server exposes native MCP (Streamable HTTP + stdio, 30 tools) and the front-end console/submit pages can call MCP through Z-AgentHub; external tool streams (crawlers, remote scripts, other LingoFuse services, Pascal clients) submit items over LingoFuse / HTTP / MCP into a review queue where a human approves or rejects them. A built-in Chinese demo dataset lets you see a full wiki in one click.**
 
-zWiki-LF is a standalone repository in the z series. The server is a long-running Python process (App `Wiki`, endpoint `ipc:wiki`) with an embedded Flask web UI and an SQLite store. It listens on `0.0.0.0:8790` by default: open `http://127.0.0.1:8790/` on this machine, or `http://<LAN-IP>:8790/` from a phone on the same Wi-Fi to browse and search. It exposes 24 LingoFuse APIs, 25 MCP tools (`POST /mcp` and `python wiki_mcp.py --stdio`) plus a set of HTTP JSON APIs: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`, `wiki.history`, `wiki.diff`, `wiki.stats`, `wiki.recent`, `wiki.demo`, `wiki.rag_status`, `wiki.rag_sync`, `wiki.rag_search`, `wiki.rag_ask`.
+zWiki-LF is a standalone repository in the z series. The server is a long-running Python process (App `Wiki`, endpoint `ipc:wiki`) with an embedded Flask web UI and an SQLite store. It listens on `0.0.0.0:8790` by default: open `http://127.0.0.1:8790/` on this machine, or `http://<LAN-IP>:8790/` from a phone on the same Wi-Fi to browse, search, play media and download files. It exposes 24 LingoFuse APIs, 30 MCP tools (`POST /mcp` and `python wiki_mcp.py --stdio`) plus a set of HTTP JSON APIs: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`, `wiki.history`, `wiki.diff`, `wiki.stats`, `wiki.recent`, `wiki.demo`, `wiki.rag_status`, `wiki.rag_sync`, `wiki.rag_search`, `wiki.rag_ask`.
 
 The content editing system has three layers: **pages** (title, slug, Markdown body, summary, category, tags, protection flag), **revisions** (every save appends `rN`; history list, unified diff between any two revisions, revert as a new revision) and the **review queue** (external submissions enter as `pending`; approval creates a page or appends/replaces into an existing page per `attach_mode`; rejection only closes the row). Every write is recorded in the activity stream, visible on the web "recent changes" page, through `wiki.recent` and in the Pascal review workbench.
 
-The protocol is language-neutral: the server returns a uniform JSON envelope; the Pascal client consists of 7 `Wiki.*.pas` units and ships with 3 real Lazarus/LCL GUI demos: 1710 desktop studio, 1711 external submission desk and 1712 review workbench. Adding C++, Go, Rust, C# and other languages later only requires implementing the same JSON envelope.
+## New in v0.10: media (image / video) & whole-file library
+
+- **Upload any media or file**: new `/library` page and API accept images, video, audio, PDF, Office documents, archives, source code and any other file (default 2 GB per file, 100 per batch). Content is stored immutably by SHA-256 content address, deduplicated automatically, and described with title, summary, category, tags, author and source.
+- **Explicit two-mode upload**: **archive** keeps the original bytes in the Wiki server file library with original filename, size, MIME and download link; **split** turns image/video/audio into a playable, embeddable Wiki page (idempotent re-split, no duplicate revisions) and sends documents, text, configs and 424 source formats through the existing conversion, splitting and syntax-highlighting pipeline to produce searchable Wiki pages. An archived item can be split into pages at any time later.
+- **Phone and desktop**: library list, type/keyword filters, detail page, native `<video>`/`<audio>` players, image lightbox and attachment download work at 1440px desktop and 390px phone; video supports HTTP Range 206 seeking and HEAD so mobile browsers can stream directly.
+- **Z-series-inspired internal storage**: SQLite metadata table `library_items` + FTS5 trigram index `library_fts` + content-addressed blob directory `data/library/blobs/<sha[:2]>/<sha[2:4]>/<sha>`, atomic write via temp file and rename, streaming ranged reads — aligned with the immutable object and index separation ideas in the Z-series knowledge base `ObjectData` and `Z.ZDB2.DataSet.SQL` notes.
+- **Global search and editor integration**: `/search` mixes wiki pages with library items; the editor toolbar adds a "Media library" picker that inserts `![title](/media/library/<sha>)`, `!video[title](/media/library/<sha>)` or `!audio[title](/media/library/<sha>)`; the renderer supports video/audio/image embeds with URL whitelist validation.
+- **MCP / CLI parity**: five new MCP tools — `wiki_library_capabilities`, `wiki_library_list`, `wiki_library_get`, `wiki_library_submit`, `wiki_library_split` (30 tools in total: 18 read-only + 12 write) — let external agents submit local paths, choose archive/split or split an archived item; CLI adds `wiki_cli.py library list|get|submit|split|capabilities|stats`.
+- **Tests**: new `tests/test_library.py` (12 unittest cases), full unittest run **24 tests OK**, `--selftest` **120/120 PASS**; real Edge CDP checks at 1440×1050 desktop and 390×844@2x phone passed 23 checkpoints with zero horizontal overflow, video `readyState=4`, and editor media picker inserting `!video[]`; 25 real screenshots in `docs/screenshots/v10/`.
+- **Installer**: `zWiki-LF-Setup-0.10.0.exe` and `zWiki-LF-Portable-0.10.0.zip`.
 
 ## New in v0.9: one-click directory import, 424 formats and syntax highlighting for every language
 
@@ -93,10 +102,13 @@ zWiki-LF and Z-AgentHub's RAG subsystem are two services that **run independentl
 
 ## Verification results for this version
 
-All numbers below come from real runs on a single Windows x64 machine on 2026-12-26:
+All numbers below come from real runs on a single Windows x64 machine on 2026-12-27:
 
-- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=114/114`: v0.5 adds 12 online-editor checks on top of the previous 102 (workbench structure, matching `base_rev` save, saved notice clears draft, stale `base_rev` returns 409 without writing, force overwrite, new page, duplicate-title conflict, service-layer conflict, missing title 400, preview table).
-- Edge CDP real browser checks (v0.5) → `EDITOR UI CHECKS passed=46/46`: toolbar bold + live preview refresh, dark theme, mobile edit/preview tabs, fixed save bar, draft auto-save/restore/discard, mobile save persistence and draft cleanup, stale save reaching the 409 conflict page and force overwrite, mobile `/new` creation; all 9 v0.5 screenshots at 1440px desktop and 390×844 @2x phone report `overflow=False` and zero JS errors.
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=120/120` (v0.10 adds 6 media-library checks: capabilities, archive, video Range/HEAD, split page, mixed search, MCP tools).
+- `python -m unittest discover -s tests -p 'test_*.py'` → `Ran 24 tests ... OK` (includes the 12 v0.10 `tests/test_library.py` cases: archive dedupe/stats, video Range/HEAD/download/416, SVG CSP, video split page, document/source split, oversized/unsupported split, re-split, bilingual UI, web form upload, Markdown media embeds + editor, path API/MCP tools, CLI).
+- Real Edge CDP acceptance (v0.10): 23 checkpoints across the demo service at 1440px desktop and 390×844@2x phone, all zero horizontal overflow; video `readyState=4, duration=10.026667, controls=true`; media picker listed 6 items and inserted `!video[产品演示视频](/media/library/<sha>)`; 25 real screenshots in `docs/screenshots/v10/`.
+- v0.9 records kept: `--selftest` 114/114, `tests/test_formats_highlight_import.py` 7/7, `tests/test_webimport.py` 5/5, 424-format coverage and 17 v0.9 screenshots.
+- v0.5 Edge CDP record kept: `EDITOR UI CHECKS passed=46/46`.
 - v0.4 records kept: `--selftest` 102/102; real two-service e2e `scripts\test_mcp_agenthub.py` 35/35 (MCP HTTP/stdio protocol, auth and error codes, 21 tools, `/api/mcp/*` and `/api/agenthub/*`, `/console` and `/submit`, Hub envelope handling); LingoFuse smoke stays 21/21; 11 v0.4 screenshots (console light/dark via Hub, local call, error state, filled submit page, home, review queue/detail, phone console/submit/home).
 - v0.3 records kept: `--selftest` 54/54, `lf_client_smoke.py` 21/21, `scripts\demo_rag_cooperation.py` 10/10 (see v0.3 section and `docs\INTEGRATION_RAG.md`).
 - `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21` (v0.2's 19 checks + `wiki.rag_status` standalone detection + `wiki.rag_search` returning `INVALID_ARGUMENT` when RAG is not configured; v0.3 leaves old API behaviour unchanged and the Pascal protocol compatible).
@@ -115,6 +127,8 @@ All numbers below come from real runs on a single Windows x64 machine on 2026-12
 - Pascal builds need Lazarus 2.x (FPC 3.2.2) and the Z core units (`Z.Core` etc., copied from the local core library into `demos\pascal\Temp\zcore` at build time, not redistributed).
 
 ## Quick start
+
+**Fastest Windows path (no Python needed)**: run `zWiki-LF-Setup-0.10.0.exe` (bilingual installer prompts), open "zWiki 控制中心", wait for the model download and click start; on first start the Chinese and English demo datasets are already loaded. From the control center you can open zWiki Studio, the Wiki home/editor, submitter/review and MCP config, and switch 中文 / EN. See `docs/INSTALLER.md`. Or unzip `zWiki-LF-Portable-0.10.0.zip` and run `zWiki 控制中心.exe`.
 
 1. **Install Python dependencies**:
    ```powershell
@@ -262,7 +276,21 @@ This is a hypothetical estimate, not an actual expense; the code was not necessa
 
 ## Demos and real screenshots
 
-Screenshots are in three groups: Lazarus/FPC GUI demos, desktop web UI (v0.2 demo data), and phone web UI (390×844 @2x, CDP device emulation); all are original PNG captures of real running views.
+Screenshots are in several groups: Lazarus/FPC GUI demos, desktop and phone web UI captures from each version. The 25 real v0.10 media & file library screenshots live in [`docs/screenshots/v10/`](docs/screenshots/v10/) — library and upload panel, media grid (zh/en/dark), video player and item detail, archived zip detail, mixed search, split-generated video/document wiki pages, editor media picker and inserted embed, at 1440px desktop and 390×844 phone. v0.9 import-center screenshots are in [`docs/screenshots/v09/`](docs/screenshots/v09/), v0.7 bilingual UI in [`docs/screenshots/v07/`](docs/screenshots/v07/).
+
+![v0.10 Chinese media and file library](docs/screenshots/v10/library_upload_zh.png)
+
+![v0.10 Chinese media grid](docs/screenshots/v10/library_grid_zh.png)
+
+![v0.10 video detail and player](docs/screenshots/v10/library_item_video_zh.png)
+
+![v0.10 editor media picker](docs/screenshots/v10/editor_media_picker_zh.png)
+
+![v0.10 mobile media grid](docs/screenshots/v10/library_grid_mobile_zh.png)
+
+![v0.10 mobile video playback](docs/screenshots/v10/library_item_mobile_zh.png)
+
+The following are the earlier Lazarus demos and v0.2 demo-data captures (all original PNGs of real running views).
 
 **1710 zWiki Studio** — LCL GUI (`.lfm` + `.pas` pairs): page list with revision numbers and search on the left, Markdown editor, summary and "save as revision (wiki.put)" on the right.
 

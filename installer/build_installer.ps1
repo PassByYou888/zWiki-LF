@@ -31,7 +31,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$version = '0.9.0'
+$version = '0.10.0'
 if (-not $OutputDir) { $OutputDir = Join-Path $repo 'dist' }
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 

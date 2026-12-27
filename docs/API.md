@@ -1,6 +1,6 @@
 # zWiki-LF API Reference
 
-zWiki-LF exposes the same wiki core through three faces: a **LingoFuse service** (App `Wiki`, endpoint `ipc:wiki`), a **local HTTP JSON API** under `/api/`, and a small **HTTP form UI** rendered by Flask. All three share one SQLite database (`pages`, `revisions`, `submissions`, `activity`) and one set of validation rules.
+zWiki-LF exposes the same wiki core through three faces: a **LingoFuse service** (App `Wiki`, endpoint `ipc:wiki`), a **local HTTP JSON API** under `/api/`, and a small **HTTP form UI** rendered by Flask. All three share one SQLite database (`pages`, `revisions`, `submissions`, `activity`, plus the v0.10 media/file library tables `library_items` and `library_fts`) and one set of validation rules.
 
 ## 1. LingoFuse wire protocol
 
@@ -78,15 +78,14 @@ Z-AgentHub RAG collaboration (v0.3, optional — standalone when `rag.base_url` 
 - `wiki.rag_ask` — `{question, top_k?=5}`; calls Z-AgentHub `POST /api/rag/ask` (requires the Hub's chat model) and returns `{answer, citations, hits, ...}`.
 - Errors: not configured / empty query → `INVALID_ARGUMENT`; 401/403 from the Hub → `FORBIDDEN`; unreachable Hub or unexpected upstream error → `INTERNAL`. Wiki writes are never blocked by RAG failures.
 
-## 2.1 MCP API（v0.4）
+## 2.1 MCP API（v0.4，v0.10 更新）
 
 zWiki-LF 同时是标准 MCP 服务器：Streamable HTTP `POST /mcp` 与 stdio `python wiki_mcp.py --stdio`，协议版本 `2025-06-18`。完整说明见 `docs/MCP_API.md`。
 
 - 方法：`initialize`、`notifications/*`（HTTP 202 空响应）、`ping`、`tools/list`、`tools/call`、`resources/list`、`prompts/list`、JSON-RPC 批量请求。
 - 鉴权：`mcp.token` 非空时校验 `Authorization: Bearer <token>` 或 `X-MCP-Token`，失败返回 HTTP 401 + `-32001`；`GET /mcp` 405，`OPTIONS /mcp` 204；请求体超过 `mcp.max_body_bytes`（默认 8 MiB）返回 400。
 - 工具结果：`{content:[{type:"text",text:"<JSON>"}], structuredContent:{ok,data|error}, isError}`；成功 `{"ok":true,"data":...}`，失败 `{"ok":false,"error":{"code","message"}}`；`mcp.allow_writes=false` 时写工具返回 `FORBIDDEN`。
-- 13 个只读工具：`wiki_status`、`wiki_list_pages`、`wiki_get_page`、`wiki_search`、`wiki_history`、`wiki_diff`、`wiki_recent`、`wiki_submissions`、`wiki_submission`、`wiki_demo_status`、`wiki_rag_status`、`wiki_rag_search`、`wiki_rag_ask`。
-- 8 个写工具：`wiki_save_page`、`wiki_delete_page`、`wiki_revert_page`、`wiki_submit`、`wiki_ingest`、`wiki_review`、`wiki_demo_load`、`wiki_rag_sync`。
+- 当前 30 个工具（18 个只读 + 12 个写）：v0.9 的导入工具 `wiki_import_capabilities` / `wiki_import_docs` / `wiki_import_job` / `wiki_import_web`，v0.10 的媒体库工具 `wiki_library_capabilities` / `wiki_library_list` / `wiki_library_get` / `wiki_library_submit` / `wiki_library_split`，以及页面、搜索、修订、提交、审核、演示数据、RAG 等工具（完整清单与示例见 `docs/MCP_API.md`）。
 - 写工具来源记为 `mcp`，受保护页面默认拒绝来自 `mcp` 的写入（与 LingoFuse 来源同等约束）。
 - Z-AgentHub 绑定配置见 `integrations/z-agenthub/z_agenthub.zwiki.json`；前台 `/console` 通过 `/api/mcp/*` 与 `/api/agenthub/*` 代理调用。
 
@@ -117,6 +116,14 @@ zWiki-LF 同时是标准 MCP 服务器：Streamable HTTP `POST /mcp` 与 stdio `
 - `GET /api/agenthub/status?force=1` — Z-AgentHub connection status.
 - `GET /api/agenthub/tools` — tool list fetched through Z-AgentHub.
 - `POST /api/agenthub/call` — `{name, arguments}` → call a tool through Z-AgentHub.
+- **媒体与文件库（v0.10）**：
+  - `GET /api/library/capabilities` — 媒体库能力（模式 archive/split、大小上限、支持类型、存储路径策略）。
+  - `GET /api/library?kind=&category=&q=&limit=&offset=` — 列出/筛选媒体与文件条目（含 FTS 搜索与分页）。
+  - `GET /api/library/<id-or-sha>` — 单条详情（原始文件名、MIME、大小、SHA-256、下载/媒体 URL、拆分生成的 `page_slug`）。
+  - `POST /api/library/upload` — `multipart/form-data` 上传（字段 `files`、`mode=archive|split`、`kind`、`title`、`summary`、`category`、`tags`、`author`）或 JSON `{paths:[...], mode, ...}` 提交服务器本地路径。
+  - `POST /api/library/submit` — JSON 路径提交，支持 `paths`/`path`、`mode`、`recursive`、`max_files`。
+  - `POST /api/library/<id>/split` — 把已存档条目（如压缩包/文档/视频）再拆分为 Wiki 页面，可选覆盖 `title`/`summary`/`category`/`tags`/`author`。
+  - `GET|HEAD /media/library/<sha>` — 内联读取媒体/文件；支持 `Range`（HTTP 206/416）与 `HEAD`，`?download=1` 强制附件下载；SVG 以 `Content-Security-Policy: sandbox` 返回。
 
 ## 4. HTTP form UI routes
 
@@ -131,6 +138,10 @@ zWiki-LF 同时是标准 MCP 服务器：Streamable HTTP `POST /mcp` 与 stdio `
 - `GET /console` — browser maintenance console: MCP status cards, Z-AgentHub / local MCP tool panel (filter, schema, JSON arguments, call, duration, result, copy, error state), run/connection info and quick links.
 - `GET /submit`, `POST /submit` — structured external submission form (source tool, author, title, category, tags, url, dedupe_key, summary, target_slug, attach_mode, Markdown body), live preview and MCP examples; success redirects to `/review/<id>?submitted=1`.
 - `GET /feed.xml`, `GET /sitemap.xml`, `GET /robots.txt`, `GET /llms.txt` — machine-readable feeds generated from the live wiki.
+- `GET /library` — 媒体与文件库页面（上传区含模式二选一、网格列表、类型/关键词筛选、中英双语、手机适配）。
+- `POST /library/upload` — 表单上传（文件 + `mode` + 元数据），完成后重定向到 `/library?uploaded=<n>`。
+- `GET /library/item/<id>` — 条目详情（图片灯箱、`<video>`/`<audio>` 播放器、元数据、下载、拆分为知识库按钮与关联 Wiki 页面链接）。
+- `POST /library/item/<id>/split` — 对已存档条目执行拆分，生成 Wiki 页面后重定向到页面或详情。
 
 ## 5. Errors and edge behaviour
 
@@ -143,3 +154,4 @@ zWiki-LF 同时是标准 MCP 服务器：Streamable HTTP `POST /mcp` 与 stdio `
 - Demo data: `load` is idempotent and never overwrites an existing page or an already recorded demo submission (checked by `dedupe_key` across all statuses, so rejected demo samples are not re-submitted); `reset` is destructive by design (it clears all pages, revisions, submissions and activity before loading).
 - Mobile / server mode: the service binds `0.0.0.0` by default so phones on the same network can browse and search; the web UI has no login, so configure `submit_token` / `admin_token` or restrict the network before exposing it beyond a trusted LAN.
 - RAG bridge: Z-AgentHub HTTP responses are plain objects with top-level `ok` (not zWiki's `data` envelope); the bridge unwraps messages defensively and never retries writes. See `docs/INTEGRATION_RAG.md` for the joint setup and `scripts/demo_rag_cooperation.py` for the end-to-end check.
+- Media / file library (v0.10): `mode=archive` stores the original file immutable and never creates a page; `mode=split` creates a playable/embeddable page for image/video/audio (idempotent for the same `/media/library/<sha>` in the same slug) and routes documents/text/configs/source via `svc.docs.save_uploads` (oversized or unsupported files report `split.skipped` / warnings rather than failing the batch). Re-uploading the same bytes dedupes by SHA-256; missing blobs return 404 on `/media/library/<sha>`; unsatisfiable `Range` returns 416; `library_items` search uses the trigram FTS index and also matches titles/summary/tags.

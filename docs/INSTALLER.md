@@ -1,4 +1,4 @@
-# zWiki-LF Windows 安装程序与三种使用方式（v0.9.0）
+# zWiki-LF Windows 安装程序与三种使用方式（v0.10.0）
 
 zWiki-LF 安装程序把「Wiki 服务器 + 桌面编辑/提交/审核工具 + Z-AgentHub MCP 中枢 + 本地大模型运行时」打成一个包：安装后点一下「下载模型」，就可以在**不联网、不配置 API Key** 的情况下使用本地 Qwen3-0.6B 模型，并通过 MCP 让外部 AI 智能体读写 Wiki。
 
@@ -6,7 +6,7 @@ zWiki-LF 安装程序把「Wiki 服务器 + 桌面编辑/提交/审核工具 + Z
 
 - **zWiki 控制中心**（`zWiki 控制中心.exe`）：图形界面总控，一键启动/停止、下载模型、复制 MCP 配置、打开三种使用入口（窗口程序，无控制台弹窗）。
 - **zWiki 命令行工具**（`zWiki-ctl.exe`）：控制中心的命令行孪生，`--headless --status/--setup/--start-all/--stop --json`，供脚本、CI 与排错同步调用；窗口版带无界面参数时自动委托给它。
-- **zWiki-LF 服务器**（`app\` + `runtime\python\`）：Flask Web UI、SQLite 存储、LingoFuse `ipc:wiki` 服务、原生 MCP（HTTP `POST /mcp` 与 stdio，25 个工具）。内置文档导入中心（424 种格式、LingoFuse 与 Notepad++ 全部源代码后缀、超大文本分卷）与 Pygments 高亮运行时，安装后离线即可导入与高亮。
+- **zWiki-LF 服务器**（`app\` + `runtime\python\`）：Flask Web UI、SQLite 存储、LingoFuse `ipc:wiki` 服务、原生 MCP（HTTP `POST /mcp` 与 stdio，30 个工具）。内置文档导入中心（424 种格式、LingoFuse 与 Notepad++ 全部源代码后缀、超大文本分卷）、媒体与文件库（任意图片/视频/整文件上传，整文件存档或拆分为知识库，手机/电脑搜索播放下载）与 Pygments 高亮运行时，安装后离线即可导入与高亮。
 - **zWiki Studio 编辑器**（`zWiki Studio.exe`）：Lazarus/LCL 桌面编辑器，通过 LingoFuse 读写页面。
 - **zWiki 提交台 / 审核台**（`zWiki 提交台.exe` / `zWiki 审核台.exe`）：外部工具流提交与人工审核工作台。
 - **Z-AgentHub**（`runtime\Z-AgentHub\src\`）：MCP 中枢（聚合 Wiki 工具）与 OpenAI 兼容网关，随控制中心一键启动。
@@ -30,7 +30,7 @@ zWiki-LF 安装程序把「Wiki 服务器 + 桌面编辑/提交/审核工具 + Z
 
 ## 3. 安装与首次运行
 
-1. 双击 `zWiki-LF-Setup-0.9.0.exe`（便携版解压 `zWiki-LF-Portable-0.9.0.zip` 即用）。7-Zip 自解压窗口显示中英双语提示；安装脚本会把程序复制到 `%LOCALAPPDATA%\Programs\zWiki-LF`，创建开始菜单 `zWiki-LF` 文件夹、桌面快捷方式与卸载项（HKCU，无需管理员）。
+1. 双击 `zWiki-LF-Setup-0.10.0.exe`（便携版解压 `zWiki-LF-Portable-0.10.0.zip` 即用）。7-Zip 自解压窗口显示中英双语提示；安装脚本会把程序复制到 `%LOCALAPPDATA%\Programs\zWiki-LF`，创建开始菜单 `zWiki-LF` 文件夹、桌面快捷方式与卸载项（HKCU，无需管理员）。
 2. 安装完成后自动打开 **zWiki 控制中心** 并进入首次运行流程：自动下载模型 → 启动 Wiki / Z-AgentHub / 本地模型 / 网关 → 打开 Wiki 首页。
 3. **下载模型**：控制中心左侧显示 `Qwen3-0.6B-Q8_0.gguf` 的下载进度、已下载字节和校验状态；主源为 ModelScope，失败自动回退 hf-mirror；支持 `.part` 断点续传与文件大小校验（639,446,688 字节）。模型未下载完成时，控制中心仍会启动 Wiki 与 Z-AgentHub（本地模型与网关延后启动），网页浏览、编辑、审核与部分 MCP 功能照常可用。
 4. 下载完成后，控制中心顶部四张状态卡（Wiki、本地模型、Z-AgentHub、OpenAI 网关）应全部为运行中。
@@ -56,7 +56,7 @@ zWiki-LF 安装程序把「Wiki 服务器 + 桌面编辑/提交/审核工具 + Z
 
 - 控制中心点「复制 MCP 配置 JSON」，得到可直接粘贴到支持 MCP 的客户端/智能体的配置：
   - `zWiki-LF-Hub`：经 Z-AgentHub 聚合调用（`http://127.0.0.1:19261/mcp`，Bearer Hub 管理令牌，自动包含 `mcp__zwiki__*`）。
-  - `zWiki-LF-Direct`：直连 Wiki 原生 MCP（`http://127.0.0.1:8790/mcp`，Bearer Wiki MCP 令牌，25 个工具，含 `wiki_import_capabilities` / `wiki_import_docs` / `wiki_import_job` 导入工具）。
+  - `zWiki-LF-Direct`：直连 Wiki 原生 MCP（`http://127.0.0.1:8790/mcp`，Bearer Wiki MCP 令牌，30 个工具，含 `wiki_import_capabilities` / `wiki_import_docs` / `wiki_import_job` 导入工具与 `wiki_library_capabilities` / `wiki_library_list` / `wiki_library_get` / `wiki_library_submit` / `wiki_library_split` 媒体库工具）。
 - 本地 OpenAI 兼容调用：网关地址 `http://127.0.0.1:19161/v1`，模型别名 `qwen3-0.6b`；控制中心「复制模型调用示例」给出 `curl` 示例。
 - 打开 Z-AgentHub 控制台可查看已发现的工具与调用记录。
 - 也可以让外部爬虫/远程脚本通过 LingoFuse、HTTP `/api/submit` 或 MCP `wiki_submit_item` 提交到审核队列，批审后入库。

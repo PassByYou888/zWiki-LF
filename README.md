@@ -1,12 +1,21 @@
 # zWiki-LF
 
-**面向 Z 系与 Pascal 生态的 Wiki 信息系统（服务器 + 手机可浏览）：浏览器里编辑内容、每次保存生成可对比的修订记录；文档导入中心支持一键导入整个目录，覆盖 424 种格式（Office / 电子书 / 文本 / 数据配置 / 网页 / 284 种源代码后缀），所有源代码入库自动语法高亮；后台服务器原生提供标准 MCP（Streamable HTTP + stdio，25 个工具），前台维护台与外部提交页也可通过 Z-AgentHub 调用 MCP；外部工具流（爬虫、远程脚本、其它 LingoFuse 服务、Pascal 客户端）通过 LingoFuse / HTTP / MCP 提交条目进入审核队列，由人工批准入库或驳回。内置一套中文演示数据，点一下按钮就能马上跑起来看效果。**
+**面向 Z 系与 Pascal 生态的 Wiki 信息系统（服务器 + 手机可浏览）：浏览器里编辑内容、每次保存生成可对比的修订记录；文档导入中心支持一键导入整个目录，覆盖 424 种格式（Office / 电子书 / 文本 / 数据配置 / 网页 / 284 种源代码后缀），所有源代码入库自动语法高亮；媒体与文件库支持任意图片、视频与整文件上传，上传时明确区分「整文件存档」与「拆分为知识库」，手机与电脑都能搜索、浏览、播放与下载；后台服务器原生提供标准 MCP（Streamable HTTP + stdio，30 个工具），前台维护台与外部提交页也可通过 Z-AgentHub 调用 MCP；外部工具流（爬虫、远程脚本、其它 LingoFuse 服务、Pascal 客户端）通过 LingoFuse / HTTP / MCP 提交条目进入审核队列，由人工批准入库或驳回。内置一套中文演示数据，点一下按钮就能马上跑起来看效果。**
 
-zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`App Wiki`，端点 `ipc:wiki`），内置 Flask Web UI 与 SQLite 存储，默认监听 `0.0.0.0:8790`：本机打开 `http://127.0.0.1:8790/`，同一 Wi-Fi 下的手机打开 `http://<本机局域网 IP>:8790/` 即可浏览与搜索。对外暴露 24 个 LingoFuse API、25 个 MCP 工具（`POST /mcp` 与 `python wiki_mcp.py --stdio`）与一组 HTTP JSON API：`wiki.info`、`wiki.health`、`wiki.ping`、`wiki.bye`、`wiki.shutdown`、`wiki.get`、`wiki.list`、`wiki.search`、`wiki.put`、`wiki.delete`、`wiki.submit`、`wiki.ingest`、`wiki.submissions`、`wiki.submission`、`wiki.review`、`wiki.history`、`wiki.diff`、`wiki.stats`、`wiki.recent`、`wiki.demo`、`wiki.rag_status`、`wiki.rag_sync`、`wiki.rag_search`、`wiki.rag_ask`。
+zWiki-LF 是 z 系列独立仓库。服务端是一个常驻 Python 进程（`App Wiki`，端点 `ipc:wiki`），内置 Flask Web UI 与 SQLite 存储，默认监听 `0.0.0.0:8790`：本机打开 `http://127.0.0.1:8790/`，同一 Wi-Fi 下的手机打开 `http://<本机局域网 IP>:8790/` 即可浏览、搜索、播放媒体与下载文件。对外暴露 24 个 LingoFuse API、30 个 MCP 工具（`POST /mcp` 与 `python wiki_mcp.py --stdio`）与一组 HTTP JSON API：`wiki.info`、`wiki.health`、`wiki.ping`、`wiki.bye`、`wiki.shutdown`、`wiki.get`、`wiki.list`、`wiki.search`、`wiki.put`、`wiki.delete`、`wiki.submit`、`wiki.ingest`、`wiki.submissions`、`wiki.submission`、`wiki.review`、`wiki.history`、`wiki.diff`、`wiki.stats`、`wiki.recent`、`wiki.demo`、`wiki.rag_status`、`wiki.rag_sync`、`wiki.rag_search`、`wiki.rag_ask`。
 
 内容的编辑改造体系由三层组成：**页面**（标题、slug、Markdown 正文、摘要、分类、标签、保护标记）、**修订**（每次保存追加一条 `rN`，支持历史列表、任意两版 unified diff、回退生成新修订）与**审核队列**（外部提交先进入 `pending`，批准后新建页面或按 `attach_mode` 追加/替换到既有页面，驳回只改状态不动页面）。所有写操作记录在活动流，可在 Web 的「最近更改」、`wiki.recent` 与 Pascal 审核工作台中回溯。
 
-协议与语言无关：服务端返回统一 JSON envelope，Pascal 客户端由 7 个 `Wiki.*.pas` 单元组成，并附带 3 个真实运行的 Lazarus/LCL 图形 Demo：1710 桌面工作台、1711 外部工具流提交台、1712 审核工作台。后续接入 C++、Go、Rust、C# 等语言时，只需实现同一套 JSON envelope 即可。
+## v0.10 新增：图片 / 视频媒体与整文件库
+
+- **任意媒体与文件上传**：新增 `/library`「媒体与文件库」页面与 API，支持上传图片、视频、音频、PDF、Office 文档、压缩包、源码等任意文件（默认单文件上限 2 GB，单批 100 个）；内容以 SHA-256 内容寻址不可变存储，相同文件自动去重，并记录标题、摘要、分类、标签、作者与来源。
+- **上传时明确二选一**：**整文件存档（archive）**——原样存入 Wiki 服务器文件库，保留原始文件名、大小、MIME 与下载入口，不改写内容；**拆分为知识库（split）**——图片/视频/音频生成可播放、可嵌入的 Wiki 页面（重复拆分幂等，不重复追加修订），文档、文本、配置文件与 424 种源码文件直接进入现有文档转换与分卷、语法高亮流程，生成可搜索的 Wiki 页面；已存档的条目可随时再执行「拆分为知识库」。
+- **手机与电脑都能用**：媒体库列表、类型/关键词筛选、详情页、原生 `<video>`/`<audio>` 播放器、图片灯箱预览与附件下载在桌面 1440px 与手机 390px 下均可用；视频支持 HTTP Range 206 断点拖动与 HEAD，安卓/iOS 手机浏览器可直接播放。
+- **内部存储参考 Z 系数据设计**：采用 SQLite 元数据表 `library_items` + FTS5 trigram 全文索引 `library_fts` + 内容寻址 blob 目录 `data/library/blobs/<sha[:2]>/<sha[2:4]>/<sha>`，写入走临时文件加原子改名，读取支持流式分段；这一思路与 Z 系知识库 `ObjectData` 的不可变对象与 `Z.ZDB2.DataSet.SQL` 的索引分离设计保持一致。
+- **全站搜索与编辑器贯通**：全站搜索 `/search` 同时混排 Wiki 页面与媒体/文件条目；编辑器工具栏新增「媒体库」按钮，可从已有条目一键插入 `![标题](/media/library/<sha>)`、`!video[标题](/media/library/<sha>)`、`!audio[标题](/media/library/<sha>)`；页面渲染支持视频、音频与图片，并对媒体 URL 做白名单校验。
+- **MCP / CLI 同步升级**：新增 5 个 MCP 工具——`wiki_library_capabilities`、`wiki_library_list`、`wiki_library_get`、`wiki_library_submit`、`wiki_library_split`（MCP 工具总数 **30**，18 个只读 + 12 个写工具），外部智能体可直接投递本地路径文件、按模式归档/拆分或把已存档条目再拆分为页面；CLI 新增 `wiki_cli.py library list|get|submit|split|capabilities|stats`。
+- **测试与验证**：新增 `tests/test_library.py`（12 个 unittest），全量 unittest **24 tests OK**，`--selftest` **120/120 PASS**；真实 Edge CDP 在桌面 1440×1050 与手机 390×844@2x 下逐页检查 23 个检查点，全部零横向溢出，视频 `readyState=4` 可播放，编辑器媒体选择器插入 `!video[]` 成功；`docs/screenshots/v10/` 保存 25 张真实截图。
+- **安装包**：`zWiki-LF-Setup-0.10.0.exe` 与 `zWiki-LF-Portable-0.10.0.zip`。
 
 ## v0.9 新增：一键导入目录、424 种格式覆盖与全语言语法高亮
 
@@ -95,10 +104,13 @@ zWiki-LF 与 Z-AgentHub 的 RAG 子系统是两套**可各自独立运行、也�
 
 ## 本版本验证结果
 
-以下数字均来自 2026-12-26 在单台 Windows x64 机器上的真实运行：
+以下数字均来自 2026-12-27 在单台 Windows x64 机器上的真实运行：
 
-- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=114/114`：v0.5 在 102 项基础上新增 12 项在线编辑检查（工作台结构、`base_rev` 匹配保存、保存后清除草稿提示、旧 `base_rev` 返回 409 且不落盘、强制覆盖、新建页面、同名标题冲突、服务层冲突、缺标题 400、预览表格）。
-- Edge CDP 真实浏览器检查（v0.5）→ `EDITOR UI CHECKS passed=46/46`：工具栏加粗与实时预览刷新、深色主题、手机编辑/预览标签切换、底部固定保存栏、草稿自动保存/恢复/丢弃、手机端保存落盘并清除草稿、旧版本保存进入 409 冲突页并强制覆盖、手机端 `/new` 新建页面；9 张 v0.5 截图桌面 1440px 与手机 390×844 @2x 全部 `overflow=False` 且零 JS 报错。
+- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=120/120`（v0.10 在 114 项基础上新增 6 项媒体库检查：能力、归档、视频 Range/HEAD、拆分建页、搜索混排、MCP 工具）。
+- `python -m unittest discover -s tests -p 'test_*.py'` → `Ran 24 tests ... OK`（含 v0.10 新增 `tests/test_library.py` 12 项：归档去重/统计、视频 Range/HEAD/download/416、SVG CSP、视频拆页、文档/源码拆分、超大与不支持拆分、已存档再拆、双语 UI、Web 表单上传、Markdown 媒体嵌入与编辑器、路径 API/MCP 工具、CLI）。
+- 真实 Edge CDP 验收（v0.10）：对演示服务逐页检查 23 个检查点，桌面 1440px 与手机 390×844@2x 全部零横向溢出；视频 `readyState=4, duration=10.026667, controls=true`，媒体选择器加载 6 项并插入 `!video[产品演示视频](/media/library/<sha>)` 成功；`docs/screenshots/v10/` 共 25 张真实截图。
+- v0.9 保留记录：`--selftest` 114/114、`tests/test_formats_highlight_import.py` 7/7、`tests/test_webimport.py` 5/5、424 种格式覆盖与 17 张 v0.9 截图。
+- v0.5 Edge CDP 保留记录：`EDITOR UI CHECKS passed=46/46`。
 - v0.4 保留记录：`--selftest` 102/102；真实双服务端到端 `scripts\test_mcp_agenthub.py` 35/35（MCP HTTP/stdio 协议、鉴权与错误码、21 个工具读写与错误、`/api/mcp/*` 与 `/api/agenthub/*`、`/console` 与 `/submit`、Hub 结果解包与错误归一化）；LingoFuse 冒烟保持 21/21；v0.4 截图 11 张（维护台浅/深色与 Hub 调用、本机调用、错误态、提交页填写、首页、审核队列/详情、手机端维护台/提交/首页）。
 - v0.3 保留记录：`--selftest` 54/54、`lf_client_smoke.py` 21/21、`scripts\demo_rag_cooperation.py` 10/10（详见下文 v0.3 段与 `docs\INTEGRATION_RAG.md`）。
 - `python tests\lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21`（v0.2 的 19 项 + `wiki.rag_status` 独立运行判定 + 未配置时 `wiki.rag_search` 返回 `INVALID_ARGUMENT`；v0.3 未改动旧 API 行为，Pascal 协议保持兼容）。
@@ -118,7 +130,7 @@ zWiki-LF 与 Z-AgentHub 的 RAG 子系统是两套**可各自独立运行、也�
 
 ## 快速开始
 
-**最快的 Windows 方式（无需装 Python）**：运行 `zWiki-LF-Setup-0.8.0.exe`（中英双语安装提示），安装后打开「zWiki 控制中心」→ 等待模型下载完成 → 点「一键启动」；首次启动已自动写入中英文演示数据，打开 Wiki 首页即可浏览、搜索、编辑。之后可从控制中心打开 zWiki Studio、Wiki 首页/在线编辑、提交台/审核台与 MCP 配置；控制中心右上角可切换 中文 / EN。详见 [`docs/INSTALLER.md`](docs/INSTALLER.md)。也可以解压 `zWiki-LF-Portable-0.8.0.zip` 直接运行 `zWiki 控制中心.exe`。
+**最快的 Windows 方式（无需装 Python）**：运行 `zWiki-LF-Setup-0.10.0.exe`（中英双语安装提示），安装后打开「zWiki 控制中心」→ 等待模型下载完成 → 点「一键启动」；首次启动已自动写入中英文演示数据，打开 Wiki 首页即可浏览、搜索、编辑。之后可从控制中心打开 zWiki Studio、Wiki 首页/在线编辑、提交台/审核台与 MCP 配置；控制中心右上角可切换 中文 / EN。详见 [`docs/INSTALLER.md`](docs/INSTALLER.md)。也可以解压 `zWiki-LF-Portable-0.10.0.zip` 直接运行 `zWiki 控制中心.exe`。
 
 从源码运行：
 
@@ -276,7 +288,23 @@ LingoFuse 调用：`app=Wiki`，端点 `ipc:wiki`，参数为 JSON 对象；响�
 
 ## Demo 与真实截图
 
-截图分三组：Lazarus/FPC 图形 Demo、Web UI 桌面端（v0.2 演示数据）、Web UI 手机端（390×844 @2x，CDP 设备模拟）；全部为真实运行画面的原始 PNG。
+截图分多组：Lazarus/FPC 图形 Demo、Web UI 桌面端与手机端（各版本真实 Edge 截图）。v0.10 媒体与文件库的 25 张真实截图保存在 [`docs/screenshots/v10/`](docs/screenshots/v10/)，包含媒体库与上传、媒体网格（中/英/深色）、视频播放与文件详情、归档压缩包详情、搜索混排、视频/文档拆分生成的 Wiki 页面、编辑器媒体选择器与插入效果，以及桌面 1440px 与手机 390×844 两套布局。
+
+![v0.10 中文媒体与文件库](docs/screenshots/v10/library_upload_zh.png)
+
+![v0.10 中文媒体网格](docs/screenshots/v10/library_grid_zh.png)
+
+![v0.10 视频详情与播放](docs/screenshots/v10/library_item_video_zh.png)
+
+![v0.10 编辑器媒体选择器](docs/screenshots/v10/editor_media_picker_zh.png)
+
+![v0.10 手机端媒体网格](docs/screenshots/v10/library_grid_mobile_zh.png)
+
+![v0.10 手机端视频播放](docs/screenshots/v10/library_item_mobile_zh.png)
+
+v0.9 导入中心与全语言高亮截图在 [`docs/screenshots/v09/`](docs/screenshots/v09/)，v0.7 双语界面截图在 [`docs/screenshots/v07/`](docs/screenshots/v07/)。
+
+以下为早期 Lazarus Demo 与 v0.2 演示数据截图（全部为真实运行画面的原始 PNG）。
 
 **1710 zWiki Studio** — LCL 图形界面（`.lfm` + `.pas` 成对）：左侧页面列表（含修订号）与搜索框，右侧 Markdown 正文编辑器、摘要与「保存为修订（wiki.put）」。
 

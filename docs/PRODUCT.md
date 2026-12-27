@@ -131,3 +131,12 @@ zWiki-LF 已是线上运行的 Wiki 信息系统，但原 `/edit/<slug>` 只是�
 - [x] Edge CDP 浏览器功能与截图检查 46/46 PASS；9 张 v0.5 截图桌面 1440 与手机 390 全部 `overflow=False`、零 JS 报错。
 - [x] `py_compile`、`node --check web/static/wiki.js`、`git diff --check`、隐私与 Markdown 版式门禁通过。
 - [x] 既有 24 个 LingoFuse API、21 个 MCP 工具与 Pascal 客户端 1710–1712 不变。
+
+### 3.6 v0.10 媒体与文件库验收
+
+- [x] 任意图片/视频/文件上传存入内容寻址库，SHA-256 去重，元数据可检索（SQLite `library_items` + FTS5）。
+- [x] 上传时明确二选一：整文件存档（archive）原样保存可下载；拆分为知识库（split）让图片/视频/音频生成可播放 Wiki 页面，文档/文本/源码走转换分卷与高亮。
+- [x] 已存档条目可再执行「拆分为知识库」，视频拆分幂等，文档拆分后回填关联 Wiki 页面。
+- [x] 手机（390px）与电脑（1440px）均可浏览、筛选、搜索、播放、下载，无横向溢出。
+- [x] 编辑器媒体选择器可插入 `!image`/`!video`/`!audio`，页面安全渲染；全站搜索混排页面与文件条目。
+- [x] MCP 30 个工具（含 5 个媒体库工具）与 CLI `library` 子命令可用；selftest 120/120、unittest 24/24。
