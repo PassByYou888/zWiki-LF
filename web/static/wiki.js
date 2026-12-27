@@ -422,9 +422,139 @@
           commitChange(v.slice(0, start) + hr + v.slice(end), start + hr.length, start + hr.length);
           break;
         }
+        case "media": {
+          openMediaPicker();
+          break;
+        }
         default: break;
       }
     }
+
+    // ---- media library picker (v0.10)
+    var mediaPickerEl = document.getElementById("mediaPicker");
+    var mediaPickerGrid = document.getElementById("mediaPickerGrid");
+    var mediaPickerSearch = document.getElementById("mediaPickerSearch");
+    var mediaPickerKind = document.getElementById("mediaPickerKind");
+    var mediaPickerCloseBtn = document.getElementById("mediaPickerClose");
+    var mediaPickerSeq = 0;
+    var mediaPickerTimer = null;
+
+    function mediaKindLabel(kind) {
+      var map = { image: "图片", video: "视频", audio: "音频", document: "文档", archive: "压缩包", other: "其他" };
+      return tr(map[kind] || kind);
+    }
+    function insertMediaBlock(item) {
+      var md = item.embed_markdown || ("[" + (item.title || "file") + "](" + (item.url || "") + ")");
+      var v = textarea.value;
+      var start = textarea.selectionStart === undefined ? v.length : textarea.selectionStart;
+      var end = textarea.selectionEnd === undefined ? v.length : textarea.selectionEnd;
+      var before = v.slice(0, start);
+      var after = v.slice(end);
+      var pre = "";
+      if (before && before.slice(-1) !== "\n") pre = "\n\n";
+      else if (before && before.slice(-2) !== "\n\n") pre = "\n";
+      var post = "\n\n";
+      var inserted = pre + md + post;
+      var caret = start + pre.length + md.length + 1;
+      commitChange(before + inserted + after, caret, caret);
+      closeMediaPicker();
+    }
+    function renderMediaPicker(data) {
+      if (!mediaPickerGrid) return;
+      mediaPickerGrid.innerHTML = "";
+      var items = (data && data.items) || [];
+      if (!items.length) {
+        var empty = document.createElement("div");
+        empty.className = "media-picker-empty";
+        empty.textContent = tr("media.none");
+        mediaPickerGrid.appendChild(empty);
+        return;
+      }
+      items.forEach(function (item) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "media-picker-item";
+        btn.title = item.title + " · " + item.filename + " · " + item.size_human;
+        var thumb = document.createElement("span");
+        thumb.className = "media-picker-thumb";
+        if (item.kind === "image") {
+          var img = document.createElement("img");
+          img.src = item.url;
+          img.alt = item.title || "";
+          img.loading = "lazy";
+          thumb.appendChild(img);
+        } else if (item.kind === "video") {
+          var v = document.createElement("video");
+          v.src = item.url + "#t=0.1";
+          v.muted = true;
+          v.playsInline = true;
+          v.preload = "metadata";
+          thumb.appendChild(v);
+          var pb = document.createElement("span");
+          pb.className = "play-badge";
+          pb.textContent = "▶";
+          thumb.appendChild(pb);
+        } else {
+          var ic = document.createElement("span");
+          ic.className = "file-kind-icon";
+          ic.textContent = item.kind === "audio" ? "♪" : (item.kind === "document" ? "▤" : (item.kind === "archive" ? "▣" : "◆"));
+          thumb.appendChild(ic);
+        }
+        var body = document.createElement("span");
+        body.className = "media-picker-body";
+        var title = document.createElement("b");
+        title.textContent = item.title || item.filename;
+        var meta = document.createElement("small");
+        meta.textContent = mediaKindLabel(item.kind) + " · " + item.size_human + " · " + item.filename;
+        body.appendChild(title);
+        body.appendChild(meta);
+        btn.appendChild(thumb);
+        btn.appendChild(body);
+        btn.addEventListener("click", function () { insertMediaBlock(item); });
+        mediaPickerGrid.appendChild(btn);
+      });
+    }
+    function loadMediaPicker() {
+      if (!mediaPickerGrid) return;
+      var seq = ++mediaPickerSeq;
+      mediaPickerGrid.innerHTML = '<div class="media-picker-empty">' + tr("media.loading") + "</div>";
+      var q = mediaPickerSearch ? mediaPickerSearch.value.trim() : "";
+      var kind = mediaPickerKind ? mediaPickerKind.value : "";
+      fetch("/api/library?limit=60&kind=" + encodeURIComponent(kind) + "&q=" + encodeURIComponent(q))
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (seq !== mediaPickerSeq) return;
+          if (data && data.ok && data.data) renderMediaPicker(data.data);
+          else renderMediaPicker({ items: [] });
+        })
+        .catch(function () {
+          if (seq !== mediaPickerSeq) return;
+          mediaPickerGrid.innerHTML = '<div class="media-picker-empty">' + tr("media.fail") + "</div>";
+        });
+    }
+    function openMediaPicker() {
+      if (!mediaPickerEl) return;
+      mediaPickerEl.hidden = false;
+      document.body.classList.add("media-picker-open");
+      loadMediaPicker();
+      if (mediaPickerSearch) { try { mediaPickerSearch.focus(); } catch (e) {} }
+    }
+    function closeMediaPicker() {
+      if (!mediaPickerEl) return;
+      mediaPickerEl.hidden = true;
+      document.body.classList.remove("media-picker-open");
+      try { textarea.focus(); } catch (e) {}
+    }
+    if (mediaPickerCloseBtn) mediaPickerCloseBtn.addEventListener("click", closeMediaPicker);
+    if (mediaPickerEl) mediaPickerEl.addEventListener("click", function (ev) { if (ev.target === mediaPickerEl) closeMediaPicker(); });
+    if (mediaPickerSearch) mediaPickerSearch.addEventListener("input", function () {
+      if (mediaPickerTimer) clearTimeout(mediaPickerTimer);
+      mediaPickerTimer = setTimeout(loadMediaPicker, 180);
+    });
+    if (mediaPickerKind) mediaPickerKind.addEventListener("change", loadMediaPicker);
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && mediaPickerEl && !mediaPickerEl.hidden) { ev.preventDefault(); closeMediaPicker(); }
+    });
 
     function showView(view) {
       form.setAttribute("data-view", view);

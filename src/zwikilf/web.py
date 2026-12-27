@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html as html_mod
 import json as json_mod
+import os
 import time
 from typing import Any, Dict, Optional
 from urllib.parse import quote, urlencode
@@ -33,6 +34,7 @@ from .i18n import (
     translate,
 )
 from .agenthub_mcp import AgentHubMCPError, normalize_mcp_tool_result
+from .library import LIBRARY_KINDS, iter_file_range, parse_range_header
 from .markdown_view import render_markdown, slugify
 from .mcp import (
     JSONRPC_INVALID_REQUEST,
@@ -47,7 +49,8 @@ STATUS_LABELS = {"pending": "待审核", "approved": "已批准", "rejected": "�
 KIND_LABELS = {"create": "新建", "update": "编辑", "delete": "删除", "submit": "提交",
                "approve": "批准", "reject": "驳回", "revert": "回退", "ingest": "批量提交",
                "import": "导入", "demo": "演示数据", "rag_push": "RAG 同步",
-               "doc_import": "文档转换导入"}
+               "doc_import": "文档转换导入", "library_add": "文件存档",
+               "library_split": "媒体入库"}
 
 
 def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Flask:
@@ -112,6 +115,9 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         expected = (cfg.get(expected_key) or "").strip()
         if not expected:
             return True
+        return _supplied_token() == expected
+
+    def _supplied_token() -> str:
         supplied = (request.headers.get("X-Wiki-Token") or request.headers.get("X-Wiki-Admin")
                     or request.args.get("token") or request.form.get("token") or "")
         if not supplied:
@@ -120,7 +126,15 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
                 supplied = str(body.get("token") or "")
             except Exception:  # noqa: BLE001
                 supplied = ""
-        return supplied == expected
+        return supplied
+
+    def token_ok_any(*keys: str) -> bool:
+        """Any configured token from *keys*; local-open (all empty) stays open."""
+        expected = [(cfg.get(key) or "").strip() for key in keys]
+        expected = [e for e in expected if e]
+        if not expected:
+            return True
+        return _supplied_token() in expected
 
     def render(text: str) -> str:
         return render_markdown(text, resolver=svc.resolve_title)
@@ -142,7 +156,7 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         return Markup("".join(out))
 
     CATEGORY_SOURCES = {
-        "general": "综合", "web": "网页", "pascal": "Pascal", "lingofuse": "LingoFuse",
+        "general": "综合", "media": "媒体", "web": "网页", "pascal": "Pascal", "lingofuse": "LingoFuse",
         "python": "Python", "ai": "AI", "devops": "DevOps", "code": "源代码",
         "docs": "文档", "research": "研究",
     }
@@ -476,6 +490,296 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         kind = (request.args.get("kind") or "").strip()
         items = svc.recent(limit=80, kind=kind)
         return render_template("recent.html", items=items, active_kind=kind)
+
+    # ------------------------------------------------- media & file library
+    def _library_page_payload(**extra: Any) -> Dict[str, Any]:
+        q = (request.args.get("q") or "").strip()
+        kind = (request.args.get("kind") or "").strip().lower()
+        category = (request.args.get("category") or "").strip()
+        tag = (request.args.get("tag") or "").strip()
+        sort = (request.args.get("sort") or "newest").strip()
+        limit = 24
+        try:
+            page_no = max(1, int(request.args.get("page") or 1))
+        except (TypeError, ValueError):
+            page_no = 1
+        listing = svc.library.list_items(q=q, kind=kind, category=category, tag=tag,
+                                         sort=sort, limit=limit, offset=(page_no - 1) * limit)
+        payload = {
+            "caps": svc.library.capabilities(),
+            "listing": listing,
+            "libstats": listing["stats"],
+            "active_kind": kind,
+            "active_category": category,
+            "active_sort": sort,
+            "library_kinds": list(LIBRARY_KINDS),
+            "page_no": page_no,
+            "page_count": max(1, (int(listing["total"]) + limit - 1) // limit),
+        }
+        payload.update(extra)
+        return payload
+
+    @app.get("/library")
+    def page_library():
+        payload = _library_page_payload()
+        uploaded = request.args.get("uploaded", type=int) or 0
+        failed_n = request.args.get("failed", type=int) or 0
+        mode_done = (request.args.get("mode_done") or "").strip().lower()
+        job_id = request.args.get("job", type=int) or 0
+        return render_template("library.html", uploaded=uploaded, failed_n=failed_n,
+                               mode_done=mode_done, done_job_id=job_id, error="",
+                               upload_result=None, **payload)
+
+    @app.post("/library/upload")
+    def page_library_upload():
+        files = request.files.getlist("files") + request.files.getlist("file")
+        uploads = []
+        for f in files:
+            if f and f.filename:
+                uploads.append({"filename": f.filename, "stream": f.stream, "mime": f.mimetype or ""})
+        form = request.form
+        mode = (form.get("mode") or "archive").strip().lower()
+        if not uploads:
+            payload = _library_page_payload()
+            return render_template("library.html", error=tr("请先选择要上传的文件"),
+                                   uploaded=0, failed_n=0, mode_done="", done_job_id=0,
+                                   upload_result=None, **payload), 400
+        try:
+            res = svc.library.submit_uploads(
+                uploads, mode=mode,
+                title=form.get("title") or "",
+                summary=form.get("summary") or "",
+                tags=form.get("tags") or "",
+                category=form.get("category") or "auto",
+                author=form.get("author") or "zWiki Library",
+                source="web", origin="upload")
+        except ProtocolError as exc:
+            payload = _library_page_payload()
+            return render_template("library.html", error=exc.message, uploaded=0, failed_n=0,
+                                   mode_done="", done_job_id=0, upload_result=None, **payload), 400
+        if res.get("ok_count", 0) == 0:
+            payload = _library_page_payload()
+            first_err = (res.get("failed") or [{}])[0].get("error") or tr("上传失败")
+            return render_template("library.html", error=first_err, uploaded=0,
+                                   failed_n=res.get("failed_count", 0), mode_done="",
+                                   done_job_id=0, upload_result=res, **payload), 400
+        ok_items = [r for r in res["items"] if r.get("ok")]
+        if len(uploads) == 1 and len(ok_items) == 1 and not res.get("failed"):
+            r = ok_items[0]
+            if r.get("target") == "page" and r.get("page"):
+                return redirect(url_for("page_view", slug=r["page"]["slug"]) + "?from=library")
+            if r.get("target") == "document_job" and r.get("job_id"):
+                return redirect(url_for("page_import") + "?job=%d" % int(r["job_id"]))
+            if r.get("item"):
+                return redirect(r["item"]["detail_url"] + "?uploaded=1")
+        job_id = int((res.get("job") or {}).get("id") or 0)
+        return redirect(url_for("page_library") + "?uploaded=%d&failed=%d&mode_done=%s&job=%d" % (
+            int(res.get("ok_count") or 0), int(res.get("failed_count") or 0), mode, job_id))
+
+    @app.get("/library/item/<int:item_id>")
+    def page_library_item(item_id: int):
+        try:
+            item = svc.library.get_item(item_id)
+        except ProtocolError:
+            return render_template("404.html", slug="library #%d" % item_id), 404
+        linked_page = None
+        if item.get("page_slug"):
+            try:
+                linked_page = svc.get_page(item["page_slug"])
+            except ProtocolError:
+                linked_page = None
+        return render_template("library_item.html", item=item, linked_page=linked_page,
+                               uploaded=(request.args.get("uploaded") or "") == "1", error="")
+
+    @app.post("/library/item/<int:item_id>/split")
+    def page_library_item_split(item_id: int):
+        form = request.form
+        try:
+            res = svc.library.split_existing(
+                item_id, author=form.get("author") or "zWiki Library",
+                category=form.get("category") or "auto", tags=form.get("tags") or "",
+                title=form.get("title") or "", summary=form.get("summary") or "")
+        except ProtocolError as exc:
+            try:
+                item = svc.library.get_item(item_id)
+            except ProtocolError:
+                return render_template("404.html", slug="library #%d" % item_id), 404
+            linked_page = None
+            if item.get("page_slug"):
+                try:
+                    linked_page = svc.get_page(item["page_slug"])
+                except ProtocolError:
+                    linked_page = None
+            return render_template("library_item.html", item=item, linked_page=linked_page,
+                                   uploaded=False, error=exc.message), 400
+        if res.get("target") == "page" and res.get("page"):
+            return redirect(url_for("page_view", slug=res["page"]["slug"]) + "?from=library")
+        job = res.get("job") or {}
+        if job.get("id"):
+            return redirect(url_for("page_import") + "?job=%d" % int(job["id"]))
+        return redirect(url_for("page_library_item", item_id=item_id))
+
+    @app.get("/media/library/<sha>")
+    def media_library(sha: str):
+        sha = (sha or "").lower()
+        try:
+            item = svc.library.get_item(sha)
+        except ProtocolError:
+            abort(404)
+        try:
+            path = svc.library.blob_path(sha)
+        except ProtocolError:
+            abort(404)
+        if not os.path.isfile(path):
+            abort(404)
+        size = os.path.getsize(path)
+        filename = item.get("filename") or (sha[:12] + ".bin")
+        download = (request.args.get("download") or "").strip().lower() in ("1", "true", "yes", "dl")
+        inline = (item.get("kind") in ("image", "video", "audio")) and not download
+        mime = item.get("mime") or "application/octet-stream"
+        ascii_name = filename.encode("ascii", "ignore").decode("ascii").replace('"', "") or "download.bin"
+        disposition = "inline" if inline else "attachment"
+        headers = {
+            "Content-Disposition": "%s; filename=\"%s\"; filename*=UTF-8''%s" % (
+                disposition, ascii_name, quote(filename)),
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "private, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+        }
+        if mime == "image/svg+xml":
+            headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+        range_header = request.headers.get("Range")
+        if range_header and not download:
+            try:
+                parsed = parse_range_header(range_header, size)
+            except ValueError:
+                return Response(status=416, headers={"Content-Range": "bytes */%d" % size,
+                                                     "Accept-Ranges": "bytes"})
+            if parsed is not None:
+                start, end = parsed
+                length = end - start + 1
+                headers["Content-Range"] = "bytes %d-%d/%d" % (start, end, size)
+                headers["Content-Length"] = str(length)
+                if request.method == "HEAD":
+                    return Response(status=206, headers={"Content-Type": mime, **headers})
+                resp = Response(iter_file_range(path, start, end, int(svc.library.settings["chunk_bytes"])),
+                                status=206, content_type=mime, direct_passthrough=True)
+                for k, v in headers.items():
+                    resp.headers[k] = v
+                return resp
+        headers["Content-Length"] = str(size)
+        if request.method == "HEAD":
+            return Response(status=200, headers={"Content-Type": mime, **headers})
+        resp = Response(iter_file_range(path, 0, size - 1, int(svc.library.settings["chunk_bytes"])),
+                        status=200, content_type=mime, direct_passthrough=True)
+        for k, v in headers.items():
+            resp.headers[k] = v
+        return resp
+
+    @app.get("/api/library/capabilities")
+    def api_library_caps():
+        return jsonify({"ok": True, "data": {**svc.library.capabilities(), "stats": svc.library.stats()}})
+
+    @app.get("/api/library")
+    def api_library_list():
+        data = svc.library.list_items(
+            q=request.args.get("q") or "",
+            kind=request.args.get("kind") or "",
+            category=request.args.get("category") or "",
+            tag=request.args.get("tag") or "",
+            page_slug=request.args.get("page_slug") or "",
+            sort=request.args.get("sort") or "newest",
+            limit=request.args.get("limit", 20, type=int) or 20,
+            offset=request.args.get("offset", 0, type=int) or 0)
+        return jsonify({"ok": True, "data": data})
+
+    @app.get("/api/library/<item_ref>")
+    def api_library_item(item_ref: str):
+        try:
+            return jsonify({"ok": True, "data": svc.library.get_item(item_ref)})
+        except ProtocolError as exc:
+            return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), 404
+
+    @app.post("/api/library/upload")
+    def api_library_upload():
+        if not token_ok_any("submit_token", "admin_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid token"}}), 403
+        files = request.files.getlist("files") + request.files.getlist("file")
+        if files:
+            uploads = [{"filename": f.filename, "stream": f.stream, "mime": f.mimetype or ""}
+                       for f in files if f and f.filename]
+            form = request.form
+            try:
+                res = svc.library.submit_uploads(
+                    uploads, mode=form.get("mode") or "archive",
+                    title=form.get("title") or "", summary=form.get("summary") or "",
+                    tags=form.get("tags") or "", category=form.get("category") or "auto",
+                    author=form.get("author") or "api-upload", source="api", origin="upload")
+            except ProtocolError as exc:
+                return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), 400
+            except Exception as exc:  # noqa: BLE001
+                return jsonify({"ok": False, "error": {"code": "INTERNAL", "message": str(exc)}}), 500
+            ok = bool(res.get("ok_count"))
+            return jsonify({"ok": ok, "data": res}), (200 if ok else 400)
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            body = {}
+        paths = body.get("paths") or ([body.get("path")] if body.get("path") else [])
+        if not paths:
+            return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT",
+                                                   "message": "multipart 字段 files 或 JSON paths 至少提供一种"}}), 400
+        return _api_library_submit_json(body, paths, source="api")
+
+    def _api_library_submit_json(body: Dict[str, Any], paths: Any, source: str = "api"):
+        if isinstance(paths, str):
+            paths = [paths]
+        if not isinstance(paths, list):
+            return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": "paths must be a list"}}), 400
+        try:
+            res = svc.library.submit_paths(
+                [str(p) for p in paths], mode=str(body.get("mode") or "archive"),
+                title=str(body.get("title") or ""), summary=str(body.get("summary") or ""),
+                tags=body.get("tags") or "", category=str(body.get("category") or "auto"),
+                author=str(body.get("author") or "api-library"), source=source,
+                recursive=bool(body.get("recursive", True)),
+                max_files=int(body.get("max_files") or 0) or None,
+                wait_seconds=float(body.get("wait_seconds") or 0))
+            ok = bool(res.get("ok_count"))
+            return jsonify({"ok": ok, "data": res}), (200 if ok else 400)
+        except ProtocolError as exc:
+            return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), 400
+        except Exception as exc:  # noqa: BLE001
+            return jsonify({"ok": False, "error": {"code": "INTERNAL", "message": str(exc)}}), 500
+
+    @app.post("/api/library/submit")
+    def api_library_submit():
+        if not token_ok_any("submit_token", "admin_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid token"}}), 403
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            body = request.form.to_dict()
+        paths = body.get("paths") or ([body.get("path")] if body.get("path") else [])
+        if not paths:
+            return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT",
+                                                   "message": "paths is required"}}), 400
+        return _api_library_submit_json(body, paths, source="api")
+
+    @app.post("/api/library/<int:item_id>/split")
+    def api_library_split(item_id: int):
+        if not token_ok_any("submit_token", "admin_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid token"}}), 403
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            body = request.form.to_dict()
+        try:
+            res = svc.library.split_existing(
+                item_id, author=str(body.get("author") or "api-library"),
+                category=str(body.get("category") or "auto"), tags=body.get("tags") or "",
+                title=str(body.get("title") or ""), summary=str(body.get("summary") or ""))
+            return jsonify({"ok": True, "data": res})
+        except ProtocolError as exc:
+            status = 404 if exc.code == "NOT_FOUND" else 400
+            return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), status
 
     # -------------------------------------------------------------- review
     @app.get("/review")

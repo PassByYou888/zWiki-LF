@@ -18,6 +18,36 @@
   {% if res.results %}
   <div class="stack stack-sm">
     {% for r in res.results %}
+    {% if r.type == 'file' %}
+    <article class="sub-card search-file-card">
+      <a class="search-file-thumb" href="{{ r.url }}" aria-label="{{ r.title }}">
+        {% if r.kind == 'image' %}
+        <img src="{{ r.media_url }}" alt="{{ r.title }}" loading="lazy">
+        {% elif r.kind == 'video' %}
+        <span class="file-kind-icon">▶</span>
+        {% elif r.kind == 'audio' %}
+        <span class="file-kind-icon">♪</span>
+        {% else %}
+        <span class="file-kind-icon">▤</span>
+        {% endif %}
+      </a>
+      <div class="search-file-body">
+        <h3><a href="{{ r.url }}">{{ r.title }}</a></h3>
+        <div class="sub-meta">
+          <span class="badge badge-accent">{{ t('文件') }} · {{ t({'image':'图片','video':'视频','audio':'音频','document':'文档','archive':'压缩包','other':'其他'}.get(r.kind, r.kind)) }}</span>
+          <span class="badge">{{ r.filename }}</span>
+          <span class="badge">{{ r.size_human }}</span>
+          {% for tag in r.tags[:4] %}<span class="badge">#{{ tag }}</span>{% endfor %}
+        </div>
+        <div class="sub-excerpt">{{ r.snippet_html }}</div>
+        <div class="search-file-actions">
+          <a class="btn btn-sm btn-primary" href="{{ r.url }}">{{ t('查看') }}</a>
+          <a class="btn btn-sm" href="{{ r.download_url }}">{{ t('下载文件') }}</a>
+          {% if r.page_slug %}<a class="btn btn-sm" href="/wiki/{{ r.page_slug|urlencode }}">{{ t('Wiki 页面') }} →</a>{% endif %}
+        </div>
+      </div>
+    </article>
+    {% else %}
     <article class="sub-card">
       <h3><a href="/wiki/{{ r.slug|urlencode }}">{{ r.title }}</a></h3>
       <div class="sub-meta">
@@ -27,6 +57,7 @@
       </div>
       <div class="sub-excerpt">{{ r.snippet_html }}</div>
     </article>
+    {% endif %}
     {% endfor %}
   </div>
   {% else %}
