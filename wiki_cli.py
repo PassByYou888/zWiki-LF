@@ -157,6 +157,21 @@ def main(argv=None) -> int:
     p.add_argument("--timeout", type=float, default=0, help="wait timeout seconds (0 = wait until done)")
     p.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("import-web", help="mirror a web page (assets + local HTML + Markdown) into Wiki")
+    p.add_argument("url", help="http(s) URL of the page to mirror")
+    p.add_argument("--title", default="")
+    p.add_argument("--include-links", action="store_true", help="keep and download links (depth 1-3); otherwise remove all links")
+    p.add_argument("--depth", type=int, default=0, help="link depth 1-3 (only with --include-links)")
+    p.add_argument("--max-pages", type=int, default=12)
+    p.add_argument("--category", default="web")
+    p.add_argument("--tags", default="")
+    p.add_argument("--author", default="cli-webimport")
+    p.add_argument("--review", action="store_true", help="submit to review queue instead of publishing")
+    p.add_argument("--timeout", type=float, default=20)
+    p.add_argument("--max-asset-mb", type=float, default=80)
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--source-html-file", default="", help="crawler supplied HTML file for url")
+
     args = ap.parse_args(argv)
 
     from zwikilf import config as cfgmod
@@ -290,6 +305,21 @@ def main(argv=None) -> int:
                     time.sleep(0.4)
             print(json.dumps(job, ensure_ascii=False, indent=2))
             if job.get("status") == "failed":
+                return 1
+        elif args.cmd == "import-web":
+            html_text = _read_text(args.source_html_file) if args.source_html_file else ""
+            try:
+                res = svc.webimport.import_url(
+                    args.url, title=args.title or "", depth=args.depth,
+                    include_links=bool(args.include_links), max_pages=args.max_pages,
+                    category=args.category or "web", tags=args.tags or "",
+                    author=args.author or "cli-webimport", review=bool(args.review),
+                    html=html_text, timeout_s=args.timeout, max_asset_mb=args.max_asset_mb)
+            except Exception as exc:  # noqa: BLE001
+                print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+                return 1
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            if not res.get("ok"):
                 return 1
         elif args.cmd == "demo":
             demo_lang = "en" if str(args.lang or "").strip().lower().startswith("en") else "zh-CN"

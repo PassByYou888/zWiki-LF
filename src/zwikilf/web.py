@@ -18,6 +18,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_from_directory,
     url_for,
 )
 from markupsafe import Markup, escape
@@ -651,6 +652,104 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
             return jsonify({"ok": True, "data": res})
         except Exception as exc:  # noqa: BLE001
             return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": str(exc)}}), 400
+
+    # ------------------------------------------------------- web page mirror import
+    def _webimport_params(src: Dict[str, Any]) -> Dict[str, Any]:
+        def _bool(key: str, default: bool = False) -> bool:
+            v = src.get(key)
+            if v is None:
+                return default
+            if isinstance(v, bool):
+                return v
+            s = str(v).strip().lower()
+            return s not in ("", "0", "false", "no", "off", "none")
+
+        def _int(key: str, default: int) -> int:
+            try:
+                return int(src.get(key) or default)
+            except (TypeError, ValueError):
+                return default
+
+        include_links = _bool("include_links", False) or _bool("links", False)
+        depth = _int("depth", 1 if include_links else 0)
+        if not include_links:
+            depth = 0
+        mode = str(src.get("mode") or "publish").strip().lower()
+        return {
+            "url": str(src.get("url") or "").strip(),
+            "title": str(src.get("title") or "").strip(),
+            "depth": depth, "include_links": include_links,
+            "max_pages": _int("max_pages", 12),
+            "category": str(src.get("category") or "web").strip() or "web",
+            "tags": src.get("tags") or "",
+            "author": str(src.get("author") or "zWiki WebImport"),
+            "review": _bool("review", False) or mode == "review",
+            "html": str(src.get("html") or ""),
+            "timeout_s": float(_int("timeout_s", 20) or 20),
+            "max_asset_mb": float(_int("max_asset_mb", 80) or 80),
+        }
+
+    def _run_webimport(src: Dict[str, Any]) -> Dict[str, Any]:
+        return svc.webimport.import_url(**_webimport_params(src))
+
+    @app.post("/api/webimport")
+    def api_webimport():
+        if not token_ok("submit_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid submit token"}}), 403
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            body = request.form.to_dict()
+        try:
+            res = _run_webimport(body)
+            return jsonify({"ok": True, "data": res})
+        except ProtocolError as exc:
+            return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), 400
+        except Exception as exc:  # noqa: BLE001
+            return jsonify({"ok": False, "error": {"code": "IMPORT_FAILED", "message": "%s: %s" % (type(exc).__name__, exc)}}), 500
+
+    @app.get("/api/webimport")
+    def api_webimport_get():
+        """Browser bookmarklet / curl friendly trigger: /api/webimport?url=...&depth=1&include_links=1"""
+        if not token_ok("submit_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid submit token"}}), 403
+        try:
+            res = _run_webimport(request.args.to_dict())
+            return jsonify({"ok": True, "data": res})
+        except ProtocolError as exc:
+            return jsonify({"ok": False, "error": {"code": exc.code, "message": exc.message}}), 400
+        except Exception as exc:  # noqa: BLE001
+            return jsonify({"ok": False, "error": {"code": "IMPORT_FAILED", "message": "%s: %s" % (type(exc).__name__, exc)}}), 500
+
+    @app.post("/webimport")
+    def page_webimport_submit():
+        if not token_ok("submit_token"):
+            return jsonify({"ok": False, "error": {"code": "FORBIDDEN", "message": "invalid submit token"}}), 403
+        try:
+            res = _run_webimport(request.form.to_dict())
+        except Exception as exc:  # noqa: BLE001
+            payload = _import_page_payload()
+            return render_template("import.html", error="网页导入失败：%s" % exc, webimport_error=str(exc),
+                                   webimport_url=request.form.get("url") or "", **payload), 400
+        slug = res.get("slug") or ""
+        if slug:
+            return redirect(url_for("page_view", slug=slug))
+        if res.get("submission_id"):
+            return redirect(url_for("page_import") + "?submitted=%s" % res["submission_id"])
+        return redirect(url_for("page_import"))
+
+    @app.get("/media/webarchive/<path:relpath>")
+    def media_webarchive(relpath: str):
+        return send_from_directory(svc.webimport.archive_root, relpath)
+
+    @app.get("/api/webimport/capabilities")
+    def api_webimport_caps():
+        return jsonify({"ok": True, "data": {
+            "enabled": True, "archive_root": "/media/webarchive/",
+            "endpoint": "/api/webimport", "mcp_tool": "wiki_import_web",
+            "options": ["url", "title", "include_links", "depth (1-3)", "max_pages",
+                        "category", "tags", "author", "review", "html", "timeout_s", "max_asset_mb"],
+            "media": ["img", "video", "audio", "source", "track", "link[stylesheet/icon]", "css url()", "poster"],
+        }})
 
     # ------------------------------------------------------------ HTTP API
     @app.get("/api/health")

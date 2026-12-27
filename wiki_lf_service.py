@@ -392,9 +392,9 @@ def _selftest(cfg) -> int:
         expected_tools = ["wiki_status", "wiki_list_pages", "wiki_get_page", "wiki_search", "wiki_history",
                           "wiki_diff", "wiki_recent", "wiki_submissions", "wiki_submission", "wiki_demo_status",
                           "wiki_save_page", "wiki_delete_page", "wiki_revert_page", "wiki_submit", "wiki_ingest",
-                          "wiki_review", "wiki_demo_load", "wiki_rag_status", "wiki_rag_sync", "wiki_rag_search",
-                          "wiki_rag_ask"]
-        check("mcp tools/list 21 tools", len(tool_names) == len(expected_tools)
+                          "wiki_review", "wiki_demo_load", "wiki_import_web",
+                          "wiki_rag_status", "wiki_rag_sync", "wiki_rag_search", "wiki_rag_ask"]
+        check("mcp tools/list 22 tools", len(tool_names) == len(expected_tools)
               and all(n in tool_names for n in expected_tools))
         check("mcp tool schema shape", all(
             t.get("inputSchema", {}).get("type") == "object" and t.get("description")

@@ -42,7 +42,7 @@ from .store import WikiStore
 MAX_TITLE = 300
 MAX_CONTENT = 512 * 1024
 MAX_SUBMISSION_CONTENT = 256 * 1024
-DEFAULT_CATEGORIES = ("general", "pascal", "lingofuse", "python", "ai", "devops", "docs", "research")
+DEFAULT_CATEGORIES = ("general", "web", "pascal", "lingofuse", "python", "ai", "devops", "docs", "research")
 
 
 def now_iso() -> str:
@@ -76,6 +76,9 @@ class WikiService:
         self._hub_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
         # Document conversion / one-click import center.
         self.docs = DocImportManager(self)
+        # Web page mirror / crawler import into the wiki (assets + localized HTML + Markdown page).
+        from .webimport import WebImportManager
+        self.webimport = WebImportManager(self, cfg)
         self._seed_if_empty()
 
     # ---------------------------------------------------- Z-AgentHub MCP client

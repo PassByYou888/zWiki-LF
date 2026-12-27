@@ -105,6 +105,74 @@
     </form>
   </section>
 
+  <section class="card import-card" id="webimport">
+    <div class="card-head">
+      <div>
+        <span class="eyebrow-sm">WEB MIRROR · 爬虫网页导入</span>
+        <h2>{{ t('网页整页搬到 Wiki（图片/视频本地化）') }}</h2>
+      </div>
+      <span class="badge">Z 系爬虫镜像</span>
+    </div>
+    <p class="card-sub">输入网址即可把网页完整复制到 Wiki：图片、视频、音频、样式等资源全部下载到本地并重写为本地地址，同时生成 Markdown 页面。可选择是否保留链接并下载一级/二级/三级链接；无法下载的链接会自动清除。</p>
+    {% if webimport_error %}<div class="alert alert-error">网页导入失败：{{ webimport_error }}</div>{% endif %}
+    <form method="post" action="/webimport" class="form-stack" id="webimportForm">
+      <label class="field">
+        <span>网页地址（URL）</span>
+        <input type="url" name="url" required placeholder="https://example.com/article" value="{{ webimport_url or '' }}">
+      </label>
+      <div class="field-grid">
+        <label class="field">
+          <span>页面标题（可选）</span>
+          <input type="text" name="title" placeholder="留空则使用网页标题">
+        </label>
+        <label class="field">
+          <span>目标分类</span>
+          <select name="category">
+            {% for c in categories %}<option value="{{ c }}" {{ 'selected' if c == 'web' else '' }}>{{ category_labels.get(c, c) }}（{{ c }}）</option>{% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span>链接选项</span>
+          <select name="include_links">
+            <option value="0">不保留链接（清除全部超链接）</option>
+            <option value="1">保留并下载链接页面</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>链接深度（启用链接时生效）</span>
+          <select name="depth">
+            <option value="1">一级链接</option>
+            <option value="2">二级链接</option>
+            <option value="3">三级链接</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>最多下载页面数</span>
+          <input type="number" name="max_pages" min="1" max="30" value="12">
+        </label>
+        <label class="field">
+          <span>标签</span>
+          <input type="text" name="tags" placeholder="web, 镜像">
+        </label>
+        <label class="field">
+          <span>入库方式</span>
+          <select name="mode">
+            <option value="publish">直接发布到 Wiki（推荐）</option>
+            <option value="review">进入审核队列</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>操作者</span>
+          <input type="text" name="author" value="zWiki WebImport">
+        </label>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">下载并导入 Wiki</button>
+        <span class="form-hint">也可用 curl / MCP / 命令行触发：<code>curl "http://127.0.0.1:8790/api/webimport?url=https://example.com"</code></span>
+      </div>
+    </form>
+  </section>
+
   <div class="stack">
     <section class="card import-card">
       <div class="card-head">

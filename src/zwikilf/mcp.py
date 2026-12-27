@@ -261,6 +261,25 @@ def build_tool_specs() -> List[Dict[str, Any]]:
             "annotations": _ann("载入演示数据", destructive=True),
         },
         {
+            "name": "wiki_import_web",
+            "description": "用 Z 系爬虫/镜像能力把指定网址的网页搬到 Wiki：下载图片、视频、音频、样式等全部资源到本地并重写为本地地址，生成 Markdown 页面。include_links=false 时清除所有超链接；include_links=true 时按 depth(1-3) 下载链接页面，无法下载的链接自动移除。也支持传入爬虫已抓到的 html 走同一条本地化路线。",
+            "inputSchema": _obj({
+                "url": _p("要导入的网页地址（http/https）", type="string"),
+                "title": _p("页面标题，可选，留空用网页标题", type="string"),
+                "include_links": _p("是否保留并下载链接页面，默认 false", type="boolean"),
+                "depth": _p("链接深度 1-3，默认 1（仅 include_links=true 时生效）", type="integer", minimum=1, maximum=3),
+                "max_pages": _p("最多下载页面数，默认 12", type="integer", minimum=1, maximum=30),
+                "category": _p("目标分类，默认 web", type="string"),
+                "tags": tags_schema,
+                "author": _p("操作者署名，默认 zWiki WebImport", type="string"),
+                "review": _p("是否进入审核队列（默认 false 直接发布）", type="boolean"),
+                "html": _p("可选：由爬虫提供的网页 HTML（提供后不再请求该 url 的页面本身）", type="string"),
+                "timeout_s": _p("单个请求超时秒数，默认 20", type="number"),
+                "max_asset_mb": _p("单个资源大小上限 MB，默认 80", type="number"),
+            }, required=["url"]),
+            "annotations": _ann("网页镜像导入 Wiki"),
+        },
+        {
             "name": "wiki_rag_status",
             "description": "查看与 Z-AgentHub RAG / Weaver 的协同状态（未配置时返回独立运行模式）。",
             "inputSchema": _obj({
@@ -596,6 +615,7 @@ class WikiMCPCore:
             "wiki_ingest": self._tool_ingest,
             "wiki_review": self._tool_review,
             "wiki_demo_load": self._tool_demo_load,
+            "wiki_import_web": self._tool_import_web,
             "wiki_rag_status": self._tool_rag_status,
             "wiki_rag_sync": self._tool_rag_sync,
             "wiki_rag_search": self._tool_rag_search,
@@ -1037,6 +1057,24 @@ class WikiMCPCore:
         return self.svc.load_demo(reset=action in ("reset", "use", "replace"),
                                   actor=self._opt_str(args, "actor", "mcp-demo") or "mcp-demo",
                                   lang="en" if str(dlang).lower().startswith("en") else "zh-CN")
+
+    def _tool_import_web(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        url = self._req_str(args, "url")
+        include_links = self._opt_bool(args, "include_links", False)
+        depth = self._opt_int(args, "depth", 1 if include_links else 0, 0, 3)
+        return self.svc.webimport.import_url(
+            url,
+            title=self._opt_str(args, "title", ""),
+            depth=depth, include_links=include_links,
+            max_pages=self._opt_int(args, "max_pages", 12, 1, 30),
+            category=self._opt_str(args, "category", "web") or "web",
+            tags=args.get("tags") or "",
+            author=self._opt_str(args, "author", "zWiki WebImport") or "zWiki WebImport",
+            review=self._opt_bool(args, "review", False),
+            html=self._opt_str(args, "html", ""),
+            timeout_s=float(self._opt_int(args, "timeout_s", 20, 3, 90)),
+            max_asset_mb=float(self._opt_int(args, "max_asset_mb", 80, 1, 1024)),
+        )
 
     def _tool_rag_status(self, args: Dict[str, Any]) -> Dict[str, Any]:
         return self.svc.rag_status(probe=self._opt_bool(args, "probe", True))
