@@ -16,13 +16,26 @@ from urllib.parse import quote
 
 from markdown_it import MarkdownIt
 
+from .highlight import highlight_code
+
 _WIKILINK_RE = re.compile(r"\[\[([^\[\]\|\n]{1,160})(?:\|([^\[\]\n]{1,160}))?\]\]")
 _TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _render_fence(tokens, idx, options, env):
+    token = tokens[idx]
+    info = (token.info or "").strip()
+    lang = info.split()[0] if info else "text"
+    code = token.content or ""
+    if code.endswith("\n"):
+        code = code[:-1]
+    return highlight_code(code, lang) + "\n"
 
 
 def _make_md() -> MarkdownIt:
     md = MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False})
     md.enable(["table", "strikethrough"])
+    md.renderer.rules["fence"] = _render_fence
     return md
 
 

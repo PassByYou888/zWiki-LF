@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS doc_sources (
     page_rev INTEGER NOT NULL DEFAULT 0,
     job_id INTEGER NOT NULL DEFAULT 0,
     relative_path TEXT NOT NULL DEFAULT '',
+    parts_json TEXT NOT NULL DEFAULT '[]',
     updated_at TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_doc_sources_status ON doc_sources(status, updated_at DESC);
@@ -150,6 +151,14 @@ class WikiStore:
             c = self.conn()
             try:
                 c.executescript(SCHEMA)
+                # Lightweight in-place migration for databases created before
+                # multi-part document import existed (v0.9.0).
+                try:
+                    cols = {r[1] for r in c.execute("PRAGMA table_info(doc_sources)").fetchall()}
+                    if "parts_json" not in cols:
+                        c.execute("ALTER TABLE doc_sources ADD COLUMN parts_json TEXT NOT NULL DEFAULT '[]'")
+                except Exception:  # noqa: BLE001
+                    pass
                 self._init_fts(c)
                 c.commit()
             finally:

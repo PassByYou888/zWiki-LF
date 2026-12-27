@@ -142,9 +142,9 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         return Markup("".join(out))
 
     CATEGORY_SOURCES = {
-        "general": "综合", "pascal": "Pascal", "lingofuse": "LingoFuse",
-        "python": "Python", "ai": "AI", "devops": "DevOps", "docs": "文档",
-        "research": "研究",
+        "general": "综合", "web": "网页", "pascal": "Pascal", "lingofuse": "LingoFuse",
+        "python": "Python", "ai": "AI", "devops": "DevOps", "code": "源代码",
+        "docs": "文档", "research": "研究",
     }
 
     @app.context_processor
@@ -529,10 +529,10 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         try:
             job = svc.docs.create_job(
                 roots=roots, mode=form.get("mode") or "publish",
-                category=form.get("category") or "docs", tags=form.get("tags") or "",
+                category=form.get("category") or "auto", tags=form.get("tags") or "",
                 include_exts=exts, recursive=(form.get("recursive") or "1") == "1",
                 max_files=int(form.get("max_files") or 2000),
-                max_file_mb=float(form.get("max_file_mb") or 25),
+                max_file_mb=float(form.get("max_file_mb") or 64),
                 author=form.get("author") or "zWiki DocImport")
         except Exception as exc:  # noqa: BLE001
             payload = _import_page_payload()
@@ -548,9 +548,10 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         try:
             job = svc.docs.save_uploads(
                 uploads, mode=request.form.get("mode") or "publish",
-                category=request.form.get("category") or "docs",
+                category=request.form.get("category") or "auto",
                 tags=request.form.get("tags") or "",
-                author=request.form.get("author") or "zWiki DocImport")
+                author=request.form.get("author") or "zWiki DocImport",
+                include_exts=request.form.getlist("exts") or None)
         except Exception as exc:  # noqa: BLE001
             payload = _import_page_payload()
             return render_template("import.html", error=str(exc), **payload), 400
@@ -611,10 +612,10 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
             job = svc.docs.create_job(
                 roots=roots, mode=str(body.get("mode") or "publish"),
                 category=str(body.get("category") or "docs"), tags=body.get("tags") or "",
-                include_exts=body.get("exts") or body.get("include_exts") or None,
+                include_exts=body.get("exts") or body.get("include_exts") or body.get("groups") or None,
                 recursive=bool(body.get("recursive", True)),
                 max_files=int(body.get("max_files") or 2000),
-                max_file_mb=float(body.get("max_file_mb") or 25),
+                max_file_mb=float(body.get("max_file_mb") or 64),
                 author=str(body.get("author") or "api-doc-import"))
             return jsonify({"ok": True, "data": job})
         except Exception as exc:  # noqa: BLE001
@@ -633,7 +634,8 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
                 uploads, mode=request.form.get("mode") or "publish",
                 category=request.form.get("category") or "docs",
                 tags=request.form.get("tags") or "",
-                author=request.form.get("author") or "api-upload")
+                author=request.form.get("author") or "api-upload",
+                include_exts=request.form.getlist("exts") or None)
             return jsonify({"ok": True, "data": job})
         except Exception as exc:  # noqa: BLE001
             return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": str(exc)}}), 400
@@ -649,6 +651,8 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
                 res = svc.docs.preview_bytes(f.filename or "document", f.read())
             else:
                 res = svc.docs.preview(str(body.get("path") or ""))
+            res = dict(res)
+            res["html"] = render_markdown(res.get("markdown") or "", resolver=svc.resolve_title)
             return jsonify({"ok": True, "data": res})
         except Exception as exc:  # noqa: BLE001
             return jsonify({"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": str(exc)}}), 400

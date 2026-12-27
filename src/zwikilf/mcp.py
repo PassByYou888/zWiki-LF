@@ -45,6 +45,8 @@ READ_ONLY_TOOLS = {
     "wiki_submissions",
     "wiki_submission",
     "wiki_demo_status",
+    "wiki_import_capabilities",
+    "wiki_import_job",
     "wiki_rag_status",
     "wiki_rag_search",
     "wiki_rag_ask",
@@ -280,6 +282,47 @@ def build_tool_specs() -> List[Dict[str, Any]]:
             "annotations": _ann("网页镜像导入 Wiki"),
         },
         {
+            "name": "wiki_import_capabilities",
+            "description": "查看文档一键导入中心能力：424 种格式、6 大格式组、LingoFuse 与 Notepad++ 全部源代码后缀、语法高亮引擎与统计。",
+            "inputSchema": _obj({}),
+            "annotations": _ann("查看文档导入能力", read_only=True, idempotent=True),
+        },
+        {
+            "name": "wiki_import_docs",
+            "description": "一键导入目录或文件到 Wiki：支持 Office、其他与不常见办公格式、纯文本/超大文本、JSON/XML/HTML/H5/配置、LingoFuse 全部语言与 Notepad++ 全部源代码后缀；源代码自动高亮，超大文件自动分卷为多个 Wiki 页面。",
+            "inputSchema": _obj({
+                "roots": {
+                    "oneOf": [
+                        {"type": "string", "description": "一个或多个路径：换行/分号分隔"},
+                        {"type": "array", "items": {"type": "string"}, "description": "路径数组（文件、目录、整盘或 UNC 共享）"},
+                    ],
+                    "description": "要导入的文件、目录、整盘或网络共享路径",
+                },
+                "paths": _p("roots 的别名，路径数组或换行分隔字符串", type="array", items={"type": "string"}),
+                "root": _p("单个文件或目录路径", type="string"),
+                "groups": _p("格式组过滤：office / ebook / text / data / web / code，或 @code 等组标记；省略=全部", type="array", items={"type": "string"}),
+                "exts": _p("扩展名或格式键过滤，如 .pdf,.py,makefile；省略=全部", type="array", items={"type": "string"}),
+                "mode": _p("publish（直接发布，默认）或 review（进入审核队列）", type="string", enum=["publish", "review"]),
+                "category": _p("目标分类；auto（默认）会按格式自动识别源代码→code，其余→docs", type="string"),
+                "tags": tags_schema,
+                "recursive": _p("是否递归扫描子目录，默认 true", type="boolean"),
+                "max_files": _p("最多处理文件数，默认 2000", type="integer", minimum=1, maximum=100000),
+                "max_file_mb": _p("单文件上限 MB，默认 64", type="number", minimum=0.1, maximum=2048),
+                "author": _p("操作者署名，默认 mcp-doc-import", type="string"),
+                "wait_seconds": _p("等待任务完成秒数，0（默认）立即返回任务 ID", type="number", minimum=0, maximum=600),
+            }),
+            "annotations": _ann("一键导入文档与源代码目录"),
+        },
+        {
+            "name": "wiki_import_job",
+            "description": "查询文档导入任务进度与结果（发现/导入/更新/跳过/失败统计）；可指定 wait_seconds 等待任务完成。",
+            "inputSchema": _obj({
+                "job_id": _p("导入任务 ID", type="integer", minimum=1),
+                "wait_seconds": _p("等待完成秒数，默认 0 立即返回", type="number", minimum=0, maximum=600),
+            }, required=["job_id"]),
+            "annotations": _ann("查询文档导入任务", read_only=True, idempotent=True),
+        },
+        {
             "name": "wiki_rag_status",
             "description": "查看与 Z-AgentHub RAG / Weaver 的协同状态（未配置时返回独立运行模式）。",
             "inputSchema": _obj({
@@ -323,6 +366,38 @@ def build_tool_specs() -> List[Dict[str, Any]]:
 
 
 EN_TOOL_META: Dict[str, Dict[str, Any]] = {
+    "wiki_import_capabilities": {
+        "title": "Document import capabilities",
+        "description": "Inspect the one-click document import center: 424 formats, 6 format groups, all LingoFuse and Notepad++ source suffixes, syntax highlighting engine, limits and stats.",
+        "params": {},
+    },
+    "wiki_import_docs": {
+        "title": "One-click import documents/folders",
+        "description": "Import files or directories into Wiki in one click: Office and less-common office formats, plain/large text, JSON/XML/HTML/H5/config, all LingoFuse languages and all Notepad++ source suffixes. Source code is syntax-highlighted; very large files are split into linked Wiki pages.",
+        "params": {
+            "roots": "Files, folders, drive roots or UNC paths to import",
+            "paths": "Alias of roots",
+            "root": "Single file or folder path",
+            "groups": "Format groups: office / ebook / text / data / web / code, or @code style tokens; empty = all",
+            "exts": "Extension or format-key filter, e.g. .pdf, .py, makefile; empty = all",
+            "mode": "publish (default) or review",
+            "category": "Target category; auto (default) sends source code to code and other formats to docs",
+            "tags": "Tags (comma-separated string or array)",
+            "recursive": "Recursively scan subfolders (default true)",
+            "max_files": "Maximum files per job (default 2000)",
+            "max_file_mb": "Maximum file size in MB (default 64)",
+            "author": "Operator signature",
+            "wait_seconds": "Seconds to wait for completion; 0 returns the job ID immediately",
+        },
+    },
+    "wiki_import_job": {
+        "title": "Document import job progress",
+        "description": "Inspect a document import job's progress and result counts; optionally wait up to wait_seconds for completion.",
+        "params": {
+            "job_id": "Import job ID",
+            "wait_seconds": "Seconds to wait for completion; 0 returns immediately",
+        },
+    },
     "wiki_status": {
         "title": "Wiki service status",
         "description": "Inspect zWiki-LF service status: health checks, page/revision/review statistics, demo data mode, RAG configuration, and MCP information.",
@@ -616,6 +691,9 @@ class WikiMCPCore:
             "wiki_review": self._tool_review,
             "wiki_demo_load": self._tool_demo_load,
             "wiki_import_web": self._tool_import_web,
+            "wiki_import_capabilities": self._tool_import_capabilities,
+            "wiki_import_docs": self._tool_import_docs,
+            "wiki_import_job": self._tool_import_job,
             "wiki_rag_status": self._tool_rag_status,
             "wiki_rag_sync": self._tool_rag_sync,
             "wiki_rag_search": self._tool_rag_search,
@@ -1075,6 +1153,64 @@ class WikiMCPCore:
             timeout_s=float(self._opt_int(args, "timeout_s", 20, 3, 90)),
             max_asset_mb=float(self._opt_int(args, "max_asset_mb", 80, 1, 1024)),
         )
+
+    def _tool_import_capabilities(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        caps = dict(self.svc.docs.capabilities())
+        caps["stats"] = self.svc.docs.stats()
+        return caps
+
+    def _tool_import_docs(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        roots_raw = args.get("roots")
+        if roots_raw is None:
+            roots_raw = args.get("paths")
+        if roots_raw is None:
+            roots_raw = args.get("root")
+        if isinstance(roots_raw, str):
+            roots = [x.strip() for x in roots_raw.replace(";", "\n").splitlines() if x.strip()]
+        elif isinstance(roots_raw, list):
+            roots = [str(x).strip() for x in roots_raw if str(x).strip()]
+        else:
+            roots = []
+        groups = args.get("groups")
+        if isinstance(groups, str):
+            groups = [x.strip() for x in groups.replace(";", ",").split(",") if x.strip()]
+        exts = args.get("exts") or args.get("include_exts") or groups or None
+        if isinstance(exts, str):
+            exts = [x.strip() for x in exts.replace(";", ",").split(",") if x.strip()]
+        mode = (self._opt_str(args, "mode", "publish") or "publish").lower()
+        try:
+            max_mb = float(args.get("max_file_mb") if args.get("max_file_mb") is not None else 64)
+        except (TypeError, ValueError):
+            max_mb = 64.0
+        max_mb = max(0.1, min(max_mb, 2048.0))
+        job = self.svc.docs.create_job(
+            roots=roots, mode=mode,
+            category=self._opt_str(args, "category", "auto") or "auto",
+            tags=args.get("tags") or "",
+            include_exts=exts,
+            recursive=self._opt_bool(args, "recursive", True),
+            max_files=self._opt_int(args, "max_files", 2000, 1, 100000),
+            max_file_mb=max_mb,
+            author=self._opt_str(args, "author", "mcp-doc-import") or "mcp-doc-import",
+        )
+        wait = float(args.get("wait_seconds") or 0)
+        if wait > 0:
+            job = self.svc.docs.wait_job(int(job["id"]), timeout=min(wait, 600.0))
+        return job
+
+    def _tool_import_job(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        raw = args.get("job_id")
+        try:
+            jid = int(raw)
+        except (TypeError, ValueError):
+            jid = 0
+        if jid <= 0:
+            raise ProtocolError("INVALID_ARGUMENT", "job_id is required")
+        job = self.svc.docs.get_job(jid)
+        wait = float(args.get("wait_seconds") or 0)
+        if wait > 0 and job.get("status") in ("queued", "running"):
+            job = self.svc.docs.wait_job(jid, timeout=min(wait, 600.0))
+        return job
 
     def _tool_rag_status(self, args: Dict[str, Any]) -> Dict[str, Any]:
         return self.svc.rag_status(probe=self._opt_bool(args, "probe", True))

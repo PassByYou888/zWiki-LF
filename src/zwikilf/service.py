@@ -42,7 +42,7 @@ from .store import WikiStore
 MAX_TITLE = 300
 MAX_CONTENT = 512 * 1024
 MAX_SUBMISSION_CONTENT = 256 * 1024
-DEFAULT_CATEGORIES = ("general", "web", "pascal", "lingofuse", "python", "ai", "devops", "docs", "research")
+DEFAULT_CATEGORIES = ("general", "web", "pascal", "lingofuse", "python", "ai", "devops", "code", "docs", "research")
 
 
 def now_iso() -> str:
