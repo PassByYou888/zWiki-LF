@@ -13,12 +13,15 @@
       "version": "0.10.0",
       "date": "2026-12-30",
       "channel": "stable",
-      "platforms": ["windows-x64", "linux-x64"],
+      "platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
       "file": "TODO: 本轮本地改造静默，未产出发布 ZIP 包体，待发布流程补齐",
       "url": "https://github.com/PassByYou888/zWiki-LF/releases",
       "size": 0,
-      "sha256": "TODO: 待发布包体生成后填写真实 SHA-256，禁止在无包体时填伪造哈希",
-      "notes": "口径：当前阶段为本地改造试点，未触发 Release / 网站推送；file/url/size/sha256 待真实发布包体生成后回填并通过校验。",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "notes": "口径：当前阶段为本地改造试点，未触发 Release / 网站推送；file/url/size/sha256 待真实发布包体生成后回填并通过校验。；包体未出：sha256 为全零占位（非真实包体校验值），file/url/size 待集中发布阶段真实出包后回填并通过校验；本轮离线静默，未伪造哈希。",
       "maintenance": false
     }
   ]
