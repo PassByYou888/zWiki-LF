@@ -1,0 +1,60 @@
+{
+  "schema": "zsuite.dependencies.v1",
+  "tool_id": "zwiki-lf",
+  "version": "0.10.0",
+  "upstreams": [
+    {
+      "id": "python-runtime",
+      "display_name": "Python 3.14 运行时",
+      "kind": "python",
+      "required": true,
+      "fallback": "缺少 Python 3.14 运行时则 Web 与 MCP 入口均无法启动；本工具不内置解释器，需由 Z 系统一运行时分发目录提供。"
+    },
+    {
+      "id": "flask",
+      "display_name": "Flask Web 框架",
+      "kind": "python",
+      "required": true,
+      "fallback": "缺少 Flask 时 Web 控制台不可用；MCP stdio 入口不依赖 Flask。"
+    },
+    {
+      "id": "z-agenthub",
+      "display_name": "Z-AgentHub（RAG 同步 / 检索增强）",
+      "kind": "service",
+      "required": false,
+      "endpoint": "http://127.0.0.1:19100",
+      "health_check": "/v1/models",
+      "fallback": "未接入 Z-AgentHub 时，Wiki 浏览、搜索、编辑与审核不受影响；RAG 同步与问答接口返回不可用提示。"
+    }
+  ],
+  "models": [],
+  "runtimes": {
+    "python": {
+      "profile": "embedded-python-3.14",
+      "packages": [
+        { "name": "flask", "version": "3.1.3", "required": true }
+      ],
+      "system_python_allowed": false
+    },
+    "gpu": {
+      "required": false,
+      "notes": "纯本地文档与检索功能，CPU 即可运行；不使用 GPU。"
+    }
+  },
+  "services": [
+    { "name": "zWiki-LF Web", "port": 8790, "start": "python wiki_lf_service.py --web", "health": "/" }
+  ],
+  "data_paths": [
+    "data/"
+  ],
+  "compatibility": {
+    "min_suite_version": "1.0.0",
+    "os": ["Windows", "Linux"],
+    "notes": "本轮在 Windows x86_64 以 C:\\Python314 (3.14.7) + Flask 3.1.3 完成本地回归；未内置解释器，发布包需由统一运行时提供。"
+  },
+  "consumers_policy": {
+    "consumers": ["zsearch-studio", "ztoolbox", "zpascal.net"],
+    "contract_version": "1.0.0"
+  },
+  "edges": ["WEB-01", "MCP-01"]
+}

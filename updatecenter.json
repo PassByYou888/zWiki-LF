@@ -1,0 +1,25 @@
+{
+  "schema": "zsuite.updatecenter.v1",
+  "tool_id": "zwiki-lf",
+  "name": "zWiki-LF",
+  "project_url": "https://zpascal.net",
+  "repo_url": "https://github.com/PassByYou888/zWiki-LF",
+  "version": "0.10.0",
+  "channel": "stable",
+  "min_updatecenter_version": "1.0.0",
+  "min_suite_version": "1.0.0",
+  "releases": [
+    {
+      "version": "0.10.0",
+      "date": "2026-12-30",
+      "channel": "stable",
+      "platforms": ["windows-x64", "linux-x64"],
+      "file": "TODO: 本轮本地改造静默，未产出发布 ZIP 包体，待发布流程补齐",
+      "url": "https://github.com/PassByYou888/zWiki-LF/releases",
+      "size": 0,
+      "sha256": "TODO: 待发布包体生成后填写真实 SHA-256，禁止在无包体时填伪造哈希",
+      "notes": "口径：当前阶段为本地改造试点，未触发 Release / 网站推送；file/url/size/sha256 待真实发布包体生成后回填并通过校验。",
+      "maintenance": false
+    }
+  ]
+}

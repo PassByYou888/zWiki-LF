@@ -1,0 +1,44 @@
+{
+  "schema": "zsuite.tool.v1",
+  "id": "zwiki-lf",
+  "display_name": "zWiki-LF",
+  "version": "0.10.0",
+  "description": "Z 系本地 Wiki 信息系统：页面浏览 / 搜索 / 在线编辑 / 修订历史 / 审核队列 / 媒体库，提供 stdio 与 HTTP MCP 接口，可被 Z-AgentHub 与 ZSearch-Studio 检索。",
+  "license": "MIT",
+  "github_url": "https://github.com/PassByYou888/zWiki-LF",
+  "gitee_url": "https://gitee.com/passbyyou888/zWiki-LF",
+  "website_url": "https://zpascal.net",
+  "categories": [
+    "wiki",
+    "docs",
+    "web"
+  ],
+  "entries": {
+    "web": "python wiki_lf_service.py --web",
+    "cli": "python wiki_lf_service.py",
+    "mcp": "python wiki_mcp.py --stdio",
+    "service_port": 8790
+  },
+  "mcp_server": "zwiki-lf",
+  "mcp_tools": [
+    "wiki_status",
+    "wiki_list_pages",
+    "wiki_get_page",
+    "wiki_search",
+    "wiki_save_page",
+    "wiki_submit",
+    "wiki_rag_sync"
+  ],
+  "dependencies_manifest": "DEPENDENCIES.json",
+  "update_manifest": "updatecenter.json",
+  "ui_profile": {
+    "type": "L",
+    "theme_default": "light",
+    "theme_supported": [
+      "light",
+      "dark"
+    ],
+    "ui_kit_version": "1.1.0",
+    "design_doc": "docs/UI_DESIGN.md"
+  }
+}
