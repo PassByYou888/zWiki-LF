@@ -11,17 +11,18 @@
   "releases": [
     {
       "version": "0.10.0",
-      "date": "2026-12-30",
+      "date": "2026-12-31",
       "channel": "stable",
       "platforms": [
         "windows-x64",
         "linux-x64"
       ],
-      "file": "TODO: 本轮本地改造静默，未产出发布 ZIP 包体，待发布流程补齐",
-      "url": "https://github.com/PassByYou888/zWiki-LF/releases",
+      "file": "zWiki-LF-0.10.0-win64.zip",
+      "url": "https://github.com/PassByYou888/zWiki-LF/releases/download/v0.10.0/zWiki-LF-0.10.0-win64.zip",
       "size": 0,
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "notes": "口径：当前阶段为本地改造试点，未触发 Release / 网站推送；file/url/size/sha256 待真实发布包体生成后回填并通过校验。；包体未出：sha256 为全零占位（非真实包体校验值），file/url/size 待集中发布阶段真实出包后回填并通过校验；本轮离线静默，未伪造哈希。",
+      "release_status": "pending",
+      "notes": "未发版占位：当前为本地改造阶段，尚未发布 GitHub Release，资产不可下载；file/url/size/sha256 为占位值（size=0、sha256 全零），正式发布出包后回填真实资产与哈希并校验。",
       "maintenance": false
     }
   ]
