@@ -1060,3 +1060,111 @@
     syncSourceUi();
   };
 })();
+
+/* Z·Flux unified dialogs: About / Dependencies / Update / Settings (ui-kit v1.1) */
+(function () {
+  "use strict";
+  var S = window.ZWIKI_SUITE || {};
+  function esc(v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function tr(k) { return window.ZWIKI_TR ? window.ZWIKI_TR(k) : k; }
+
+  var modal = document.getElementById("suiteModal");
+  var titleEl = document.getElementById("suiteModalTitle");
+  var bodyEl = document.getElementById("suiteModalBody");
+  if (!modal || !titleEl || !bodyEl) return;
+
+  function row(label, value, mono) {
+    return '<div class="info-row"><span class="info-label">' + esc(label) +
+      '</span><span class="info-value' + (mono ? " mono" : "") + '">' + value + "</span></div>";
+  }
+  function link(url) {
+    return '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url) + "</a>";
+  }
+
+  function setTheme(theme) {
+    var root = document.documentElement;
+    root.setAttribute("data-theme", theme);
+    try { localStorage.setItem("zwiki-theme", theme); } catch (e) {}
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#111827" : "#1F2937");
+    var btn = document.getElementById("themeToggle");
+    if (btn) btn.setAttribute("aria-label", theme === "dark" ? tr("theme.toDark") : tr("theme.toLight"));
+  }
+
+  var DIALOGS = {
+    about: function () {
+      titleEl.textContent = tr("关于");
+      var html = row(tr("项目"), esc(S.title) + " <span class='dep-meta'>" + esc(S.id) + "</span>");
+      html += row(tr("版本"), "v" + esc(S.version), true);
+      html += row(tr("许可证"), esc(S.license));
+      html += row(tr("端点"), esc(S.endpoint), true);
+      html += row(tr("端口"), esc(S.port), true);
+      html += row(tr("本机 MCP 工具"), esc(S.mcpCount));
+      html += row("GitHub", link(S.github));
+      html += row("Gitee", link(S.gitee));
+      bodyEl.innerHTML = html;
+    },
+    deps: function () {
+      titleEl.textContent = tr("依赖");
+      var html = '<ul class="dep-list">' +
+        '<li><span class="dep-name">Python</span><span class="dep-meta">3.14 runtime · required</span></li>' +
+        '<li><span class="dep-name">Flask</span><span class="dep-meta">Web 框架 · required</span></li>' +
+        '<li><span class="dep-name">Python 标准库</span><span class="dep-meta">stdlib · required</span></li>' +
+        '<li><span class="dep-name">Z-AgentHub</span><span class="dep-meta">可选 · RAG 同步 / 检索增强，缺失时不影响浏览与编辑</span></li>' +
+        "</ul>" +
+        '<p class="note">' + esc(tr("依赖项来自本机环境与上游服务，状态以依赖页实时探测为准。")) + "</p>";
+      bodyEl.innerHTML = html;
+    },
+    update: function () {
+      titleEl.textContent = tr("更新");
+      var html = row(tr("版本"), "v" + esc(S.version), true);
+      html += row(tr("项目主页"), link(S.github));
+      html += '<p class="note">' + esc(tr("更新说明")) + "</p>";
+      bodyEl.innerHTML = html;
+    },
+    settings: function () {
+      titleEl.textContent = tr("设置");
+      var cur = document.documentElement.getAttribute("data-theme") || "light";
+      var html = '<div class="info-row"><span class="info-label">' + esc(tr("主题外观")) + "</span></div>";
+      html += '<div class="theme-row">' +
+        '<button type="button" class="theme-choice' + (cur === "light" ? " active" : "") + '" data-theme-pick="light">' + esc(tr("浅色")) + "</button>" +
+        '<button type="button" class="theme-choice' + (cur === "dark" ? " active" : "") + '" data-theme-pick="dark">' + esc(tr("深色")) + "</button>" +
+        "</div>" +
+        '<p class="note">' + esc(tr("界面设置")) + "：" + esc(tr("主题外观")) + " · " + esc(tr("浅色")) + " / " + esc(tr("深色")) + "。</p>";
+      bodyEl.innerHTML = html;
+      var picks = bodyEl.querySelectorAll("[data-theme-pick]");
+      Array.prototype.forEach.call(picks, function (b) {
+        b.addEventListener("click", function () {
+          setTheme(b.getAttribute("data-theme-pick"));
+          Array.prototype.forEach.call(picks, function (x) { x.classList.toggle("active", x === b); });
+        });
+      });
+    }
+  };
+
+  function open(key) {
+    var fn = DIALOGS[key];
+    if (!fn) return;
+    fn();
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+  }
+  function close() {
+    modal.hidden = true;
+    document.body.style.overflow = "";
+  }
+
+  document.addEventListener("click", function (ev) {
+    var opener = ev.target.closest ? ev.target.closest("[data-dialog]") : null;
+    if (opener) { open(opener.getAttribute("data-dialog")); return; }
+    var closer = ev.target.closest ? ev.target.closest("[data-modal-close]") : null;
+    if (closer) close();
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && !modal.hidden) close();
+  });
+})();

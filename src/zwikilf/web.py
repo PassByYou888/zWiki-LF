@@ -170,6 +170,7 @@ def create_app(cfg: Dict[str, Any], service: Optional[WikiService] = None) -> Fl
         cats = {c: tr(src) for c, src in CATEGORY_SOURCES.items()}
         return {
             "site": {
+                "id": "zwiki-lf",
                 "title": cfg.get("web_title") or "zWiki-LF",
                 "subtitle": _subtitle(locale),
                 "version": __version__,
