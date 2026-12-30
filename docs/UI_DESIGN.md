@@ -67,3 +67,13 @@
   - R-04：手机端导航横向隐藏部分链接 → 改为自动换行，6 个链接全部可见。
   - R-05：右侧「怎么用」有序列表排版错位 → 新增 `.howto-list` 样式。
 - 结论：PASS。
+
+## 9. UI-2 统一界面对齐（2026-12-30，32 工具批次）
+
+- **Token 基线**：Web 端 CSS 变量对齐 `docs/baseline/ui-tokens.v1.json`：浅色 `--bg #F5F6FA / --surface #FFFFFF / --primary #2563EB`，深色 `--bg #191A1F / --surface #23252C / --primary #60A5FA`；主色由旧靛紫改为基线蓝。
+- **主题**：默认浅色；仅浅色 / 深色两态，移除 `prefers-color-scheme` 跟随逻辑；选择写入 `localStorage`。
+- **顶栏身份区**：工具名 + 项目 ID `zwiki-lf` + 版本徽标；GitHub 链接置于顶栏动作区；依赖 / 更新 / 设置 / 关于为统一弹窗入口。
+- **统一弹窗**：`web/static/suite.css` 提供弹窗壳、信息行、依赖列表、主题选择行；`web/static/wiki.js` 的 `ZWIKI_SUITE` 控制器负责填充与关闭（Esc / 遮罩点击）。
+- **状态条**：`suite-statusbar` 展示就绪、版本、MCP 工具数、端点，置于页脚上方。
+- **三清单**：`tool.json`（ui_profile.type=L，theme_default=light，theme_supported=[light,dark]，ui_kit_version=1.1.0）、`DEPENDENCIES.json`、`updatecenter.json`。
+- **技术栈**：Python 3.14 + Flask + Jinja2 + 原生 CSS/JS；无 LCL 壳；不使用 GPU。
