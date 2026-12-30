@@ -14,14 +14,16 @@
     var btn = document.getElementById("themeToggle");
     if (btn) btn.setAttribute("aria-label", t === "dark" ? tr("theme.toDark") : tr("theme.toLight"));
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", t === "dark" ? "#0b1020" : "#4f46e5");
+    if (meta) meta.setAttribute("content", t === "dark" ? "#111827" : "#1F2937");
   }
   try {
     var saved = localStorage.getItem(KEY);
-    if (saved === "dark" || saved === "light") {
-      root.setAttribute("data-theme", saved);
-    } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    // Z·Flux baseline: light is the default; only an explicit saved choice switches to dark.
+    // No third theme, no "follow system".
+    if (saved === "dark") {
       root.setAttribute("data-theme", "dark");
+    } else {
+      root.setAttribute("data-theme", "light");
     }
   } catch (e) {}
   var themeBtn = document.getElementById("themeToggle");
