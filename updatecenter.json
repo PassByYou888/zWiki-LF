@@ -4,25 +4,24 @@
   "name": "zWiki-LF",
   "project_url": "https://zpascal.net",
   "repo_url": "https://github.com/PassByYou888/zWiki-LF",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "channel": "stable",
   "min_updatecenter_version": "1.0.0",
   "min_suite_version": "1.0.0",
   "releases": [
     {
-      "version": "0.10.0",
+      "version": "0.11.0",
       "date": "2026-12-31",
       "channel": "stable",
       "platforms": [
-        "windows-x64",
-        "linux-x64"
+        "windows-x64"
       ],
-      "file": "zWiki-LF-0.10.0-win64.zip",
-      "url": "https://github.com/PassByYou888/zWiki-LF/releases/download/v0.10.0/zWiki-LF-0.10.0-win64.zip",
+      "file": "zWiki-LF-0.11.0-win64.zip",
+      "url": "https://github.com/PassByYou888/zWiki-LF/releases/download/v0.11.0/zWiki-LF-0.11.0-win64.zip",
       "size": 0,
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "release_status": "pending",
-      "notes": "未发版占位：当前为本地改造阶段，尚未发布 GitHub Release，资产不可下载；file/url/size/sha256 为占位值（size=0、sha256 全零），正式发布出包后回填真实资产与哈希并校验。",
+      "notes": "未发版占位：当前为本地精简重建阶段，尚未发布 GitHub Release，资产不可下载；正式发布出包后回填真实资产与哈希并校验。",
       "maintenance": false
     }
   ]

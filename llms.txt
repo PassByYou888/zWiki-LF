@@ -1,64 +1,16 @@
-# zWiki-LF
+# zWiki-LF — LLM 摘要
 
-> Wiki information system for the Z-series and Pascal: Flask web UI + SQLite pages with append-only revisions and diffs, a LingoFuse IPC service (App `Wiki`, endpoint `ipc:wiki`) and a native MCP server (Streamable HTTP + stdio, 30 tools). The import center ingests a whole directory in one click across 424 formats (Office / ebooks / text / data-config / web / 284 source-code suffixes in 110 languages) with guaranteed syntax highlighting for every imported source file, oversized-file splitting and live preview. The v0.10 media & file library accepts any image, video or whole file and asks you to pick archive (immutable whole file) or split (playable wiki page / converted document), stored as SHA-256 content-addressed blobs with SQLite metadata + FTS5, searchable/browsable/playable/downloadable on phone and desktop. External tool streams submit content through LingoFuse / HTTP / MCP into a human review queue. Ships a built-in Chinese demo dataset (one-click add / reset), a browser console wired to Z-AgentHub MCP, a full online editor workbench with mobile editing, and a phone-friendly responsive UI on a `0.0.0.0` server. Python 3.11+ backend, 7-unit Pascal client, 3 real Lazarus/LCL demos.
+zWiki-LF 是 Z 系本地 Wiki 信息系统（个人与团队知识库）。核心只保留三块：SQLite 数据库（含修订历史与 FTS5 全文检索）、网页服务（浏览 / 搜索 / 编辑 / 提交 / 审核后台）、Windows 桌面 UI 三工具（Studio / Submitter / Review，ZSuite 亮色令牌风格）。
 
-## What it does
+集成方式唯一：标准 MCP over HTTP（`POST /mcp`，JSON-RPC 2.0，17 个 `wiki_*` 工具）。Z-AgentHub 启动时和运行期自动探测本地 Wiki 服务（`GET /api/health` 判活），发现后自动注册为应用 `zwiki` 并生成智能体工具，对话中自动检索。发现状态见 Hub 的 `/api/discovery/status`。
 
-- Pages: Markdown content, summary, category, tags, slug, protection flag; `[[wikilink]]` resolution with backlinks; LIKE search over title/body/tags/summary.
-- Revisions: every save appends `rN`; `wiki.history`, `wiki.diff` (unified diff between any two revisions), revert creates a new revision; identical saves are no-ops.
-- External submissions: `wiki.submit` (single) and `wiki.ingest` (batch, up to 200) enqueue into the `pending` review queue with dedupe by `dedupe_key` or URL; `wiki.review` approves (creates a page, or appends a dated section / replaces content of an existing page via `attach_mode`) or rejects.
-- Trusted editing: `wiki.put`, `wiki.delete`, web editor workbench with live preview, `wiki_cli.py`; online web editing and offline CLI/LingoFuse/Pascal editing share the same store and revisions.
-- Online editor (v0.5): `/new` and `/edit/<slug>` — desktop left edit + right live preview, Markdown toolbar, character/line counters; mobile Edit/Preview tabs + fixed bottom save bar + article-page edit/history bar; local drafts (`localStorage` `zwiki-draft:<slug>` / `zwiki-draft:new`) with restore/discard; `base_rev` optimistic locking returns a 409 conflict comparison page (load latest / view diff / force overwrite); success redirects with `saved=1` and clears drafts.
-- Demo data: built-in Chinese dataset 「星云科技团队知识库」 — 11 pages (16 revisions, 4 pages with edit history) + 6 external submissions (2 pending, 2 approved → 2 extra pages, 2 rejected). Add (idempotent append) or reset (replace all content) from the home page card, CLI (`wiki_cli.py demo load|reset|status`), service flags (`--demo` / `--demo-reset`), LingoFuse (`wiki.demo`) or HTTP (`/api/demo`).
-- Web UI: `/`, `/wiki/<slug>`, `/console`, `/submit`, `/new`, `/edit/<slug>`, `/history/<slug>`, `/diff/<slug>`, `/search`, `/recent`, `/review`, `/review/<id>`, `/feed.xml`, `/sitemap.xml`, `/llms.txt`, `/robots.txt`, `/manifest.webmanifest`; light/dark theme; responsive phone layout below 640px.
-- Native MCP (v0.4, extended in v0.9/v0.10): Streamable HTTP `POST /mcp` (protocol `2025-06-18`, Bearer / `X-MCP-Token`) and stdio `python wiki_mcp.py --stdio`; 30 tools — read-only `wiki_status`, `wiki_list_pages`, `wiki_get_page`, `wiki_search`, `wiki_history`, `wiki_diff`, `wiki_recent`, `wiki_submissions`, `wiki_submission`, `wiki_demo_status`, `wiki_rag_status`, `wiki_rag_search`, `wiki_rag_ask`, `wiki_import_capabilities`, `wiki_import_job`, `wiki_library_capabilities`, `wiki_library_list`, `wiki_library_get`; write `wiki_save_page`, `wiki_delete_page`, `wiki_revert_page`, `wiki_submit`, `wiki_ingest`, `wiki_review`, `wiki_demo_load`, `wiki_rag_sync`, `wiki_import_docs`, `wiki_import_web`, `wiki_library_submit`, `wiki_library_split`. Front-end `/console` switches between Z-AgentHub tools and local Wiki MCP via server-side proxy (`/api/mcp/*`, `/api/agenthub/*`) without exposing tokens. Z-AgentHub binding in `integrations/z-agenthub/`; guide `docs/MCP_API.md`.
-- Media & file library (v0.10): `/library`, `/library/item/<id>`, `POST /library/upload`, `POST /library/item/<id>/split`; APIs `GET /api/library/capabilities`, `GET /api/library`, `GET /api/library/<id-or-sha>`, `POST /api/library/upload` (multipart or JSON paths), `POST /api/library/submit`, `POST /api/library/<id>/split`; media `GET|HEAD /media/library/<sha>` (inline, Range 206, `?download=1`, SVG CSP sandbox); MCP `wiki_library_*`; CLI `wiki_cli.py library list|get|submit|split|capabilities|stats`; Markdown `![t](/media/library/<sha>)`, `!video[t](...)`, `!audio[t](...)`.
-- Import center (v0.8/v0.9): `/import` + `POST /api/import/docs`, `/api/import/upload`, `/api/import/preview`, `GET /api/import/docs/capabilities`, `/api/import/docs/jobs/<id>`; CLI `wiki_cli.py import-docs`; MCP `wiki_import_capabilities` / `wiki_import_docs` / `wiki_import_job`. One-click recursive directory scan or whole-folder browser upload (relative paths preserved); 424 formats in six groups (office 41, ebook 6, text 21, data 62, web 10, code 284), 110 languages, 113 LingoFuse-related extensions and all 95 Notepad++ languages / 243 suffixes; Pygments-first highlighting with built-in tokenizer fallback, so every source file is highlighted; files over ~480K characters split into numbered parts with fenced continuations; dedupe by SHA-256; live progress, preview and source history. Guide: `docs/IMPORT_CENTER.md`.
-- Server / phone: listens on `0.0.0.0:8790` by default and logs the LAN URL (e.g. `http://<LAN-IP>:8790/`); phones on the same Wi-Fi can browse, search, read history/diff and use the review queue; add-to-home-screen via manifest + `/static/icon.svg`.
-- HTTP JSON API: `/api/health`, `/api/stats`, `/api/pages`, `/api/page/<slug>`, `/api/search`, `/api/preview`, `/api/submit`, `/api/submissions`, `/api/review`, `/api/export`, `/api/import`, `/api/demo`, `/api/rag`, `/api/rag/sync`, `/api/rag/search`, `/api/rag/ask`.
-- Z-AgentHub RAG cooperation (optional, v0.3): both services run standalone; configure `rag.base_url` + `rag.token` in `config/service.json` and `rag.weaver.wiki_base_url` + `wiki_token` in Z-AgentHub. Weaver pulls Wiki pages via `/api/pages` + `/api/page/<slug>` (source `wiki:<slug>`, hash-based incremental sync), live-searches with `/api/search`, and writes RAG documents back into the Wiki review queue via `/api/submit`; Wiki queries RAG status/sync/search/ask (LingoFuse `wiki.rag_status|rag_sync|rag_search|rag_ask`, CLI `wiki_cli.py rag ...`, HTTP `/api/rag*`), optionally auto-pushes pages (`rag.auto_push`), and shows the status on the home 「Z-AgentHub RAG 协同」 card. Joint check: `scripts/demo_rag_cooperation.py`. Guide: `docs/INTEGRATION_RAG.md`.
+已移除所有外围依赖：LingoFuse、RAG 桥、网页导入、文档导入、媒体库、安装器、维护台。
 
-## Key files
+接口：
+- 网页：`/`、`/wiki/<slug>`、`/edit`、`/search`、`/review`、`/submit`、`/history`、`/diff`、`/recent`
+- API：`/api/health`、`/api/stats`、`/api/pages`、`/api/page/<slug>`、`/api/search`、`/api/submissions`、`/api/review`、`/api/submit`、`/api/export`、`/api/import`
+- MCP：`POST /mcp`；工具名：wiki_status, wiki_list_pages, wiki_get_page, wiki_search, wiki_history, wiki_diff, wiki_recent, wiki_submissions, wiki_submission, wiki_demo_status, wiki_save_page, wiki_delete_page, wiki_revert_page, wiki_submit, wiki_ingest, wiki_review, wiki_demo_load
 
-- `wiki_lf_service.py`: service entry (LingoFuse App `Wiki` + optional Flask UI); `--selftest`, `--web-only`, `--no-web`, `--info`, `--health`, `--demo`, `--demo-reset`.
-- `wiki_cli.py`: CLI over the same SQLite store (`list`, `get`, `search`, `put`, `submit`, `ingest`, `submissions`, `review`, `history`, `diff`, `stats`, `recent`, `export`, `import`, `serve`, `demo`, `rag`).
-- `wiki_mcp.py`: MCP stdio server and `--info` / `--list-tools` helpers.
-- `src/zwikilf/`: `service.py`, `store.py`, `proto.py`, `markdown_view.py`, `demo_data.py`, `ragbridge.py`, `mcp.py`, `agenthub_mcp.py`, `lfbridge.py`, `web.py`, `config.py`.
-- `web/`: 15 Jinja templates (incl. `console`, `submit`, `conflict`), `static/wiki.css` (v0.5 token system + editor workbench + phone rules), `static/wiki.js`, `static/icon.svg`.
-- `integrations/z-agenthub/`: `z_agenthub.zwiki.json` + `README.md` for the two-way Hub binding.
-- `scripts/test_mcp_agenthub.py`: 35-check real zWiki + Z-AgentHub end-to-end test.
-- `clients/pascal/Wiki.*.pas`: Pascal client (`Types`, `Json`, `Protocol`, `Client`, `Facade`, `Service.Manager`) + `WikiDemo.Kit.pas`.
-- `demos/pascal/`: LCL demos 1710 zWiki Studio, 1711 zWiki Submitter, 1712 zWiki Review, `build_demo.ps1`, `screenshots/`.
-- `tests/lf_client_smoke.py`: 21-check LingoFuse smoke test.
-- `scripts/start_service.ps1`, `scripts/stop_service.ps1`: start/stop helper for the service.
-- `scripts/demo_rag_cooperation.py`: 10-point joint HTTP demo between zWiki-LF and Z-AgentHub Hub.
-- `docs/API.md`, `docs/PASCAL_CLIENT.md`, `docs/BUILD_AND_RUN.md`, `docs/WORKFLOW.md`, `docs/INTEGRATION_RAG.md`, `docs/MCP_API.md`, `docs/PRODUCT.md`, `docs/DESIGN.md`, `docs/UI_DESIGN.md`, `docs/verification.md`.
-- `screenshots/web/`: 46 PNGs — v0.2 (13 desktop + 7 phone), v0.3 RAG cooperation (5 desktop + 1 phone), v0.4 MCP console/submit/home/review (8 desktop + 3 phone), v0.5 online editor/mobile edit/drafts/conflict (3 desktop + 6 phone).
+默认端口 8790。统一输出目录 `bin/`：zWiki.Server.exe、zWiki.Studio.exe、zWiki.Submitter.exe、zWiki.Review.exe、web/、config/、data/、logs/。
 
-## LingoFuse API
-
-- Service: `wiki.info`, `wiki.health`, `wiki.ping`, `wiki.bye`, `wiki.shutdown`, `wiki.stats`, `wiki.recent`, `wiki.demo`.
-- Pages: `wiki.get`, `wiki.list`, `wiki.search`, `wiki.put`, `wiki.delete`, `wiki.history`, `wiki.diff`.
-- Review flow: `wiki.submit`, `wiki.ingest`, `wiki.submissions`, `wiki.submission`, `wiki.review`.
-- Z-AgentHub RAG cooperation: `wiki.rag_status`, `wiki.rag_sync`, `wiki.rag_search`, `wiki.rag_ask` (24 APIs total).
-
-## Requirements
-
-- Python 3.11–3.14 with `pip install -r requirements/runtime.txt` (Flask, Werkzeug, markdown-it-py).
-- LingoFuse runtime: `lingofuse` Python package (local install, optional for `--web-only`) and four DLLs copied into `deploy/` (not in Git).
-- Pascal: FPC 3.2.2 + Lazarus LCL + Z core units (not redistributed).
-
-## Verify
-
-- `python wiki_lf_service.py --selftest` → `SELFTEST OK passed=120/120` (includes v0.10 media-library checks); `python -m unittest discover -s tests -p 'test_*.py'` → 24 tests OK (12 in `tests/test_library.py`).
-- Edge CDP browser checks → `EDITOR UI CHECKS passed=46/46` (desktop/mobile editing, drafts, conflict, mobile create, zero JS errors/overflow on 9 screenshots).
-- `python tests/lf_client_smoke.py ipc:wiki` → `SMOKE PASS passed=21/21`.
-- Real two-service MCP e2e: `python scripts/test_mcp_agenthub.py --agenthub-dir <Z-AgentHub>` → `MCP AGENTHUB E2E OK passed=35/35` (Hub 42 tools incl. 21 `mcp__zwiki__*`).
-- Real two-service RAG cooperation: `python scripts/demo_rag_cooperation.py ...` → `RAG COOPERATION DEMO OK passed=10/10`.
-- Demo start: `python wiki_lf_service.py --demo-reset` → `mode=demo`, 13 pages / 18 revisions / 2 pending.
-- Phone viewport (390×844 @2x, CDP emulation): home/page/search `innerWidth=390`, `scrollWidth=390`.
-- Pascal demos: `build_demo.ps1` → `BUILD_OK`; each `--auto` run ends with `DEMO_OK` and a PNG screenshot (see `demos/pascal/LEDGER.md`).
-
-## License
-
-MIT (see `LICENSE`); third-party notices in `THIRD_PARTY_NOTICES.md`.
+构建：Python 3.14 + `requirements/runtime.txt` + PyInstaller 打服务端；Lazarus/FPC 用 `demos/pascal/build_demo.ps1` 编译桌面前端。许可证 MIT。

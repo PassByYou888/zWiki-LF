@@ -2,8 +2,8 @@
   "schema": "zsuite.tool.v1",
   "id": "zwiki-lf",
   "display_name": "zWiki-LF",
-  "version": "0.10.0",
-  "description": "Z 系本地 Wiki 信息系统：页面浏览 / 搜索 / 在线编辑 / 修订历史 / 审核队列 / 媒体库，提供 stdio 与 HTTP MCP 接口，可被 Z-AgentHub 与 ZSearch-Studio 检索。",
+  "version": "0.11.0",
+  "description": "Z 系本地 Wiki 信息系统：页面浏览 / 搜索 / 在线编辑 / 修订历史 / 审核队列，只提供标准 MCP（HTTP /mcp）接口，可被 Z-AgentHub 自动发现并入并在对话中自动检索。",
   "license": "MIT",
   "github_url": "https://github.com/PassByYou888/zWiki-LF",
   "gitee_url": "https://gitee.com/passbyyou888/zWiki-LF",
@@ -11,34 +11,46 @@
   "categories": [
     "wiki",
     "docs",
-    "web"
+    "web",
+    "mcp"
   ],
   "entries": {
-    "web": "python wiki_lf_service.py --web",
+    "web": "bin/zWiki.Server.exe --web",
+    "service": "bin/zWiki.Server.exe",
     "cli": "python wiki_lf_service.py",
-    "mcp": "python wiki_mcp.py --stdio",
+    "mcp_http": "http://127.0.0.1:8790/mcp",
+    "mcp_stdio": "python wiki_mcp.py --stdio",
+    "desktop_studio": "bin/zWiki.Studio.exe",
+    "desktop_submitter": "bin/zWiki.Submitter.exe",
+    "desktop_review": "bin/zWiki.Review.exe",
     "service_port": 8790
   },
-  "mcp_server": "zwiki-lf",
+  "mcp_server": "zwiki-lf-mcp",
   "mcp_tools": [
     "wiki_status",
     "wiki_list_pages",
     "wiki_get_page",
     "wiki_search",
+    "wiki_history",
+    "wiki_diff",
+    "wiki_recent",
+    "wiki_submissions",
+    "wiki_submission",
+    "wiki_demo_status",
     "wiki_save_page",
+    "wiki_delete_page",
+    "wiki_revert_page",
     "wiki_submit",
-    "wiki_rag_sync"
+    "wiki_ingest",
+    "wiki_review",
+    "wiki_demo_load"
   ],
-  "dependencies_manifest": "DEPENDENCIES.json",
-  "update_manifest": "updatecenter.json",
-  "ui_profile": {
-    "type": "L",
-    "theme_default": "light",
-    "theme_supported": [
-      "light",
-      "dark"
-    ],
-    "ui_kit_version": "1.1.0",
-    "design_doc": "docs/UI_DESIGN.md"
-  }
+  "hub_integration": {
+    "mode": "auto-discovery",
+    "health_check": "/api/health",
+    "mcp_url": "http://127.0.0.1:8790/mcp",
+    "app_id": "zwiki",
+    "hub_status_api": "/api/discovery/status"
+  },
+  "output_dir": "bin/"
 }

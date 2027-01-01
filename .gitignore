@@ -1,4 +1,4 @@
-# runtime data / logs
+# runtime data and logs
 data/
 logs/
 spool/
@@ -12,31 +12,14 @@ db/
 # local machine overrides
 config/service.local.json
 
-# native runtime DLLs are copied locally, never committed
-deploy/*.dll
-deploy/*.so
-Binary/
-
-# python caches
-__pycache__/
-*.pyc
-*.pyo
-.pytest_cache/
-.venv/
-envs/
-
-# installer build outputs and third-party build tools
+# build outputs (统一输出目录与临时产物，不入库)
+bin/
 dist/
-installer/stage/
-installer/build/
-installer/build_old_*/
-installer/tools/
-*.res
-
-# pascal build artifacts
+Binary/
 Temp/
 *.exe
 *.dll
+*.so
 *.o
 *.ppu
 *.a
@@ -45,8 +28,21 @@ Temp/
 *.or
 *.compiled
 *.lps
+*.res
 backup/
 lib/
+
+# retired legacy directories (kept out of the tree)
+deploy/
+installer/
+
+# python caches
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+envs/
 
 # OS / editor
 Thumbs.db
