@@ -5,11 +5,10 @@
   <div>
     <div class="eyebrow-sm">REVIEW</div>
     <h1>{{ t('外部提交 · 审核队列') }}</h1>
-    <p class="page-sub">{{ t('外部工具流通过 MCP') }} <code>wiki_submit</code> / <code>wiki_ingest</code>、LingoFuse <code>wiki.submit</code> / <code>wiki.ingest</code> {{ t('或') }} <code>POST /api/submit</code> {{ t('提交的内容都先落在这里；批准后新标题创建页面，同名页面默认追加为带日期与来源的补充章节。') }}</p>
+    <p class="page-sub">{{ t('外部工具流通过 MCP') }} <code>wiki_submit</code> / <code>wiki_ingest</code> {{ t('或') }} <code>POST /api/submit</code> {{ t('提交的内容都先落在这里；批准后新标题创建页面，同名页面默认追加为带日期与来源的补充章节。') }}</p>
   </div>
   <div class="page-actions">
     <a class="btn btn-primary" href="/submit">{{ t('外部提交') }}</a>
-    <a class="btn" href="/console">{{ t('维护台 · MCP') }}</a>
     <a class="btn" href="/new">{{ t('手工新建页面') }}</a>
   </div>
 </div>

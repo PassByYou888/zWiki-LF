@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""WikiService - the single business core behind the web UI and LingoFuse API.
+"""WikiService - the single business core behind the web UI and MCP API.
 
 Every mutation records a revision (full snapshot) and an activity entry.
 External tool flows (crawlers, remote systems, other agents) submit through
@@ -24,11 +24,7 @@ from .demo_data_en import (
     DEMO_SUBMISSIONS as DEMO_SUBMISSIONS_EN,
     DEMO_VERSION as DEMO_VERSION_EN,
 )
-from .agenthub_mcp import AgentHubMCPClient, AgentHubMCPError
-from .docimport import DocImportManager
-from .library import LibraryManager
 from .markdown_view import extract_wikilinks, slugify, strip_markdown
-from .ragbridge import RagBridge, RagBridgeError
 from .proto import (
     E_CONFLICT,
     E_FORBIDDEN,
@@ -69,119 +65,7 @@ class WikiService:
         self.cfg = cfg
         self.started_at = time.time()
         self.store = WikiStore(cfg["db_path"])
-        # Optional Z-AgentHub RAG bridge (standalone / no-op when rag.base_url is empty).
-        self._rag = RagBridge(cfg)
-        self._rag_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
-        # Optional Z-AgentHub MCP connection for the front-end maintenance console.
-        self._hub = AgentHubMCPClient(cfg)
-        self._hub_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
-        # Document conversion / one-click import center.
-        self.docs = DocImportManager(self)
-        # Media & whole-file library (images, arbitrary videos, archive vs split).
-        self.library = LibraryManager(self, cfg)
-        # Web page mirror / crawler import into the wiki (assets + localized HTML + Markdown page).
-        from .webimport import WebImportManager
-        self.webimport = WebImportManager(self, cfg)
         self._seed_if_empty()
-
-    # ---------------------------------------------------- Z-AgentHub MCP client
-    def agenthub_client(self) -> AgentHubMCPClient:
-        return self._hub
-
-    def agenthub_status(self, probe: bool = True, force: bool = False, ttl: float = 5.0) -> Dict[str, Any]:
-        """Cached status of the Z-AgentHub MCP connection used by the web console."""
-        if not self._hub.configured or not probe:
-            return self._hub.status(probe=False)
-        now = time.time()
-        cached = self._hub_cache.get("data")
-        if (not force) and isinstance(cached, dict) and (now - float(self._hub_cache.get("ts") or 0.0)) < ttl:
-            return dict(cached)
-        data = self._hub.status(probe=True)
-        self._hub_cache = {"ts": time.time(), "data": data}
-        return dict(data)
-
-    # --------------------------------------------------------- RAG bridge
-    def rag_client(self) -> RagBridge:
-        return self._rag
-
-    def rag_status(self, probe: bool = True, force: bool = False, ttl: float = 5.0) -> Dict[str, Any]:
-        """Cached status of the optional Z-AgentHub RAG connection."""
-        if not self._rag.configured or not probe:
-            return self._rag.status(probe=False)
-        now = time.time()
-        cached = self._rag_cache.get("data")
-        if (not force) and isinstance(cached, dict) and (now - float(self._rag_cache.get("ts") or 0.0)) < ttl:
-            return dict(cached)
-        data = self._rag.status(probe=True, timeout=min(2.0, float(self._rag.settings.get("timeout_s") or 2.0)))
-        self._rag_cache = {"ts": time.time(), "data": data}
-        return dict(data)
-
-    @staticmethod
-    def _rag_proto_error(exc: RagBridgeError) -> ProtocolError:
-        if exc.status in (401, 403):
-            code = E_FORBIDDEN
-        elif exc.status == 400:
-            code = E_INVALID_ARGUMENT
-        else:
-            code = E_INTERNAL
-        return ProtocolError(code, exc.message)
-
-    def rag_sync(self, slug: str = "", full: bool = False, category: str = "",
-                 max_pages: int = 2000, actor: str = "service") -> Dict[str, Any]:
-        """Push one page or trigger Weaver's Wiki -> RAG sync."""
-        if not self._rag.configured:
-            raise ProtocolError(E_INVALID_ARGUMENT,
-                                "尚未配置 Z-AgentHub RAG（config/service.json 的 rag.base_url）；Wiki 可独立运行")
-        try:
-            if slug:
-                page = self.get_page(slug)
-                res = self._rag.push_page(page)
-                self._log("rag_push", actor, "rag", page["slug"], page["title"], "同步页面到 RAG")
-                self._rag_cache["ts"] = 0.0
-                return {"mode": "page", "slug": page["slug"], "title": page["title"], "result": res}
-            res = self._rag.sync(full=bool(full), category=(category or None), max_pages=int(max_pages or 2000))
-            detail = "Weaver 同步：total=%s ingested=%s unchanged=%s failed=%s" % (
-                res.get("total"), res.get("ingested"), res.get("unchanged"), res.get("failed"))
-            self._log("rag_push", actor, "rag", "", "zWiki-LF", detail)
-            self._rag_cache["ts"] = 0.0
-            return {"mode": "weaver_sync", "result": res}
-        except RagBridgeError as exc:
-            raise self._rag_proto_error(exc) from exc
-
-    def rag_search(self, query: str, top_k: int = 5, alpha: Optional[float] = None,
-                   hybrid: Optional[bool] = None) -> Dict[str, Any]:
-        if not self._rag.configured:
-            raise ProtocolError(E_INVALID_ARGUMENT,
-                                "尚未配置 Z-AgentHub RAG（config/service.json 的 rag.base_url）")
-        try:
-            return self._rag.search(query, top_k=top_k, alpha=alpha, hybrid=hybrid)
-        except RagBridgeError as exc:
-            raise self._rag_proto_error(exc) from exc
-
-    def rag_ask(self, question: str, top_k: int = 5) -> Dict[str, Any]:
-        if not self._rag.configured:
-            raise ProtocolError(E_INVALID_ARGUMENT,
-                                "尚未配置 Z-AgentHub RAG（config/service.json 的 rag.base_url）")
-        try:
-            return self._rag.ask(question, top_k=top_k)
-        except RagBridgeError as exc:
-            raise self._rag_proto_error(exc) from exc
-
-    def _auto_push_rag(self, slug: str) -> Optional[Dict[str, Any]]:
-        """Best-effort push after a page write; never breaks or blocks the save."""
-        if not (self._rag.configured and self._rag.auto_push):
-            return None
-        try:
-            page = self.get_page(slug)
-            timeout = min(2.0, float(self._rag.settings.get("timeout_s") or 2.0))
-            res = self._rag.push_page(page, timeout=timeout)
-            self._log("rag_push", "zWiki-LF", "rag", slug, page["title"], "自动同步页面到 RAG")
-            self._rag_cache["ts"] = 0.0
-            return {"pushed": True, "result": res}
-        except Exception as exc:  # noqa: BLE001 - RAG must never break a Wiki write
-            msg = getattr(exc, "message", str(exc))
-            self._log("rag_push", "zWiki-LF", "rag", slug, slug, "自动同步失败：" + msg)
-            return {"pushed": False, "error": msg}
 
     # ------------------------------------------------------------ plumbing
     def _log(self, kind: str, actor: str = "", source: str = "", slug: str = "",
@@ -276,8 +160,6 @@ class WikiService:
         a = self.store.query_one("SELECT COUNT(*) AS n FROM activity") or {"n": 0}
         cats = self.store.query(
             "SELECT category, COUNT(*) AS n FROM pages GROUP BY category ORDER BY n DESC")
-        docs = self.docs.stats()
-        lib = self.library.stats()
         return {
             "pages": int(p["n"]),
             "revisions": int(r["n"]),
@@ -286,14 +168,6 @@ class WikiService:
             "rejected": int(s.get("rejected") or 0),
             "activity": int(a["n"]),
             "categories": cats,
-            "documents": docs.get("sources", 0),
-            "documents_imported": docs.get("imported_pages", 0),
-            "import_jobs_active": docs.get("active_jobs", 0),
-            "library_items": lib.get("items", 0),
-            "library_images": lib.get("images", 0),
-            "library_videos": lib.get("videos", 0),
-            "library_bytes": lib.get("total_bytes", 0),
-            "library_bytes_human": lib.get("total_bytes_human", "0 B"),
             "search_engine": "fts5-trigram" if self.store.fts_enabled else "like",
             "version": __version__,
         }
@@ -317,12 +191,6 @@ class WikiService:
             "apis": list(cfgmod.ALL_APIS),
             "stats": {k: st[k] for k in ("pages", "revisions", "pending", "approved", "rejected")},
             "demo": self.demo_status(),
-            "rag": {
-                "configured": self._rag.configured,
-                "base_url": self._rag.base_url,
-                "auto_push": self._rag.auto_push,
-                "category": self._rag.settings.get("category") or "",
-            },
             "mcp": {
                 "http_enabled": bool(mcp_cfg.get("http_enabled", True)),
                 "endpoint": "http://%s:%s/mcp" % (host, port),
@@ -331,11 +199,6 @@ class WikiService:
                 "token_required": bool(mcp_cfg.get("token")),
                 "allow_writes": bool(mcp_cfg.get("allow_writes", True)),
                 "tool_count": len(build_tool_specs()),
-            },
-            "agenthub": {
-                "configured": self._hub.configured,
-                "mcp_url": self._hub.mcp_url,
-                "token_set": bool(self._hub.settings.get("token")),
             },
             "clients": 0,
         }
@@ -353,24 +216,19 @@ class WikiService:
         mcp_cfg = cfgmod.mcp_settings(self.cfg)
         return {
             "status": "ok" if db_ok else "degraded",
+            "app": self.cfg.get("app") or cfgmod.SERVICE_APP_NAME,
+            "service": cfgmod.SERVICE_NAME,
             "version": __version__,
             "db_ok": db_ok,
             "pages": st["pages"],
             "revisions": st["revisions"],
             "pending": st["pending"],
-            "documents": st["documents"],
-            "documents_imported": st["documents_imported"],
-            "library_items": st["library_items"],
-            "library_videos": st["library_videos"],
-            "library_api": "/api/library?q={query}&limit=20",
             "search_engine": st["search_engine"],
             "wiki_role": "knowledge_source",
             "search_api": "/api/search?q={query}&limit=10",
             "demo_mode": self.demo_status()["mode"],
-            "rag_configured": self._rag.configured,
             "mcp_http": bool(mcp_cfg.get("http_enabled", True)),
             "mcp_token_required": bool(mcp_cfg.get("token")),
-            "agenthub_configured": self._hub.configured,
             "uptime_s": round(time.time() - self.started_at, 1),
         }
 
@@ -490,9 +348,6 @@ class WikiService:
                 c.close()
             self._log("update", author, source, slug, title, comment or summary)
             out = {"slug": slug, "rev": rev, "created": False, "changed": True, "title": title}
-            rag_info = self._auto_push_rag(slug) if source != "system" else None
-            if rag_info is not None:
-                out["rag"] = rag_info
             return out
 
         ts = now_iso()
@@ -514,9 +369,6 @@ class WikiService:
             c.close()
         self._log("create", author, source, slug, title, comment or summary)
         out = {"slug": slug, "rev": 1, "created": True, "changed": True, "title": title}
-        rag_info = self._auto_push_rag(slug) if source != "system" else None
-        if rag_info is not None:
-            out["rag"] = rag_info
         return out
 
     def delete_page(self, slug: str, actor: str = "admin", source: str = "web") -> Dict[str, Any]:
@@ -721,24 +573,11 @@ class WikiService:
                 "updated_at": r["updated_at"], "current_rev": r["current_rev"],
                 "source": "zWiki-LF",
             })
-        # Merge media/file library hits with page hits.  Reserve a few slots so
-        # an uploaded video / image is discoverable from the same search box.
-        file_cap = max(1, min(max(limit // 3, 1), 20))
-        file_results: List[Dict[str, Any]] = []
-        try:
-            file_results = self.library.search(q, limit=file_cap)
-        except Exception:  # noqa: BLE001 - library search must never break page search
-            file_results = []
-        if file_results:
-            keep = max(0, limit - len(file_results))
-            results = results[:keep] + file_results
         return {"query": q, "results": results, "total": len(results),
-                "mode": mode, "source": "zWiki-LF",
-                "page_hits": len(results) - len(file_results),
-                "file_hits": len(file_results)}
+                "mode": mode, "source": "zWiki-LF"}
 
     # --------------------------------------------------------- submissions
-    def submit(self, title: str, content: str, source: str = "lingofuse", author: str = "",
+    def submit(self, title: str, content: str, source: str = "external", author: str = "",
                summary: str = "", category: str = "general", tags: Any = "",
                url: str = "", dedupe_key: str = "", target_slug: str = "",
                attach_mode: str = "auto", payload: Optional[Dict[str, Any]] = None,
@@ -753,7 +592,7 @@ class WikiService:
             raise ProtocolError(E_INVALID_ARGUMENT, "content is required")
         if len(content) > MAX_SUBMISSION_CONTENT:
             raise ProtocolError(E_PAYLOAD_TOO_LARGE, "content too large for submission (max %d chars)" % MAX_SUBMISSION_CONTENT)
-        source = (source or "lingofuse").strip()[:80]
+        source = (source or "external").strip()[:80]
         author = (author or "external-tool").strip()[:120]
         slug = (target_slug or "").strip() or slugify(title)
         dedupe_key = (dedupe_key or "").strip()[:300]
@@ -1004,7 +843,7 @@ class WikiService:
         default_reviewer = "Demo Reviewer" if demo_lang == "en" else "演示审核员"
 
         if reset:
-            for table in ("activity", "submissions", "revisions", "pages", "doc_sources", "import_jobs"):
+            for table in ("activity", "submissions", "revisions", "pages"):
                 try:
                     self.store.execute("DELETE FROM %s" % table)
                 except Exception:  # noqa: BLE001

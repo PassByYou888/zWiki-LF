@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""zWiki-LF - a local-first wiki system with a LingoFuse service interface.
+"""zWiki-LF - a local-first wiki core (SQLite + web UI + MCP).
 
-App "Wiki", endpoint ipc:wiki.  The same SQLite/Flask core powers the web
-UI (editing, revisions, review queue) and the cross-language LingoFuse API
-(wiki.get / wiki.put / wiki.submit / wiki.review ...).
+The Wiki owns its database, its web pages (browse / search / edit / review)
+and its Windows desktop tools.  It exposes a standard MCP server which
+Z-AgentHub discovers and registers automatically for agents.
 """
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"

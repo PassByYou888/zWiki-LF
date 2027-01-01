@@ -9,7 +9,6 @@
   </div>
   <div class="page-actions">
     <a class="btn" href="/review">{{ t('审核队列') }} <span class="badge badge-warn">{{ stats.pending }}</span></a>
-    <a class="btn" href="/console">{{ t('维护台 · MCP') }}</a>
   </div>
 </div>
 
@@ -140,9 +139,8 @@
     }
   }
 }</code></pre>
-        <p class="card-foot">{{ t('若后台启用了 mcp.token，请在请求头加 Authorization: Bearer 令牌。在维护台里可以直接试用 wiki_submit 工具。') }}</p>
+        <p class="card-foot">{{ t('若后台启用了 mcp.token，请在请求头加 Authorization: Bearer 令牌。也可在 Z-AgentHub 中让智能体直接调用 wiki_submit。') }}</p>
         <div class="quick-links">
-          <a href="/console#mcp-panel">{{ t('打开维护台试用工具') }} <span>{{ t('MCP 面板') }} →</span></a>
           <a href="/review">{{ t('查看审核队列') }} <span>{{ t('{n} 待审核 →', n=stats.pending) }}</span></a>
         </div>
       </div>

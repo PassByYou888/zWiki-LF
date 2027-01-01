@@ -5,24 +5,17 @@
   <div class="hero-copy">
     <div class="eyebrow">
       <span class="eyebrow-dot"></span>
-      Z-SERIES KNOWLEDGE OS · v{{ site.version }}
+      Z-SERIES WIKI · v{{ site.version }}
     </div>
     <h1>{{ t('把文档变成可搜索的团队知识') }}</h1>
-    <p class="hero-sub">{{ t('zWiki-LF 是 Z 系 Agent 软件的本地知识源：Word、PDF、PPT、Excel、网页与爬虫内容一键转换为 Markdown 页面；ZSearch Studio 与 Z-AgentChat 会自动发现并优先检索这里。') }}</p>
+    <p class="hero-sub">{{ t('zWiki-LF 是 Z 系的本地 Wiki：浏览、搜索、在线编辑、修订历史与审核队列；通过标准 MCP 接入 Z-AgentHub，由智能体在对话中自动检索。') }}</p>
     <div class="hero-actions">
-      <a class="btn btn-primary btn-lg" href="/import">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
-        {{ t('一键导入文档') }}
-      </a>
-      <a class="btn btn-lg" href="/library">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-4.5-4.5L7 19"/></svg>
-        {{ t('媒体与文件库') }}
-      </a>
-      <a class="btn btn-lg" href="/new">{{ t('新建页面') }}</a>
+      <a class="btn btn-primary btn-lg" href="/new">{{ t('新建页面') }}</a>
+      <a class="btn btn-lg" href="/search">{{ t('搜索') }}</a>
       <a class="btn btn-ghost btn-lg" href="#pages">{{ t('浏览知识库') }} <span aria-hidden="true">→</span></a>
     </div>
     <div class="hero-tags" aria-hidden="true">
-      <span>Markdown</span><span>FTS5 搜索</span><span>图片 / 视频 / 文件库</span><span>LingoFuse</span><span>MCP</span><span>ZSearch 联动</span><span>AgentChat 直连</span>
+      <span>Markdown</span><span>FTS5 搜索</span><span>修订历史</span><span>审核队列</span><span>MCP</span><span>Z-AgentHub</span>
     </div>
   </div>
   <div class="hero-stage" aria-label="{{ t('数据源到智能体的闭环') }}">
@@ -32,14 +25,14 @@
         <span class="badge badge-ok"><span class="pulse-dot"></span> {{ t('服务在线') }}</span>
       </div>
       <ol class="pipeline-steps">
-        <li><span class="pipe-num">01</span><div><b>{{ t('采集与转换') }}</b><small>{{ t('整盘 / 服务器 / 网络共享文档，MarkItDown 转 Markdown') }}</small></div><span class="pipe-icon">⇣</span></li>
-        <li><span class="pipe-num">02</span><div><b>{{ t('审核与版本') }}</b><small>{{ t('爬虫与外部工具进入审核队列，每次修改可回溯') }}</small></div><span class="pipe-icon">⇄</span></li>
-        <li><span class="pipe-num">03</span><div><b>{{ t('索引与检索') }}</b><small>{{ t('FTS5 三元组索引，API / MCP / LingoFuse 统一暴露') }}</small></div><span class="pipe-icon">⌕</span></li>
-        <li><span class="pipe-num">04</span><div><b>{{ t('智能体消费') }}</b><small>{{ t('ZSearch Studio 优先探测本机 Wiki，AgentChat 直接引用') }}</small></div><span class="pipe-icon">↗</span></li>
+        <li><span class="pipe-num">01</span><div><b>{{ t('录入') }}</b><small>{{ t('网页编辑 / 桌面工具 / 外部提交进入审核队列') }}</small></div><span class="pipe-icon">⇣</span></li>
+        <li><span class="pipe-num">02</span><div><b>{{ t('审核与版本') }}</b><small>{{ t('每次修改生成完整快照，可对比与回退') }}</small></div><span class="pipe-icon">⇄</span></li>
+        <li><span class="pipe-num">03</span><div><b>{{ t('索引与检索') }}</b><small>{{ t('FTS5 三元组索引，网页 / API / MCP 统一检索') }}</small></div><span class="pipe-icon">⌕</span></li>
+        <li><span class="pipe-num">04</span><div><b>{{ t('智能体消费') }}</b><small>{{ t('Z-AgentHub 自动发现并注册 Wiki MCP，对话中按需检索') }}</small></div><span class="pipe-icon">↗</span></li>
       </ol>
       <div class="pipeline-foot">
         <code>GET /api/search?q=…</code>
-        <span>自动发现 · 127.0.0.1:8790</span>
+        <span>MCP · 127.0.0.1:8790/mcp</span>
       </div>
     </div>
   </div>
@@ -59,10 +52,10 @@
 
 <section class="stat-strip" aria-label="{{ t('站点统计') }}">
   <div class="stat-cell"><span>{{ t('知识页面') }}</span><b>{{ stats.pages }}</b><small>Markdown pages</small></div>
-  <div class="stat-cell"><span>{{ t('文档来源') }}</span><b>{{ stats.documents }}</b><small>{{ stats.documents_imported }} {{ t('篇已入库') }}</small></div>
   <div class="stat-cell"><span>{{ t('修订版本') }}</span><b>{{ stats.revisions }}</b><small>full snapshots</small></div>
   <div class="stat-cell"><span>{{ t('待审核') }}</span><b>{{ stats.pending }}</b><small>review queue</small></div>
   <div class="stat-cell"><span>{{ t('搜索索引') }}</span><b class="stat-text">{{ 'FTS5' if 'fts5' in stats.search_engine else 'LIKE' }}</b><small>{{ t('三元组全文检索') }}</small></div>
+  <div class="stat-cell"><span>MCP</span><b>{{ (mcp.tools or [])|length }}</b><small>tools</small></div>
 </section>
 
 <div class="grid grid-sidebar">
@@ -74,7 +67,6 @@
           <h2>{{ t('页面目录') }} <span class="badge">{{ listing.total }}</span></h2>
         </div>
         <div class="head-actions">
-          <a class="btn btn-sm" href="/import">{{ t('导入文档') }}</a>
           <a class="btn btn-sm btn-primary" href="/new">{{ t('新建页面') }}</a>
         </div>
       </div>
@@ -92,7 +84,6 @@
             <div class="ptitle"><a href="/wiki/{{ p.slug|urlencode }}">{{ p.title }}</a>
               {% if p.protected %}<span class="badge badge-warn">{{ t('受保护') }}</span>{% endif %}
               {% if p.source == 'submission' %}<span class="badge badge-accent">{{ t('外部入站') }}</span>{% endif %}
-              {% if p.source == 'document' %}<span class="badge badge-ok">{{ t('文档转换') }}</span>{% endif %}
               <span class="badge badge-cat">{{ category_labels.get(p.category, p.category) }}</span>
             </div>
             {% if p.summary %}<div class="psum">{{ p.summary }}</div>{% endif %}
@@ -106,8 +97,8 @@
       <div class="empty">
         <div class="empty-icon" aria-hidden="true">∅</div>
         <strong>{{ t('该分类下还没有页面') }}</strong>
-        <p>{{ t('可以一键导入文档，或新建第一篇页面。') }}</p>
-        <a class="btn btn-sm btn-primary" href="/import">{{ t('去导入文档') }}</a>
+        <p>{{ t('可以新建第一篇页面。') }}</p>
+        <a class="btn btn-sm btn-primary" href="/new">{{ t('新建页面') }}</a>
       </div>
       {% endif %}
     </section>
@@ -127,7 +118,7 @@
           <span><b>{{ demo.submissions_present }}/{{ demo.submissions_total }}</b> {{ t('外部提交') }}</span>
         </div>
       </div>
-      <p class="card-sub">{{ t('内置中文 / 英文两套演示站点，包含多版本修订与爬虫回传示例；可追加演示内容，也可清空后只保留演示数据。') }}</p>
+      <p class="card-sub">{{ t('内置中文 / 英文两套演示站点，包含多版本修订与外部提交示例；可追加演示内容，也可清空后只保留演示数据。') }}</p>
       <div class="demo-actions">
         <form method="post" action="/demo">
           <input type="hidden" name="action" value="append">
@@ -138,84 +129,30 @@
           <button class="btn" type="submit">{{ t('使用演示数据（重置）') }}</button>
         </form>
       </div>
-      <p class="card-foot">{{ t('命令行同样支持') }}：<code>python wiki_lf_service.py --demo</code> / <code>--demo-reset</code></p>
+      <p class="card-foot">{{ t('命令行同样支持') }}：<code>python wiki_lf_service.py --demo --demo-lang zh-CN</code></p>
     </section>
   </div>
 
   <aside class="stack">
-    <section class="card source-card" id="source-card">
-      <div class="card-head">
-        <div>
-          <span class="eyebrow-sm">SOURCES</span>
-          <h2>{{ t('数据来源') }}</h2>
-        </div>
-        <a class="btn btn-sm btn-primary" href="/import">{{ t('导入中心') }} →</a>
-      </div>
-      <div class="source-list">
-        <div class="source-item">
-          <span class="source-ico ico-doc">DOC</span>
-          <div><b>{{ t('本地 / 服务器 / 网络文档') }}</b><small>{{ t('Word · PDF · PPT · Excel · HTML · MD → Markdown') }}</small></div>
-          <span class="badge {{ 'badge-ok' if stats.documents else '' }}">{{ stats.documents }} {{ t('个来源') }}</span>
-        </div>
-        <div class="source-item">
-          <span class="source-ico ico-feed">API</span>
-          <div><b>{{ t('爬虫与外部工具流') }}</b><small>LingoFuse · MCP · HTTP {{ t('提交自动进入审核队列') }}</small></div>
-          <span class="badge">{{ stats.pending }} {{ t('待审') }}</span>
-        </div>
-        <div class="source-item">
-          <span class="source-ico ico-agent">AI</span>
-          <div><b>ZSearch Studio / Z-AgentChat</b><small>{{ t('自动探测本机 Wiki 在线并优先检索知识源') }}</small></div>
-          <span class="badge badge-ok">{{ t('已就绪') }}</span>
-        </div>
-      </div>
-      <div class="quick-links">
-        <a href="/import">{{ t('一键转换并导入文档') }} <span>{{ t('整盘 / 目录 / 网络共享 / 上传') }}</span></a>
-        <a href="/api/health" target="_blank" rel="noopener">{{ t('查看服务健康与检索能力') }} <span>GET /api/health</span></a>
-        <a href="/console">{{ t('MCP 与 Z-AgentHub 维护台') }} <span>{{ mcp.tool_count if mcp else '' }} tools</span></a>
-      </div>
-      <div class="lan-box">
-        <div class="lan-box-title">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
-          {{ t('本机与局域网访问') }}
-        </div>
-        {% if site.listen_host in ('0.0.0.0', '::', '') %}
-        <p>{{ t('服务监听 {host}:{port}，手机与电脑连同一 Wi-Fi 可打开：', host=site.listen_host, port=site.port) }}{% for u in site.lan_urls %}<code>{{ u }}</code>{% if not loop.last %} · {% endif %}{% endfor %}</p>
-        {% else %}
-        <p>{{ t('当前只监听 {host}:{port}。把配置里的 host 改为 0.0.0.0 并重启，手机连同一 Wi-Fi 即可浏览、搜索与在线编辑。', host=site.listen_host, port=site.port) }}</p>
-        {% endif %}
-      </div>
-    </section>
-
     <section class="card" id="mcp-card">
       <div class="card-head">
         <div>
-          <span class="eyebrow-sm">INTEGRATIONS</span>
+          <span class="eyebrow-sm">MCP</span>
           <h2>{{ t('接口与智能体') }}</h2>
         </div>
-        {% if hub.configured %}<span class="badge badge-ok">{{ t('已配置 Hub') }}</span>{% else %}<span class="badge">{{ t('仅本机 MCP') }}</span>{% endif %}
+        <span class="badge badge-ok">{{ t('Z-AgentHub 自动发现') }}</span>
       </div>
       <div class="endpoint-list">
         <div><span>{{ t('检索 API') }}</span><code>GET /api/search?q=关键词</code></div>
         <div><span>MCP</span><code>{{ mcp_http_url }}</code></div>
-        <div><span>LingoFuse</span><code>{{ site.app }} · {{ site.endpoint }}</code></div>
-        <div><span>RAG</span><code>{{ '已配置' if rag.configured else '独立运行' }}</code></div>
+        <div><span>{{ t('工具') }}</span><code>{{ (mcp.tools or [])|length }} tools · {{ mcp.protocol_version or '2025-06-18' }}</code></div>
+        <div><span>{{ t('健康检查') }}</span><code>GET /api/health</code></div>
       </div>
-      <p class="card-foot">{{ t('返回字段包含 slug / title / snippet / url / category / tags，ZSearch 与 AgentChat 可直接引用。') }}</p>
-    </section>
-
-    <section class="card" id="rag-card">
-      <div class="card-head">
-        <div>
-          <span class="eyebrow-sm">RAG BRIDGE</span>
-          <h2>Z-AgentHub RAG 协同</h2>
-        </div>
-        {% if rag.connected %}<span class="badge badge-ok">已连接</span>{% else %}<span class="badge">独立运行</span>{% endif %}
+      <div class="quick-links">
+        <a href="/api/health" target="_blank" rel="noopener">{{ t('查看服务健康与检索能力') }} <span>GET /api/health</span></a>
+        <a href="/api/mcp/tools" target="_blank" rel="noopener">{{ t('查看 MCP 工具清单') }} <span>GET /api/mcp/tools</span></a>
       </div>
-      <p class="card-sub">{{ t('未配置时 Wiki 完全独立；配置后可与 Z-AgentHub Weaver / RAG 同步页面并联合检索。') }}</p>
-      <div class="endpoint-list" style="margin-top:10px">
-        <div><span>{{ t('模式') }}</span><code>{{ rag.mode or 'standalone' }}</code></div>
-        <div><span>{{ t('地址') }}</span><code>{{ rag.base_url or '—' }}</code></div>
-      </div>
+      <p class="card-foot">{{ t('返回字段包含 slug / title / snippet / url / category / tags；Z-AgentHub 启动时自动探测本机 Wiki 并注册 MCP 工具。') }}</p>
     </section>
 
     <section class="card" id="recent-card">

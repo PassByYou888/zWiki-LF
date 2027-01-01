@@ -96,8 +96,7 @@
         <button type="button" class="md-tool" data-md="link" title="{{ t('外部链接（Ctrl/⌘ + K）') }}" aria-label="{{ t('插入外部链接') }}">{{ t('链接') }}</button>
         <button type="button" class="md-tool" data-md="wikilink" title="{{ t('站内链接 [[页面标题]]') }}" aria-label="{{ t('插入站内链接') }}">[[{{ t('站内链') }}]]</button>
         <button type="button" class="md-tool" data-md="image" title="{{ t('图片（图片 URL）') }}" aria-label="{{ t('插入图片') }}">{{ t('图片') }}</button>
-        <button type="button" class="md-tool" data-md="media" title="{{ t('从媒体库插入图片 / 视频 / 音频 / 文件') }}" aria-label="{{ t('打开媒体库') }}">▤ {{ t('媒体库') }}</button>
-        <button type="button" class="md-tool" data-md="table" title="{{ t('表格') }}" aria-label="{{ t('插入表格') }}">{{ t('表格') }}</button>
+                <button type="button" class="md-tool" data-md="table" title="{{ t('表格') }}" aria-label="{{ t('插入表格') }}">{{ t('表格') }}</button>
         <button type="button" class="md-tool" data-md="hr" title="{{ t('分隔线') }}" aria-label="{{ t('插入分隔线') }}">―</button>
       </div>
       <label class="sr-only" for="editorText">{{ t('正文（Markdown）') }}</label>
@@ -136,31 +135,6 @@
   </div>
 </form>
 
-<div class="media-picker-overlay" id="mediaPicker" hidden>
-  <div class="media-picker-dialog" role="dialog" aria-modal="true" aria-label="{{ t('从媒体库插入') }}">
-    <div class="media-picker-head">
-      <div>
-        <span class="eyebrow-sm">MEDIA LIBRARY</span>
-        <h3>{{ t('从媒体库插入') }}</h3>
-      </div>
-      <button type="button" class="icon-btn" id="mediaPickerClose" aria-label="{{ t('关闭') }}">✕</button>
-    </div>
-    <div class="media-picker-tools">
-      <input type="search" id="mediaPickerSearch" placeholder="{{ t('搜索媒体库…') }}" aria-label="{{ t('搜索媒体库') }}">
-      <select id="mediaPickerKind" aria-label="{{ t('按类型筛选') }}">
-        <option value="">{{ t('全部') }}</option>
-        <option value="image">{{ t('图片') }}</option>
-        <option value="video">{{ t('视频') }}</option>
-        <option value="audio">{{ t('音频') }}</option>
-        <option value="document">{{ t('文档') }}</option>
-        <option value="archive">{{ t('压缩包') }}</option>
-        <option value="other">{{ t('其他') }}</option>
-      </select>
-      <a class="btn btn-sm btn-primary" href="/library" target="_blank" rel="noopener">{{ t('上传新媒体') }} ↗</a>
-    </div>
-    <div class="media-picker-grid" id="mediaPickerGrid"></div>
-    <div class="media-picker-foot">{{ t('点击文件即可把 Markdown 嵌入语法插入到当前光标位置；视频与音频会渲染为可播放播放器。') }}</div>
-  </div>
 </div>
 
 <details class="card editor-help">

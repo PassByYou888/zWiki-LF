@@ -16,7 +16,6 @@ from urllib.parse import quote
 
 from markdown_it import MarkdownIt
 
-from .highlight import highlight_code
 
 _WIKILINK_RE = re.compile(r"\[\[([^\[\]\|\n]{1,160})(?:\|([^\[\]\n]{1,160}))?\]\]")
 _MEDIA_RE = re.compile(r"!(video|audio)\[([^\]\n]*)\]\(([^)\n]+)\)")
@@ -27,10 +26,11 @@ def _render_fence(tokens, idx, options, env):
     token = tokens[idx]
     info = (token.info or "").strip()
     lang = info.split()[0] if info else "text"
+    cls = ' class="language-%s"' % html.escape(lang, quote=True) if lang and lang != "text" else ""
     code = token.content or ""
     if code.endswith("\n"):
         code = code[:-1]
-    return highlight_code(code, lang) + "\n"
+    return "<pre><code%s>%s</code></pre>\n" % (cls, html.escape(code))
 
 
 def _make_md() -> MarkdownIt:

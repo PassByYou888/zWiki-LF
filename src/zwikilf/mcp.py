@@ -45,14 +45,6 @@ READ_ONLY_TOOLS = {
     "wiki_submissions",
     "wiki_submission",
     "wiki_demo_status",
-    "wiki_import_capabilities",
-    "wiki_import_job",
-    "wiki_rag_status",
-    "wiki_rag_search",
-    "wiki_rag_ask",
-    "wiki_library_capabilities",
-    "wiki_library_list",
-    "wiki_library_get",
 }
 
 
@@ -96,7 +88,7 @@ def build_tool_specs() -> List[Dict[str, Any]]:
     return [
         {
             "name": "wiki_status",
-            "description": "查看 zWiki-LF 服务状态：健康检查、页面/修订/审核统计、演示数据模式、RAG 配置与 MCP 信息。",
+            "description": "查看 zWiki-LF 服务状态：健康检查、页面/修订/审核统计、演示数据模式与 MCP 信息。",
             "inputSchema": _obj({}),
             "annotations": _ann("Wiki 服务状态", read_only=True, idempotent=True),
         },
@@ -265,208 +257,10 @@ def build_tool_specs() -> List[Dict[str, Any]]:
             }),
             "annotations": _ann("载入演示数据", destructive=True),
         },
-        {
-            "name": "wiki_import_web",
-            "description": "用 Z 系爬虫/镜像能力把指定网址的网页搬到 Wiki：下载图片、视频、音频、样式等全部资源到本地并重写为本地地址，生成 Markdown 页面。include_links=false 时清除所有超链接；include_links=true 时按 depth(1-3) 下载链接页面，无法下载的链接自动移除。也支持传入爬虫已抓到的 html 走同一条本地化路线。",
-            "inputSchema": _obj({
-                "url": _p("要导入的网页地址（http/https）", type="string"),
-                "title": _p("页面标题，可选，留空用网页标题", type="string"),
-                "include_links": _p("是否保留并下载链接页面，默认 false", type="boolean"),
-                "depth": _p("链接深度 1-3，默认 1（仅 include_links=true 时生效）", type="integer", minimum=1, maximum=3),
-                "max_pages": _p("最多下载页面数，默认 12", type="integer", minimum=1, maximum=30),
-                "category": _p("目标分类，默认 web", type="string"),
-                "tags": tags_schema,
-                "author": _p("操作者署名，默认 zWiki WebImport", type="string"),
-                "review": _p("是否进入审核队列（默认 false 直接发布）", type="boolean"),
-                "html": _p("可选：由爬虫提供的网页 HTML（提供后不再请求该 url 的页面本身）", type="string"),
-                "timeout_s": _p("单个请求超时秒数，默认 20", type="number"),
-                "max_asset_mb": _p("单个资源大小上限 MB，默认 80", type="number"),
-            }, required=["url"]),
-            "annotations": _ann("网页镜像导入 Wiki"),
-        },
-        {
-            "name": "wiki_import_capabilities",
-            "description": "查看文档一键导入中心能力：424 种格式、6 大格式组、LingoFuse 与 Notepad++ 全部源代码后缀、语法高亮引擎与统计。",
-            "inputSchema": _obj({}),
-            "annotations": _ann("查看文档导入能力", read_only=True, idempotent=True),
-        },
-        {
-            "name": "wiki_import_docs",
-            "description": "一键导入目录或文件到 Wiki：支持 Office、其他与不常见办公格式、纯文本/超大文本、JSON/XML/HTML/H5/配置、LingoFuse 全部语言与 Notepad++ 全部源代码后缀；源代码自动高亮，超大文件自动分卷为多个 Wiki 页面。",
-            "inputSchema": _obj({
-                "roots": {
-                    "oneOf": [
-                        {"type": "string", "description": "一个或多个路径：换行/分号分隔"},
-                        {"type": "array", "items": {"type": "string"}, "description": "路径数组（文件、目录、整盘或 UNC 共享）"},
-                    ],
-                    "description": "要导入的文件、目录、整盘或网络共享路径",
-                },
-                "paths": _p("roots 的别名，路径数组或换行分隔字符串", type="array", items={"type": "string"}),
-                "root": _p("单个文件或目录路径", type="string"),
-                "groups": _p("格式组过滤：office / ebook / text / data / web / code，或 @code 等组标记；省略=全部", type="array", items={"type": "string"}),
-                "exts": _p("扩展名或格式键过滤，如 .pdf,.py,makefile；省略=全部", type="array", items={"type": "string"}),
-                "mode": _p("publish（直接发布，默认）或 review（进入审核队列）", type="string", enum=["publish", "review"]),
-                "category": _p("目标分类；auto（默认）会按格式自动识别源代码→code，其余→docs", type="string"),
-                "tags": tags_schema,
-                "recursive": _p("是否递归扫描子目录，默认 true", type="boolean"),
-                "max_files": _p("最多处理文件数，默认 2000", type="integer", minimum=1, maximum=100000),
-                "max_file_mb": _p("单文件上限 MB，默认 64", type="number", minimum=0.1, maximum=2048),
-                "author": _p("操作者署名，默认 mcp-doc-import", type="string"),
-                "wait_seconds": _p("等待任务完成秒数，0（默认）立即返回任务 ID", type="number", minimum=0, maximum=600),
-            }),
-            "annotations": _ann("一键导入文档与源代码目录"),
-        },
-        {
-            "name": "wiki_import_job",
-            "description": "查询文档导入任务进度与结果（发现/导入/更新/跳过/失败统计）；可指定 wait_seconds 等待任务完成。",
-            "inputSchema": _obj({
-                "job_id": _p("导入任务 ID", type="integer", minimum=1),
-                "wait_seconds": _p("等待完成秒数，默认 0 立即返回", type="number", minimum=0, maximum=600),
-            }, required=["job_id"]),
-            "annotations": _ann("查询文档导入任务", read_only=True, idempotent=True),
-        },
-        {
-            "name": "wiki_rag_status",
-            "description": "查看与 Z-AgentHub RAG / Weaver 的协同状态（未配置时返回独立运行模式）。",
-            "inputSchema": _obj({
-                "probe": _p("是否探测 Z-AgentHub（默认 true）", type="boolean"),
-            }),
-            "annotations": _ann("查看 RAG 协同状态", read_only=True, idempotent=True),
-        },
-        {
-            "name": "wiki_rag_sync",
-            "description": "把单个 Wiki 页面推送到 Z-AgentHub RAG，或触发 Weaver 全量/增量同步（需要先配置 rag.base_url 与令牌）。",
-            "inputSchema": _obj({
-                "slug": _p("只推送单个页面时填写页面 slug；省略则触发 Weaver 同步", type="string"),
-                "full": _p("是否触发 Weaver 全量同步，默认 false", type="boolean"),
-                "category": _p("Weaver 同步的分类过滤", type="string"),
-                "max_pages": _p("Weaver 单次最大同步页面数，默认 2000", type="integer", minimum=1, maximum=2000),
-                "actor": _p("操作者署名，默认 mcp-client", type="string"),
-            }),
-            "annotations": _ann("同步 Wiki 到 RAG"),
-        },
-        {
-            "name": "wiki_rag_search",
-            "description": "调用 Z-AgentHub RAG 做混合检索，返回相关文档片段与来源。",
-            "inputSchema": _obj({
-                "query": _p("检索问题或关键词", type="string"),
-                "top_k": _p("返回条数，默认 5，最大 50", type="integer", minimum=1, maximum=50),
-                "alpha": _p("混合检索权重 0.0-1.0（可选）", type="number", minimum=0, maximum=1),
-                "hybrid": _p("是否启用混合检索（可选）", type="boolean"),
-            }, required=["query"]),
-            "annotations": _ann("检索 RAG 知识库", read_only=True, idempotent=True),
-        },
-        {
-            "name": "wiki_rag_ask",
-            "description": "调用 Z-AgentHub RAG 回答问题并返回答案与引用来源（需要 Hub 配置对话模型）。",
-            "inputSchema": _obj({
-                "question": _p("要向 RAG 提问的问题", type="string"),
-                "top_k": _p("引用片段数量，默认 5，最大 50", type="integer", minimum=1, maximum=50),
-            }, required=["question"]),
-            "annotations": _ann("向 RAG 提问", read_only=True, idempotent=True),
-        },
-        {
-            "name": "wiki_library_capabilities",
-            "description": "查看媒体与文件库能力与统计：图片/视频/音频/文档/压缩包/其他数量、总占用、单文件上限（默认 2048 MB）、两种模式（archive 整文件存档 / split 拆分为知识库）、SHA-256 内容寻址存储与 HTTP Range 播放支持。",
-            "inputSchema": _obj({}),
-            "annotations": _ann("查看媒体库能力", read_only=True, idempotent=True),
-        },
-        {
-            "name": "wiki_library_list",
-            "description": "浏览或搜索媒体与文件库：按关键词、类型（image/video/audio/document/archive/other）、分类、标签、关联 Wiki 页面过滤，支持分页与排序。",
-            "inputSchema": _obj({
-                "q": _p("搜索关键词（标题 / 文件名 / 标签 / 说明）", type="string"),
-                "kind": _p("类型过滤：image / video / audio / document / archive / other", type="string", enum=["image", "video", "audio", "document", "archive", "other"]),
-                "category": _p("分类过滤，例如 media / docs / code", type="string"),
-                "tag": _p("标签过滤", type="string"),
-                "page_slug": _p("按关联 Wiki 页面 slug 过滤", type="string"),
-                "sort": _p("排序：newest（默认）/ oldest / title / largest", type="string", enum=["newest", "oldest", "title", "largest"]),
-                "limit": _p("返回数量上限，默认 20，最大 500", type="integer", minimum=1, maximum=500),
-                "offset": _p("翻页偏移，默认 0", type="integer", minimum=0),
-            }),
-            "annotations": _ann("浏览与搜索媒体库", read_only=True, idempotent=True),
-        },
-        {
-            "name": "wiki_library_get",
-            "description": "按媒体库条目 ID 或 SHA-256 查看单个文件详情（标题、文件名、类型、MIME、大小、标签、摘要、页面关联、嵌入 Markdown、播放与下载 URL）。",
-            "inputSchema": _obj({
-                "id": _p("媒体库条目 ID 或 64 位 SHA-256", type="string"),
-            }, required=["id"]),
-            "annotations": _ann("查看媒体库文件详情", read_only=True, idempotent=True),
-        },
-        {
-            "name": "wiki_library_submit",
-            "description": "把服务器本机路径（文件或目录）提交到媒体与文件库，必须明确 mode：archive = 整文件原样存档（支持任意格式与任意视频）；split = 拆分为知识库（图片/视频/音频生成可播放 Wiki 页面，文档/文本/源代码由转换引擎分卷成 Wiki 页面）。按 SHA-256 去重。",
-            "inputSchema": _obj({
-                "paths": {
-                    "oneOf": [
-                        {"type": "string", "description": "一个或多个路径：换行/分号分隔"},
-                        {"type": "array", "items": {"type": "string"}, "description": "文件或目录路径数组"},
-                    ],
-                    "description": "要入库的文件、目录或视频路径（服务器本机可访问）",
-                },
-                "path": _p("单个文件或目录路径（paths 的别名）", type="string"),
-                "mode": _p("入库方式：archive（整文件存档，默认）或 split（拆分为知识库）", type="string", enum=["archive", "split"]),
-                "title": _p("标题（仅单文件时生效；留空取文件名）", type="string"),
-                "summary": _p("说明 / 备注（进入搜索索引）", type="string"),
-                "category": _p("分类；auto（默认）存档→media，文档拆分→code / docs", type="string"),
-                "tags": tags_schema,
-                "author": _p("操作者署名，默认 mcp-library", type="string"),
-                "recursive": _p("目录是否递归，默认 true", type="boolean"),
-                "max_files": _p("单次最多处理文件数（默认取服务配置，通常 100）", type="integer", minimum=1, maximum=2000),
-                "wait_seconds": _p("文档拆分时等待转换任务完成的秒数，0（默认）立即返回", type="number", minimum=0, maximum=600),
-            }, required=["paths"]),
-            "annotations": _ann("提交图片/视频/文件到媒体库"),
-        },
-        {
-            "name": "wiki_library_split",
-            "description": "把已经整文件存档在媒体库中的条目拆分为知识库：图片/视频/音频生成可播放 Wiki 页面；支持的文档/文本/源代码交给转换引擎分卷入库。",
-            "inputSchema": _obj({
-                "id": _p("媒体库条目 ID 或 SHA-256", type="string"),
-                "title": _p("Wiki 页面标题（可选）", type="string"),
-                "summary": _p("页面摘要（可选）", type="string"),
-                "category": _p("目标分类；auto（默认）按类型自动识别", type="string"),
-                "tags": tags_schema,
-                "author": _p("操作者署名，默认 mcp-library", type="string"),
-            }, required=["id"]),
-            "annotations": _ann("把存档文件拆分为知识库"),
-        },
     ]
 
 
 EN_TOOL_META: Dict[str, Dict[str, Any]] = {
-    "wiki_import_capabilities": {
-        "title": "Document import capabilities",
-        "description": "Inspect the one-click document import center: 424 formats, 6 format groups, all LingoFuse and Notepad++ source suffixes, syntax highlighting engine, limits and stats.",
-        "params": {},
-    },
-    "wiki_import_docs": {
-        "title": "One-click import documents/folders",
-        "description": "Import files or directories into Wiki in one click: Office and less-common office formats, plain/large text, JSON/XML/HTML/H5/config, all LingoFuse languages and all Notepad++ source suffixes. Source code is syntax-highlighted; very large files are split into linked Wiki pages.",
-        "params": {
-            "roots": "Files, folders, drive roots or UNC paths to import",
-            "paths": "Alias of roots",
-            "root": "Single file or folder path",
-            "groups": "Format groups: office / ebook / text / data / web / code, or @code style tokens; empty = all",
-            "exts": "Extension or format-key filter, e.g. .pdf, .py, makefile; empty = all",
-            "mode": "publish (default) or review",
-            "category": "Target category; auto (default) sends source code to code and other formats to docs",
-            "tags": "Tags (comma-separated string or array)",
-            "recursive": "Recursively scan subfolders (default true)",
-            "max_files": "Maximum files per job (default 2000)",
-            "max_file_mb": "Maximum file size in MB (default 64)",
-            "author": "Operator signature",
-            "wait_seconds": "Seconds to wait for completion; 0 returns the job ID immediately",
-        },
-    },
-    "wiki_import_job": {
-        "title": "Document import job progress",
-        "description": "Inspect a document import job's progress and result counts; optionally wait up to wait_seconds for completion.",
-        "params": {
-            "job_id": "Import job ID",
-            "wait_seconds": "Seconds to wait for completion; 0 returns immediately",
-        },
-    },
     "wiki_status": {
         "title": "Wiki service status",
         "description": "Inspect zWiki-LF service status: health checks, page/revision/review statistics, demo data mode, RAG configuration, and MCP information.",
@@ -618,95 +412,6 @@ EN_TOOL_META: Dict[str, Dict[str, Any]] = {
             "lang": "Demo pack language: zh-CN (default) or en",
         },
     },
-    "wiki_rag_status": {
-        "title": "Check RAG cooperation status",
-        "description": "Check cooperation status with Z-AgentHub RAG / Weaver (returns standalone mode when not configured).",
-        "params": {"probe": "Probe Z-AgentHub (default true)"},
-    },
-    "wiki_rag_sync": {
-        "title": "Sync Wiki to RAG",
-        "description": "Push one Wiki page to Z-AgentHub RAG, or trigger a full/incremental Weaver sync (requires rag.base_url and token).",
-        "params": {
-            "slug": "Page slug to push one page; omit to trigger Weaver sync",
-            "full": "Trigger a full Weaver sync (default false)",
-            "category": "Category filter for Weaver sync",
-            "max_pages": "Maximum pages for Weaver sync (default 2000)",
-            "actor": "Actor name (default mcp-client)",
-        },
-    },
-    "wiki_rag_search": {
-        "title": "Search the RAG knowledge base",
-        "description": "Run hybrid retrieval against Z-AgentHub RAG and return relevant snippets with sources.",
-        "params": {
-            "query": "Question or keywords to retrieve",
-            "top_k": "Number of snippets (default 5, max 50)",
-            "alpha": "Hybrid weight 0.0-1.0 (optional)",
-            "hybrid": "Enable hybrid retrieval (optional)",
-        },
-    },
-    "wiki_rag_ask": {
-        "title": "Ask RAG a question",
-        "description": "Ask Z-AgentHub RAG a question and return the answer with cited sources (requires a chat model configured in the Hub).",
-        "params": {
-            "question": "Question for RAG",
-            "top_k": "Number of cited snippets (default 5, max 50)",
-        },
-    },
-    "wiki_library_capabilities": {
-        "title": "Media & file library capabilities",
-        "description": "Inspect media & file library capabilities and stats: counts of images / videos / audio / documents / archives / other, total storage, max file size (default 2048 MB), two modes (archive whole file / split into wiki pages), SHA-256 content-addressed storage and HTTP Range playback.",
-        "params": {},
-    },
-    "wiki_library_list": {
-        "title": "Browse & search media library",
-        "description": "Browse or search the media & file library by keyword, kind (image/video/audio/document/archive/other), category, tag or linked Wiki page, with pagination and sorting.",
-        "params": {
-            "q": "Search keyword (title / filename / tags / description)",
-            "kind": "Kind filter: image / video / audio / document / archive / other",
-            "category": "Category filter, e.g. media / docs / code",
-            "tag": "Tag filter",
-            "page_slug": "Linked Wiki page slug filter",
-            "sort": "Sort: newest (default) / oldest / title / largest",
-            "limit": "Maximum items to return (default 20, max 500)",
-            "offset": "Pagination offset (default 0)",
-        },
-    },
-    "wiki_library_get": {
-        "title": "Get media library item",
-        "description": "Get one library item by ID or SHA-256 (title, filename, kind, MIME, size, tags, summary, linked page, embed Markdown, playback and download URLs).",
-        "params": {
-            "id": "Library item ID or 64-char SHA-256",
-        },
-    },
-    "wiki_library_submit": {
-        "title": "Submit media / files to library",
-        "description": "Submit server-local files or folders to the media & file library with an explicit mode: archive = whole-file archive (store files unchanged; any format, including any video); split = split into the knowledge base (images/videos/audio become a playable Wiki page; documents, text and source code are converted/chunked into Wiki pages). Deduplicated by SHA-256.",
-        "params": {
-            "paths": "File, folder or video path(s) accessible on the server",
-            "path": "Single path (alias of paths)",
-            "mode": "archive (whole-file archive, default) or split (split into wiki pages)",
-            "title": "Title (single file only; defaults to filename)",
-            "summary": "Description / note (searchable)",
-            "category": "Category; auto (default): archive → media, docs split → code / docs",
-            "tags": "Tags (comma-separated string or array)",
-            "author": "Operator signature (default mcp-library)",
-            "recursive": "Recurse into folders (default true)",
-            "max_files": "Maximum files per call (default from server config, usually 100)",
-            "wait_seconds": "Seconds to wait for document conversion jobs; 0 returns immediately",
-        },
-    },
-    "wiki_library_split": {
-        "title": "Split archived file into knowledge base",
-        "description": "Split an already archived library item into the knowledge base: images/videos/audio become a playable Wiki page; supported documents, text and source code go through the converter and are auto-chunked into Wiki pages.",
-        "params": {
-            "id": "Library item ID or SHA-256",
-            "title": "Wiki page title (optional)",
-            "summary": "Page summary (optional)",
-            "category": "Target category; auto (default) detects by kind",
-            "tags": "Tags (comma-separated string or array)",
-            "author": "Operator signature (default mcp-library)",
-        },
-    },
 }
 
 
@@ -814,19 +519,6 @@ class WikiMCPCore:
             "wiki_ingest": self._tool_ingest,
             "wiki_review": self._tool_review,
             "wiki_demo_load": self._tool_demo_load,
-            "wiki_import_web": self._tool_import_web,
-            "wiki_import_capabilities": self._tool_import_capabilities,
-            "wiki_import_docs": self._tool_import_docs,
-            "wiki_import_job": self._tool_import_job,
-            "wiki_rag_status": self._tool_rag_status,
-            "wiki_rag_sync": self._tool_rag_sync,
-            "wiki_rag_search": self._tool_rag_search,
-            "wiki_rag_ask": self._tool_rag_ask,
-            "wiki_library_capabilities": self._tool_library_capabilities,
-            "wiki_library_list": self._tool_library_list,
-            "wiki_library_get": self._tool_library_get,
-            "wiki_library_submit": self._tool_library_submit,
-            "wiki_library_split": self._tool_library_split,
         }
         self._lock = threading.Lock()
         self._counts = {"requests": 0, "tool_calls": 0, "errors": 0, "by_tool": {}}
@@ -923,12 +615,12 @@ class WikiMCPCore:
                 "EN: zWiki-LF MCP server (bilingual EN/ZH). Read with wiki_list_pages / wiki_get_page / wiki_search, "
                 "maintain pages with wiki_save_page, submit external content with wiki_submit / wiki_ingest, "
                 "review with wiki_submissions / wiki_review, manage built-in Chinese and English demo data with "
-                "wiki_demo_status / wiki_demo_load, and cooperate with Z-AgentHub RAG via wiki_rag_*. "
+                "wiki_demo_status / wiki_demo_load, and expose standard wiki_* tools to Z-AgentHub. "
                 "Pass params.lang ('en', 'zh' or 'bilingual') to tools/list for localized tool descriptions.\n\n"
                 "ZH: zWiki-LF MCP 服务：用 wiki_list_pages/wiki_get_page/wiki_search 阅读 Wiki，"
                 "用 wiki_save_page 维护页面，用 wiki_submit/wiki_ingest 提交外部内容到审核队列，"
-                "用 wiki_submissions/wiki_review 审核，用 wiki_demo_status/wiki_demo_load 管理中文与英文演示数据，"
-                "用 wiki_rag_* 与 Z-AgentHub RAG 协同；tools/list 可传 params.lang（en / zh / bilingual）切换工具描述语言。"
+                "用 wiki_submissions/wiki_review 审核，用 wiki_demo_status/wiki_demo_load 管理中文与英文演示数据；"
+                "tools/list 可传 params.lang（en / zh / bilingual）切换工具描述语言。"
             ),
         }
 
@@ -1129,7 +821,6 @@ class WikiMCPCore:
             "health": self.svc.health(),
             "stats": self.svc.stats(),
             "demo": self.svc.demo_status(),
-            "rag": self.svc.rag_status(probe=False),
             "mcp": {
                 "server_name": self.server_name,
                 "protocol_version": MCP_PROTOCOL_VERSION,
@@ -1264,166 +955,6 @@ class WikiMCPCore:
         return self.svc.load_demo(reset=action in ("reset", "use", "replace"),
                                   actor=self._opt_str(args, "actor", "mcp-demo") or "mcp-demo",
                                   lang="en" if str(dlang).lower().startswith("en") else "zh-CN")
-
-    def _tool_import_web(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        url = self._req_str(args, "url")
-        include_links = self._opt_bool(args, "include_links", False)
-        depth = self._opt_int(args, "depth", 1 if include_links else 0, 0, 3)
-        return self.svc.webimport.import_url(
-            url,
-            title=self._opt_str(args, "title", ""),
-            depth=depth, include_links=include_links,
-            max_pages=self._opt_int(args, "max_pages", 12, 1, 30),
-            category=self._opt_str(args, "category", "web") or "web",
-            tags=args.get("tags") or "",
-            author=self._opt_str(args, "author", "zWiki WebImport") or "zWiki WebImport",
-            review=self._opt_bool(args, "review", False),
-            html=self._opt_str(args, "html", ""),
-            timeout_s=float(self._opt_int(args, "timeout_s", 20, 3, 90)),
-            max_asset_mb=float(self._opt_int(args, "max_asset_mb", 80, 1, 1024)),
-        )
-
-    def _tool_import_capabilities(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        caps = dict(self.svc.docs.capabilities())
-        caps["stats"] = self.svc.docs.stats()
-        return caps
-
-    def _tool_import_docs(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        roots_raw = args.get("roots")
-        if roots_raw is None:
-            roots_raw = args.get("paths")
-        if roots_raw is None:
-            roots_raw = args.get("root")
-        if isinstance(roots_raw, str):
-            roots = [x.strip() for x in roots_raw.replace(";", "\n").splitlines() if x.strip()]
-        elif isinstance(roots_raw, list):
-            roots = [str(x).strip() for x in roots_raw if str(x).strip()]
-        else:
-            roots = []
-        groups = args.get("groups")
-        if isinstance(groups, str):
-            groups = [x.strip() for x in groups.replace(";", ",").split(",") if x.strip()]
-        exts = args.get("exts") or args.get("include_exts") or groups or None
-        if isinstance(exts, str):
-            exts = [x.strip() for x in exts.replace(";", ",").split(",") if x.strip()]
-        mode = (self._opt_str(args, "mode", "publish") or "publish").lower()
-        try:
-            max_mb = float(args.get("max_file_mb") if args.get("max_file_mb") is not None else 64)
-        except (TypeError, ValueError):
-            max_mb = 64.0
-        max_mb = max(0.1, min(max_mb, 2048.0))
-        job = self.svc.docs.create_job(
-            roots=roots, mode=mode,
-            category=self._opt_str(args, "category", "auto") or "auto",
-            tags=args.get("tags") or "",
-            include_exts=exts,
-            recursive=self._opt_bool(args, "recursive", True),
-            max_files=self._opt_int(args, "max_files", 2000, 1, 100000),
-            max_file_mb=max_mb,
-            author=self._opt_str(args, "author", "mcp-doc-import") or "mcp-doc-import",
-        )
-        wait = float(args.get("wait_seconds") or 0)
-        if wait > 0:
-            job = self.svc.docs.wait_job(int(job["id"]), timeout=min(wait, 600.0))
-        return job
-
-    def _tool_import_job(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        raw = args.get("job_id")
-        try:
-            jid = int(raw)
-        except (TypeError, ValueError):
-            jid = 0
-        if jid <= 0:
-            raise ProtocolError("INVALID_ARGUMENT", "job_id is required")
-        job = self.svc.docs.get_job(jid)
-        wait = float(args.get("wait_seconds") or 0)
-        if wait > 0 and job.get("status") in ("queued", "running"):
-            job = self.svc.docs.wait_job(jid, timeout=min(wait, 600.0))
-        return job
-
-    def _tool_rag_status(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        return self.svc.rag_status(probe=self._opt_bool(args, "probe", True))
-
-    def _tool_rag_sync(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        return self.svc.rag_sync(
-            slug=self._opt_str(args, "slug"),
-            full=self._opt_bool(args, "full", False),
-            category=self._opt_str(args, "category"),
-            max_pages=self._opt_int(args, "max_pages", 2000, minimum=1, maximum=2000),
-            actor=self._opt_str(args, "actor", "mcp-client") or "mcp-client",
-        )
-
-    def _tool_rag_search(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        return self.svc.rag_search(
-            self._req_str(args, "query"),
-            top_k=self._opt_int(args, "top_k", 5, minimum=1, maximum=50),
-            alpha=self._opt_float(args, "alpha"),
-            hybrid=self._opt_bool(args, "hybrid", False) if args.get("hybrid") is not None else None,
-        )
-
-    def _tool_rag_ask(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        return self.svc.rag_ask(
-            self._req_str(args, "question"),
-            top_k=self._opt_int(args, "top_k", 5, minimum=1, maximum=50),
-        )
-
-    # ---------------------------------------------------- media & file library
-    def _tool_library_capabilities(self, _args: Dict[str, Any]) -> Dict[str, Any]:
-        caps = dict(self.svc.library.capabilities())
-        caps["stats"] = self.svc.library.stats()
-        return caps
-
-    def _tool_library_list(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        return self.svc.library.list_items(
-            q=self._opt_str(args, "q"),
-            kind=self._opt_str(args, "kind"),
-            category=self._opt_str(args, "category"),
-            tag=self._opt_str(args, "tag"),
-            page_slug=self._opt_str(args, "page_slug"),
-            sort=self._opt_str(args, "sort", "newest") or "newest",
-            limit=self._opt_int(args, "limit", 20, minimum=1, maximum=500),
-            offset=self._opt_int(args, "offset", 0, minimum=0),
-        )
-
-    def _tool_library_get(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        ref = self._opt_str(args, "id") or self._opt_str(args, "sha256")
-        if not ref:
-            raise ProtocolError("INVALID_ARGUMENT", "id is required")
-        return self.svc.library.get_item(ref)
-
-    def _tool_library_submit(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        raw = args.get("paths")
-        if raw is None:
-            raw = args.get("path")
-        if isinstance(raw, str):
-            paths = [x.strip() for x in raw.replace(";", "\n").splitlines() if x.strip()]
-        elif isinstance(raw, list):
-            paths = [str(x).strip() for x in raw if str(x).strip()]
-        else:
-            paths = []
-        if not paths:
-            raise ProtocolError("INVALID_ARGUMENT", "paths is required")
-        return self.svc.library.submit_paths(
-            paths, mode=self._opt_str(args, "mode", "archive") or "archive",
-            title=self._opt_str(args, "title"), summary=self._opt_str(args, "summary"),
-            tags=args.get("tags") or "", category=self._opt_str(args, "category", "auto") or "auto",
-            author=self._opt_str(args, "author", "mcp-library") or "mcp-library",
-            source="mcp", recursive=self._opt_bool(args, "recursive", True),
-            max_files=self._opt_int(args, "max_files", 0, minimum=0, maximum=2000) or None,
-            wait_seconds=float(self._opt_float(args, "wait_seconds") or 0.0),
-        )
-
-    def _tool_library_split(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        ref = self._opt_str(args, "id") or self._opt_str(args, "sha256")
-        if not ref:
-            raise ProtocolError("INVALID_ARGUMENT", "id is required")
-        return self.svc.library.split_existing(
-            ref, author=self._opt_str(args, "author", "mcp-library") or "mcp-library",
-            category=self._opt_str(args, "category", "auto") or "auto",
-            tags=args.get("tags") or "", title=self._opt_str(args, "title"),
-            summary=self._opt_str(args, "summary"),
-        )
-
 
 def stdio_main(core: WikiMCPCore, stdin: Any = None, stdout: Any = None, stderr: Any = None) -> int:
     """Line-delimited JSON-RPC loop for ``wiki_mcp.py --stdio``."""
