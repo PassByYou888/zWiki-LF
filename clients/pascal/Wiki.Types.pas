@@ -1,9 +1,10 @@
 unit Wiki.Types;
 { ============================================================================
   Wiki.Types - value types shared by every unit of the zWiki-LF Pascal
-  interface (App "Wiki", endpoint ipc:wiki, protocol v1, Flask+SQLite backend).
+  interface (App "Wiki", HTTP endpoint http://127.0.0.1:8790, slim core
+  v0.11: Flask+SQLite backend + standard MCP endpoint /mcp for Z-AgentHub).
 
-  Nothing here knows about LingoFuse, JSON or a GUI, so the unit compiles
+  Nothing here knows about a transport or a GUI, so the unit compiles
   unchanged under Delphi and FPC/Lazarus.
   ============================================================================ }
 {$IFDEF FPC}
@@ -19,9 +20,9 @@ uses
 const
   WIKI_SERVICE_NAME       = 'zWiki-LF';
   WIKI_SERVICE_APP_NAME   = 'Wiki';
-  WIKI_DEFAULT_ENDPOINT   = 'ipc:wiki';
+  WIKI_DEFAULT_ENDPOINT   = 'http://127.0.0.1:8790';
   WIKI_PROTOCOL_VERSION   = 1;
-  WIKI_SERVICE_VERSION    = '0.1.0';
+  WIKI_SERVICE_VERSION    = '0.11.0';
 
   WIKI_API_INFO        = 'wiki.info';
   WIKI_API_HEALTH      = 'wiki.health';

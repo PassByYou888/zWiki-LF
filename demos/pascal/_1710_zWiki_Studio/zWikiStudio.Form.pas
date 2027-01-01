@@ -3,7 +3,7 @@ unit zWikiStudio.Form;
   zWikiStudio.Form - modern bilingual LCL workbench for zWiki-LF (App "Wiki").
 
   Layout lives in zWikiStudio.Form.lfm (component names match 1:1); this unit
-  only wires behaviour, bilingual captions and the LingoFuse facade calls.
+  only wires behaviour, bilingual captions and the HTTP/MCP facade calls.
 
   --auto mode (for headless evidence):
     _1710_zWiki_Studio.exe --auto --title=首页 --base=<repo>
@@ -111,7 +111,7 @@ begin
       btnRefresh.Caption := 'Refresh page list';
       lblContentLabel.Caption := 'Content (Markdown)';
       lblSummary.Caption := 'Change summary';
-      btnSave.Caption := 'Save revision (wiki.put)';
+      btnSave.Caption := 'Save revision';
       lblStatus.Caption := 'Ready · choose a page to begin';
       lblPageTitle.Caption := '(No page open)';
       lblPageMeta.Caption := 'Revision — · Author — · Source — · Updated —';
@@ -122,13 +122,13 @@ begin
   else
     begin
       Caption := 'zWiki Studio';
-      lblSub.Caption := 'zWiki-LF 桌面工作台 · 浏览页面 · 在线编辑 · 保存修订（LingoFuse wiki.put）';
+      lblSub.Caption := 'zWiki-LF 桌面工作台 · 浏览页面 · 在线编辑 · 保存修订 · 标准 MCP /mcp';
       lblSearch.Caption := '搜索页面';
       btnSearch.Caption := '搜索';
       btnRefresh.Caption := '刷新页面列表';
       lblContentLabel.Caption := '正文（Markdown）';
       lblSummary.Caption := '修改摘要';
-      btnSave.Caption := '保存为修订（wiki.put）';
+      btnSave.Caption := '保存为修订';
       lblStatus.Caption := '就绪：等待加载页面';
       lblPageTitle.Caption := '（未打开页面）';
       lblPageMeta.Caption := '修订 — · 作者 — · 来源 — · 更新时间 —';
@@ -148,20 +148,20 @@ begin
   UiStyleLang(btnLangEn, FLang = 'en');
   pnlAccent.Color := UI_COLOR_ACCENT;
   pnlBrand.Color := UI_COLOR_ACCENT;
-  pnlHeader.Color := UI_COLOR_CARD;
+  pnlHeader.Color := UI_COLOR_HEADER;
   pnlHeaderLine.Color := UI_COLOR_BORDER;
   pnlEditorLine.Color := UI_COLOR_BORDER;
   pnlMain.Color := UI_COLOR_BG;
   pnlSide.Color := UI_COLOR_CARD;
   pnlEditor.Color := UI_COLOR_CARD;
-  lblTitle.Font.Color := 2758415;
-  lblSub.Font.Color := 9139300;
-  lblPageTitle.Font.Color := 2758415;
-  lblPageMeta.Font.Color := 9139300;
-  lblContentLabel.Font.Color := 2758415;
-  lblSummary.Font.Color := 2758415;
+  lblTitle.Font.Color := UI_COLOR_HEADER_TEXT;
+  lblSub.Font.Color := UI_COLOR_HEADER_SUB;
+  lblPageTitle.Font.Color := UI_COLOR_TEXT;
+  lblPageMeta.Font.Color := UI_COLOR_TEXT2;
+  lblContentLabel.Font.Color := UI_COLOR_TEXT;
+  lblSummary.Font.Color := UI_COLOR_TEXT;
   lblStatus.Font.Color := UI_COLOR_ACCENT;
-  memLog.Color := UI_COLOR_BG;
+  memLog.Color := UI_COLOR_CARD2;
 end;
 
 procedure TfrmWikiStudio.SwitchLanguage(const NewLang: string);
@@ -402,8 +402,7 @@ begin
   if FBase = '' then
     FBase := ExtractFileDir(ExtractFileDir(ParamStr(0)));
   FFacade := TWIKIFacade.Create(FBase, WIKI_DEFAULT_ENDPOINT, True);
-  AppendLog(L('zWiki Studio 已启动；服务端点 ipc:wiki',
-    'zWiki Studio started; service endpoint ipc:wiki'));
+  AppendLog(L('zWiki Studio 已启动；服务端点 ', 'zWiki Studio started; service endpoint ') + WIKI_DEFAULT_ENDPOINT);
   if FAuto then
     begin
       tmrAuto.Enabled := True;
@@ -443,8 +442,8 @@ begin
     Exit;
   if CmdValue('append', '1') <> '0' then
     memContent.Text := memContent.Text + #13#10 +
-      L('> 本行由 zWiki-LF Studio 桌面工作台通过 LingoFuse wiki.put 写入（',
-        '> Appended by zWiki-LF Studio via LingoFuse wiki.put (') +
+      L('> 本行由 zWiki-LF Studio 桌面工作台通过 HTTP MCP wiki_save_page 写入（',
+        '> Appended by zWiki-LF Studio via HTTP MCP wiki_save_page (') +
       FormatDateTime('yyyy-mm-dd hh:nn', Now) + L('）。', ').') + #13#10;
   Application.ProcessMessages;
   if not SaveCurrent then

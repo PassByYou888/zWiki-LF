@@ -2,8 +2,8 @@ unit zWikiSubmitter.Form;
 { ============================================================================
   zWikiSubmitter.Form - modern bilingual external tool-flow submission UI.
 
-  Crawlers / remote scripts submit into the review queue through LingoFuse
-  wiki.submit (single) or wiki.ingest (batch). Layout in zWikiSubmitter.Form.lfm.
+  Crawlers / remote scripts submit into the review queue through the Wiki
+  MCP tools wiki_submit (single) or wiki_ingest (batch). Layout in zWikiSubmitter.Form.lfm.
 
   --auto mode:
     _1711_zWiki_Submitter.exe --auto --title=... --base=<repo>
@@ -97,30 +97,30 @@ implementation
 
 const
   CATEGORY_CODES: array[0..7] of string =
-    ('general', 'docs', 'python', 'lingofuse', 'pascal', 'ai', 'devops', 'research');
+    ('general', 'docs', 'python', 'wiki', 'pascal', 'ai', 'devops', 'research');
   CATEGORY_ZH: array[0..7] of string =
-    ('general（综合）', 'docs（文档）', 'python（Python）', 'lingofuse（LingoFuse）',
+    ('general（综合）', 'docs（文档）', 'python（Python）', 'wiki（Wiki）',
      'pascal（Pascal）', 'ai（AI）', 'devops（DevOps）', 'research（研究）');
   CATEGORY_EN: array[0..7] of string =
-    ('general (General)', 'docs (Documentation)', 'python (Python)', 'lingofuse (LingoFuse)',
+    ('general (General)', 'docs (Documentation)', 'python (Python)', 'wiki (Wiki)',
      'pascal (Pascal)', 'ai (AI)', 'devops (DevOps)', 'research (Research)');
 
 const
   DEFAULT_SUMMARY_ZH = '爬虫抓取条目，回传待审核';
   DEFAULT_SUMMARY_EN = 'Crawled item submitted for review';
-  DEFAULT_TITLE_ZH = '爬虫回传：LingoFuse 外部提交流实践';
-  DEFAULT_TITLE_EN = 'Crawler submission: LingoFuse external submission workflow';
-  DEFAULT_TAGS_ZH = '爬虫, LingoFuse, 外部提交';
-  DEFAULT_TAGS_EN = 'crawler, LingoFuse, external submission';
+  DEFAULT_TITLE_ZH = '爬虫回传：zWiki 外部提交流实践';
+  DEFAULT_TITLE_EN = 'Crawler submission: zWiki external submission workflow';
+  DEFAULT_TAGS_ZH = '爬虫, Wiki, 外部提交';
+  DEFAULT_TAGS_EN = 'crawler, Wiki, external submission';
 
 function DefaultBody(const Lang: string): string;
 begin
   if Lang = 'en' then
     Result :=
       '# Crawled result' + #13#10 + #13#10 +
-      '- Page title: LingoFuse as a service · external submission flow' + #13#10 +
+      '- Page title: zWiki as a service · external submission flow' + #13#10 +
       '- Crawler: zCrawl-LF (Scrapy 2.20 backend)' + #13#10 +
-      '- Pipeline: wiki.submit (LingoFuse App "Wiki", endpoint ipc:wiki)' + #13#10 + #13#10 +
+      '- Pipeline: wiki_submit (standard MCP /mcp, auto-discovered by Z-AgentHub)' + #13#10 + #13#10 +
       '## Excerpt' + #13#10 + #13#10 +
       'The crawler submits the extracted item to the zWiki-LF review queue. ' +
       'Once a reviewer approves it, a page is created automatically and keeps ' +
@@ -129,9 +129,9 @@ begin
   else
     Result :=
       '# 抓取结果' + #13#10 + #13#10 +
-      '- 页面标题：LingoFuse 服务化实践 · 外部提交流' + #13#10 +
+      '- 页面标题：zWiki 服务化实践 · 外部提交流' + #13#10 +
       '- 抓取工具：zCrawl-LF（Scrapy 2.20 后端）' + #13#10 +
-      '- 回传方式：wiki.submit（LingoFuse App "Wiki"，端点 ipc:wiki）' + #13#10 + #13#10 +
+      '- 回传方式：wiki_submit（标准 MCP /mcp，Z-AgentHub 自动发现并入）' + #13#10 + #13#10 +
       '## 正文摘录' + #13#10 + #13#10 +
       '爬虫把抽取到的条目提交到 zWiki-LF 的审核队列，审核人批准后自动建页，' +
       '并保留来源、作者、原链接与提交编号。' + #13#10 + #13#10 +
@@ -166,7 +166,7 @@ begin
   if FLang = 'en' then
     begin
       Caption := 'zWiki Submitter';
-      lblSub.Caption := 'External tool-flow intake · crawlers / remote scripts → wiki.submit / wiki.ingest → review queue';
+      lblSub.Caption := 'External tool-flow intake · crawlers / remote scripts → wiki_submit / wiki_ingest → review queue';
       lblSource.Caption := 'Source tool';
       lblAuthor.Caption := 'Submitter';
       lblCategory.Caption := 'Category';
@@ -176,8 +176,8 @@ begin
       lblTags.Caption := 'Tags';
       lblDedupe.Caption := 'Dedupe key';
       lblBody.Caption := 'Body (Markdown)';
-      btnSubmit.Caption := 'Submit to review queue (wiki.submit)';
-      btnIngest.Caption := 'Batch submit two items (wiki.ingest)';
+      btnSubmit.Caption := 'Submit to review queue (wiki_submit)';
+      btnIngest.Caption := 'Batch submit two items (wiki_ingest)';
       btnQueue.Caption := 'View pending queue';
       lblStatus.Caption := 'Ready · fill the item and submit';
       if (Trim(edtSummary.Text) = '') or (edtSummary.Text = DEFAULT_SUMMARY_ZH) or
@@ -193,7 +193,7 @@ begin
   else
     begin
       Caption := 'zWiki Submitter';
-      lblSub.Caption := '外部工具流提交台 · 爬虫 / 远程脚本 → wiki.submit / wiki.ingest → 审核队列（LingoFuse ipc:wiki）';
+      lblSub.Caption := '外部工具流提交台 · 爬虫 / 远程脚本 → wiki_submit / wiki_ingest → 审核队列 · HTTP MCP /mcp';
       lblSource.Caption := '来源工具';
       lblAuthor.Caption := '提交者';
       lblCategory.Caption := '分类';
@@ -203,8 +203,8 @@ begin
       lblTags.Caption := '标签';
       lblDedupe.Caption := '去重键';
       lblBody.Caption := '正文（Markdown）';
-      btnSubmit.Caption := '提交到审核队列（wiki.submit）';
-      btnIngest.Caption := '批量提交两条（wiki.ingest）';
+      btnSubmit.Caption := '提交到审核队列（wiki_submit）';
+      btnIngest.Caption := '批量提交两条（wiki_ingest）';
       btnQueue.Caption := '查看待审核队列';
       lblStatus.Caption := '就绪：填写条目后提交';
       if (Trim(edtSummary.Text) = '') or (edtSummary.Text = DEFAULT_SUMMARY_ZH) or
@@ -229,14 +229,14 @@ begin
   UiStyleLang(btnLangEn, FLang = 'en');
   pnlAccent.Color := UI_COLOR_ACCENT;
   pnlBrand.Color := UI_COLOR_ACCENT;
-  pnlHeader.Color := UI_COLOR_CARD;
+  pnlHeader.Color := UI_COLOR_HEADER;
   pnlHeaderLine.Color := UI_COLOR_BORDER;
   pnlBody.Color := UI_COLOR_BG;
   pnlCard.Color := UI_COLOR_CARD;
-  lblTitle.Font.Color := 2758415;
-  lblSub.Font.Color := 9139300;
+  lblTitle.Font.Color := UI_COLOR_HEADER_TEXT;
+  lblSub.Font.Color := UI_COLOR_HEADER_SUB;
   lblStatus.Font.Color := UI_COLOR_ACCENT;
-  memLog.Color := UI_COLOR_BG;
+  memLog.Color := UI_COLOR_CARD2;
 end;
 
 procedure TfrmWikiSubmitter.SwitchLanguage(const NewLang: string);
@@ -411,8 +411,7 @@ begin
   if FBase = '' then
     FBase := ExtractFileDir(ExtractFileDir(ParamStr(0)));
   FFacade := TWIKIFacade.Create(FBase, WIKI_DEFAULT_ENDPOINT, True);
-  AppendLog(L('zWiki Submitter 已启动；服务端点 ipc:wiki',
-    'zWiki Submitter started; service endpoint ipc:wiki'));
+  AppendLog(L('zWiki Submitter 已启动；服务端点 ', 'zWiki Submitter started; service endpoint ') + WIKI_DEFAULT_ENDPOINT);
   if FAuto then
     begin
       tmrAuto.Enabled := True;

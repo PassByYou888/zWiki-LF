@@ -4,7 +4,7 @@ object frmWikiStudio: TfrmWikiStudio
   Caption = 'zWiki Studio'
   ClientHeight = 800
   ClientWidth = 1200
-  Color = 16513014
+  Color = 16119546
   Font.Height = -16
   Font.Quality = fqCleartypeNatural
   Font.Name = 'Microsoft YaHei UI'
@@ -19,7 +19,7 @@ object frmWikiStudio: TfrmWikiStudio
     Height = 84
     Align = alTop
     BevelOuter = bvNone
-    Color = 16777215
+    Color = 2042167
     ParentColor = False
     TabOrder = 0
     object pnlAccent: TPanel
@@ -29,7 +29,7 @@ object frmWikiStudio: TfrmWikiStudio
       Height = 84
       Align = alLeft
       BevelOuter = bvNone
-      Color = 15025743
+      Color = 2450411
       ParentColor = False
       TabOrder = 0
     end
@@ -39,7 +39,7 @@ object frmWikiStudio: TfrmWikiStudio
       Width = 44
       Height = 44
       BevelOuter = bvNone
-      Color = 15025743
+      Color = 2450411
       ParentColor = False
       TabOrder = 1
       object lblBrand: TLabel
@@ -70,7 +70,7 @@ object frmWikiStudio: TfrmWikiStudio
       Font.Height = -27
       Font.Quality = fqCleartypeNatural
       Font.Style = [fsBold]
-      Font.Color = 2758415
+      Font.Color = 16382715
       ParentColor = False
       ParentFont = False
     end
@@ -80,10 +80,10 @@ object frmWikiStudio: TfrmWikiStudio
       Width = 860
       Height = 22
       AutoSize = False
-      Caption = 'zWiki-LF 桌面工作台 · 浏览页面 · 在线编辑 · 保存修订'
+      Caption = 'zWiki-LF 桌面工作台 · 浏览页面 · 在线编辑 · 保存修订 · 标准 MCP /mcp'
       Font.Height = -15
       Font.Quality = fqCleartypeNatural
-      Font.Color = 9139300
+      Font.Color = 13095134
       ParentColor = False
       ParentFont = False
     end
@@ -113,7 +113,7 @@ object frmWikiStudio: TfrmWikiStudio
     Height = 1
     Align = alTop
     BevelOuter = bvNone
-    Color = 15460325
+    Color = 14541290
     ParentColor = False
     TabOrder = 4
   end
@@ -124,7 +124,7 @@ object frmWikiStudio: TfrmWikiStudio
     Height = 715
     Align = alClient
     BevelOuter = bvNone
-    Color = 16513014
+    Color = 16119546
     ParentColor = False
     TabOrder = 5
     object pnlSide: TPanel
@@ -145,7 +145,7 @@ object frmWikiStudio: TfrmWikiStudio
         AutoSize = False
         Caption = '搜索页面'
         Font.Style = [fsBold]
-        Font.Color = 2758415
+        Font.Color = 2042167
         ParentColor = False
         ParentFont = False
       end
@@ -155,7 +155,7 @@ object frmWikiStudio: TfrmWikiStudio
         Width = 194
         Height = 36
         TabOrder = 0
-        Text = 'LingoFuse'
+        Text = 'Wiki'
       end
       object btnSearch: TButton
         Left = 222
@@ -182,7 +182,7 @@ object frmWikiStudio: TfrmWikiStudio
         Caption = '页面'
         Font.Height = -14
         Font.Quality = fqCleartypeNatural
-        Font.Color = 9139300
+        Font.Color = 4937059
         ParentColor = False
         ParentFont = False
       end
@@ -222,7 +222,7 @@ object frmWikiStudio: TfrmWikiStudio
         Font.Height = -24
         Font.Quality = fqCleartypeNatural
         Font.Style = [fsBold]
-        Font.Color = 2758415
+        Font.Color = 2042167
         ParentColor = False
         ParentFont = False
       end
@@ -236,7 +236,7 @@ object frmWikiStudio: TfrmWikiStudio
         Caption = '修订 — · 作者 — · 来源 — · 更新时间 —'
         Font.Height = -15
         Font.Quality = fqCleartypeNatural
-        Font.Color = 9139300
+        Font.Color = 4937059
         ParentColor = False
         ParentFont = False
       end
@@ -247,7 +247,7 @@ object frmWikiStudio: TfrmWikiStudio
         Height = 1
         Anchors = [akLeft, akTop, akRight]
         BevelOuter = bvNone
-        Color = 15460325
+        Color = 14541290
         ParentColor = False
         TabOrder = 0
       end
@@ -259,7 +259,7 @@ object frmWikiStudio: TfrmWikiStudio
         AutoSize = False
         Caption = '正文（Markdown）'
         Font.Style = [fsBold]
-        Font.Color = 2758415
+        Font.Color = 2042167
         ParentColor = False
         ParentFont = False
       end
@@ -271,7 +271,7 @@ object frmWikiStudio: TfrmWikiStudio
         Anchors = [akLeft, akTop, akRight, akBottom]
         Font.Height = -16
         Font.Quality = fqCleartypeNatural
-        Font.Name = 'Consolas'
+        Font.Name = 'Cascadia Mono'
         ParentFont = False
         ScrollBars = ssBoth
         TabOrder = 1
@@ -284,7 +284,7 @@ object frmWikiStudio: TfrmWikiStudio
         Height = 22
         AutoSize = False
         Caption = '修改摘要'
-        Font.Color = 2758415
+        Font.Color = 2042167
         ParentColor = False
         ParentFont = False
       end
@@ -303,7 +303,7 @@ object frmWikiStudio: TfrmWikiStudio
         Width = 272
         Height = 44
         Anchors = [akTop, akRight]
-        Caption = '保存为修订（wiki.put）'
+        Caption = '保存为修订'
         OnClick = btnSaveClick
       end
       object lblStatus: TLabel
@@ -317,7 +317,7 @@ object frmWikiStudio: TfrmWikiStudio
         Font.Height = -16
         Font.Quality = fqCleartypeNatural
         Font.Style = [fsBold]
-        Font.Color = 15025743
+        Font.Color = 2450411
         ParentColor = False
         ParentFont = False
       end
@@ -328,10 +328,10 @@ object frmWikiStudio: TfrmWikiStudio
         Height = 55
         Anchors = [akLeft, akTop, akRight, akBottom]
         BorderStyle = bsNone
-        Color = 16513014
+        Color = 16119546
         Font.Height = -14
         Font.Quality = fqCleartypeNatural
-        Font.Name = 'Consolas'
+        Font.Name = 'Cascadia Mono'
         ParentColor = False
         ParentFont = False
         ReadOnly = True

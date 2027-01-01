@@ -1,51 +1,42 @@
 unit Wiki.Client;
 { ============================================================================
-  Wiki.Client - the Pascal side of the zWiki-LF wiki service (App "Wiki").
+  Wiki.Client - Pascal HTTP client for zWiki-LF v0.11 (self-contained core).
 
-      Client := TWIKIClient.Create(WIKI_DEFAULT_ENDPOINT, WIKI_SERVICE_APP_NAME);
-      try
-        if Client.Connect then
-          R := Client.GetPage('首页');
-      finally
-        Client.Free;
-      end;
-
-  Transport is the same proven pattern as zCrawl-LF / Caption.Client: a
-  process-wide ref-counted LingoFuse mesh, a serialising critical section and
-  UTF-8 JSON text carried through string-bytes handles.
+  Transport: plain HTTP against the local Wiki service.
+    * GET  <endpoint>/api/health       -> ServicePresent / Health
+    * POST <endpoint>/mcp              -> JSON-RPC 2.0 tools/call (MCP)
+  The same /mcp endpoint is what Z-AgentHub auto-discovers and proxies to
+  agents, so the desktop tools and the Hub talk to exactly the same API.
   ============================================================================ }
 {$IFDEF FPC}
   {$MODE DELPHI}
 {$ENDIF FPC}
+{$CODEPAGE UTF8}
 
 interface
 
 uses
-  SysUtils, Classes, SyncObjs,
-  {$IFDEF MSWINDOWS}
-  {$IFDEF FPC}Windows{$ELSE}Winapi.Windows{$ENDIF},
-  {$ENDIF}
-  Z.Core, Z.PascalStrings, Z.UPascalStrings, Z.Json, Z.UnicodeMixedLib, Z.ListEngine,
-  lingofuse_import, lingofuse_helper,
-  Wiki.Types, Wiki.Json, Wiki.Protocol;
+  SysUtils, Classes,
+  Z.Core, Z.PascalStrings, Z.UPascalStrings, Z.Json,
+  Wiki.Types, Wiki.Json;
 
 type
   TWIKIClient = class(TCore_Object)
   private
     FEndpoint: string;
     FServiceApp: string;
-    FLock: TCritical;
-    FConnected: Boolean;
-    FPreparedAttempt: Boolean;
-    FQuiet: Boolean;
-    FWarm: Boolean;
-    FSeq: Integer;
     FLastError: TPascalString;
+    FLastCode: TPascalString;
     FLastRaw: TPascalString;
     FCallCount: Integer;
     FTimeoutCount: Integer;
-    function NextSeq: Integer;
-    function CallBytes(const Api: string; const ReqBytes: TBytes; TimeoutMs: UInt64): TPascalString;
+    FConnected: Boolean;
+    function BaseUrl: string;
+    function ProbeHealth(TimeoutMs: Integer; out Body: string): Boolean;
+    function PostMcp(const RequestJson: string; TimeoutMs: Integer; out Resp: string): Boolean;
+    function RpcCall(const ToolName, ArgsJson: string; TimeoutMs: Integer;
+      out Env: TZ_JsonObject): Boolean;
+    procedure FailFrom(const Code, Msg: TPascalString);
   public
     constructor Create(const Endpoint: string = WIKI_DEFAULT_ENDPOINT;
       const ServiceApp: string = WIKI_SERVICE_APP_NAME);
@@ -54,16 +45,8 @@ type
     function Connect(SettleMs: Integer = 0): Boolean;
     procedure Sync;
     procedure Disconnect;
-    function WaitForApi(const ApiName: string; TimeoutMs: Integer = 15000): Boolean;
     function ServicePresent(TimeoutMs: Integer = 800): Boolean;
     function Ping(TimeoutMs: UInt64 = WIKI_TIMEOUT_INFO_MS): Boolean;
-
-    function CallRaw(const Api: string; Request: TZ_JsonObject;
-      TimeoutMs: UInt64 = WIKI_TIMEOUT_CALL_MS): TPascalString;
-    function CallRawText(const Api: string; const RequestJson: TPascalString;
-      TimeoutMs: UInt64 = WIKI_TIMEOUT_CALL_MS): TPascalString;
-    function CallRawParams(const Api: string; const ParamsJson: TPascalString;
-      TimeoutMs: UInt64 = WIKI_TIMEOUT_CALL_MS): TPascalString;
 
     function Info(TimeoutMs: UInt64 = WIKI_TIMEOUT_INFO_MS): TWIKIServiceInfo;
     function Health(TimeoutMs: UInt64 = WIKI_TIMEOUT_INFO_MS): TWIKIHealth;
@@ -78,7 +61,7 @@ type
     function PutPage(const Title, Content: string;
       const Author: string = 'pascal'; const Tags: string = '';
       const Category: string = 'general'; const Summary: string = '';
-      const Comment: string = 'pascal wiki.put'; const Slug: string = '';
+      const Comment: string = 'pascal wiki.save_page'; const Slug: string = '';
       TimeoutMs: UInt64 = WIKI_TIMEOUT_CALL_MS): TWIKISaveResult;
     function DeletePage(const Slug: string; const Actor: string = 'pascal';
       TimeoutMs: UInt64 = WIKI_TIMEOUT_CALL_MS): TWIKIDeleteResult;
@@ -112,44 +95,29 @@ type
     property Endpoint: string read FEndpoint;
     property ServiceApp: string read FServiceApp;
     property LastError: TPascalString read FLastError;
+    property LastCode: TPascalString read FLastCode;
     property LastRaw: TPascalString read FLastRaw;
     property CallCount: Integer read FCallCount;
     property TimeoutCount: Integer read FTimeoutCount;
   end;
 
-var
-  { Process-wide mesh state (shared by every TWIKIClient in this process). }
-  WIKIMeshPrepared: Boolean = False;
-  WIKIMeshRefCount: Integer = 0;
-
 implementation
 
-const
-  WIKI_CONNECT_WAIT_MS = 5000;
-  WIKI_WARM_RETRIES = 24;
-  WIKI_WARM_RETRY_DELAY_MS = 250;
+uses
+  fphttpclient;
 
-function NowMs64: UInt64;
-begin
-{$IFDEF MSWINDOWS}
-  Result := UInt64(GetTickCount64);
-{$ELSE}
-  Result := UInt64(Trunc(Now * 86400000));
-{$ENDIF}
-end;
-
-function EscJson(const S: string): string;
+function JEsc(const S: string): string;
 var
   i: Integer;
   c: Char;
 begin
-  Result := '';
+  Result := '"';
   for i := 1 to Length(S) do
     begin
       c := S[i];
       case c of
-        '\': Result := Result + '\\';
         '"': Result := Result + '\"';
+        '\': Result := Result + '\\';
         #8: Result := Result + '\b';
         #9: Result := Result + '\t';
         #10: Result := Result + '\n';
@@ -162,603 +130,813 @@ begin
           Result := Result + c;
       end;
     end;
+  Result := Result + '"';
 end;
 
-function MakeReqText(const ParamsJson: string; Seq: Integer): TPascalString;
+function KV(const K: string; const V: string): string;
 begin
-  Result := TPascalString('{"v":' + IntToStr(WIKI_PROTOCOL_VERSION) + ',"seq":' +
-    IntToStr(Seq) + ',"data":' + ParamsJson + '}');
+  Result := JEsc(K) + ':' + JEsc(V);
+end;
+
+function KVI(const K: string; V: Int64): string;
+begin
+  Result := JEsc(K) + ':' + IntToStr(V);
+end;
+
+function KVB(const K: string; V: Boolean): string;
+begin
+  if V then
+    Result := JEsc(K) + ':true'
+  else
+    Result := JEsc(K) + ':false';
+end;
+
+function Obj(const Pairs: array of string): string;
+var
+  i: Integer;
+  s: string;
+begin
+  s := '{';
+  for i := 0 to High(Pairs) do
+    begin
+      if Pairs[i] = '' then
+        Continue;
+      if s <> '{' then
+        s := s + ',';
+      s := s + Pairs[i];
+    end;
+  Result := s + '}';
+end;
+
+function TagsToText(data: TZ_JsonObject; const Name: string): TPascalString;
+var
+  arr: TZ_JsonArray;
+  i: Integer;
+  s: string;
+begin
+  s := '';
+  arr := WIKIArr(data, Name);
+  if arr <> nil then
+    for i := 0 to arr.Count - 1 do
+      begin
+        if i > 0 then
+          s := s + ', ';
+        s := s + arr.S[i];
+      end;
+  Result := TPascalString(s);
+end;
+
+function StrToIntSafe(const S: string): Integer;
+begin
+  Result := StrToIntDef(Trim(S), 0);
 end;
 
 constructor TWIKIClient.Create(const Endpoint, ServiceApp: string);
+var
+  e: string;
 begin
   inherited Create;
-  FEndpoint := Endpoint;
+  e := Trim(Endpoint);
+  while (Length(e) > 0) and (e[Length(e)] = '/') do
+    Delete(e, Length(e), 1);
+  if e = '' then
+    e := WIKI_DEFAULT_ENDPOINT;
+  FEndpoint := e;
   FServiceApp := ServiceApp;
-  FLock := TCritical.Create;
-  FConnected := False;
-  FPreparedAttempt := False;
-  FQuiet := True;
-  FWarm := True;
-  FSeq := 0;
+  FLastError := '';
+  FLastCode := '';
+  FLastRaw := '';
   FCallCount := 0;
   FTimeoutCount := 0;
+  FConnected := False;
 end;
 
 destructor TWIKIClient.Destroy;
 begin
-  if FConnected or FPreparedAttempt then
-    Disconnect;
-  DisposeObject(FLock);
   inherited Destroy;
 end;
 
-function TWIKIClient.NextSeq: Integer;
+function TWIKIClient.BaseUrl: string;
 begin
-  Inc(FSeq);
-  Result := FSeq;
+  Result := FEndpoint;
+end;
+
+procedure TWIKIClient.FailFrom(const Code, Msg: TPascalString);
+begin
+  FLastCode := Code;
+  FLastError := Msg;
+end;
+
+function TWIKIClient.ProbeHealth(TimeoutMs: Integer; out Body: string): Boolean;
+var
+  c: TFPHTTPClient;
+  code: Integer;
+begin
+  Result := False;
+  Body := '';
+  code := 0;
+  c := TFPHTTPClient.Create(nil);
+  try
+    c.ConnectTimeout := TimeoutMs;
+    c.IOTimeout := TimeoutMs;
+    try
+      Body := string(c.Get(BaseUrl + '/api/health'));
+      code := c.ResponseStatusCode;
+      Result := (code = 200) and (Pos('"app"', Body) > 0) and
+        ((Pos('Wiki', Body) > 0) or (Pos('zwiki', LowerCase(Body)) > 0));
+    except
+      on e: Exception do
+        begin
+          Result := False;
+          FLastError := e.Message;
+        end;
+    end;
+  finally
+    c.Free;
+  end;
+end;
+
+function TWIKIClient.PostMcp(const RequestJson: string; TimeoutMs: Integer;
+  out Resp: string): Boolean;
+var
+  c: TFPHTTPClient;
+  ms: TStringStream;
+  code: Integer;
+begin
+  Result := False;
+  Resp := '';
+  code := 0;
+  c := TFPHTTPClient.Create(nil);
+  ms := TStringStream.Create(RequestJson);
+  try
+    c.ConnectTimeout := TimeoutMs;
+    c.IOTimeout := TimeoutMs;
+    c.AddHeader('Content-Type', 'application/json; charset=utf-8');
+    c.AddHeader('Accept', 'application/json');
+    c.RequestBody := ms;
+    try
+      Resp := string(c.Post(BaseUrl + '/mcp'));
+      code := c.ResponseStatusCode;
+      if (code = 200) or (code = 202) then
+        Result := True
+      else
+        begin
+          FLastCode := TPascalString('HTTP_' + IntToStr(code));
+          FLastError := TPascalString('HTTP ' + IntToStr(code) + ': ' + Copy(Resp, 1, 400));
+          Result := False;
+        end;
+    except
+      on e: Exception do
+        begin
+          FLastCode := 'NETWORK';
+          FLastError := e.Message;
+          Inc(FTimeoutCount);
+          Result := False;
+        end;
+    end;
+  finally
+    c.RequestBody := nil;
+    ms.Free;
+    c.Free;
+  end;
+end;
+
+function TWIKIClient.RpcCall(const ToolName, ArgsJson: string; TimeoutMs: Integer;
+  out Env: TZ_JsonObject): Boolean;
+var
+  req, resp: string;
+  root, resObj, errObj: TZ_JsonObject;
+  cont: TZ_JsonArray;
+  txt: string;
+begin
+  Result := False;
+  Env := nil;
+  FLastCode := '';
+  FLastError := '';
+  Inc(FCallCount);
+  req := '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":' +
+    JEsc(ToolName) + ',"arguments":' + ArgsJson + '}}';
+  if not PostMcp(req, TimeoutMs, resp) then
+    Exit(False);
+  FLastRaw := TPascalString(resp);
+  root := WIKIParseText(TPascalString(resp));
+  if root = nil then
+    begin
+      FailFrom('BAD_RESPONSE', 'invalid JSON from /mcp');
+      Exit(False);
+    end;
+  try
+    resObj := WIKIObj(root, 'result');
+    if resObj = nil then
+      begin
+        errObj := WIKIObj(root, 'error');
+        if errObj <> nil then
+          FailFrom(WIKIGetS(errObj, 'code', 'RPC_ERROR'), WIKIGetS(errObj, 'message', 'JSON-RPC error'))
+        else
+          FailFrom('BAD_RESPONSE', 'missing result in JSON-RPC response');
+        Exit(False);
+      end;
+    cont := WIKIArr(resObj, 'content');
+    if (cont = nil) or (cont.Count = 0) then
+      begin
+        FailFrom('BAD_RESPONSE', 'empty MCP content');
+        Exit(False);
+      end;
+    txt := cont.O[0].S['text'];
+    if Trim(txt) = '' then
+      begin
+        FailFrom('BAD_RESPONSE', 'empty MCP content text');
+        Exit(False);
+      end;
+    Env := WIKIParseText(TPascalString(txt));
+    if Env = nil then
+      begin
+        FailFrom('BAD_RESPONSE', 'MCP tool envelope is not JSON');
+        Exit(False);
+      end;
+    if not WIKIGetB(Env, 'ok', False) then
+      begin
+        errObj := WIKIObj(Env, 'error');
+        if errObj <> nil then
+          FailFrom(WIKIGetS(errObj, 'code', 'ERROR'), WIKIGetS(errObj, 'message', ''))
+        else
+          FailFrom('ERROR', 'tool returned ok=false');
+        Env.Free;
+        Env := nil;
+        Exit(False);
+      end;
+    Result := True;
+  finally
+    root.Free;
+  end;
 end;
 
 function TWIKIClient.Connect(SettleMs: Integer): Boolean;
 var
-  t0: UInt64;
+  body: string;
 begin
-  FLock.Acquire;
-  try
-    if FConnected then
-      Exit(True);
-    if WIKIMeshPrepared then
-      begin
-        Inc(WIKIMeshRefCount);
-        FConnected := True;
-        FWarm := False;
-        Exit(True);
-      end;
-
-    LF.Set_Opt_Quiet(FQuiet);
-    LF.Set_Opt_Wait_Connection_ReadyOk(False);
-    LF.Set_Opt_Wait_Connection_Timeout(WIKI_CONNECT_WAIT_MS);
-    LF.ResetPrepare;
-    FPreparedAttempt := True;
-    if LF.PrepareClient(FEndpoint, nil) < 0 then
-      begin
-        FLastError := 'LF_PrepareClient rejected the address: ' + FEndpoint;
-        FPreparedAttempt := False;
-        Exit(False);
-      end;
-    if not LF.PrepareDone then
-      begin
-        FLastError := 'LF_PrepareDone failed (service not running?): ' + FEndpoint;
-        try
-          LF.ExitMainThread;
-        except
-        end;
-        try
-          LF.Shutdown;
-        except
-        end;
-        FPreparedAttempt := False;
-        Exit(False);
-      end;
-    WIKIMeshPrepared := True;
-    WIKIMeshRefCount := 1;
-    if SettleMs > 0 then
-      begin
-        t0 := NowMs64;
-        while (NowMs64 - t0) < UInt64(SettleMs) do
-          begin
-            LF.Sync;
-            Sleep(20);
-          end;
-      end;
-    FConnected := True;
-    FWarm := True;
-    FLastError := '';
-    Result := True;
-  finally
-    FLock.Release;
-  end;
+  if SettleMs > 0 then
+    Sleep(SettleMs);
+  FConnected := ProbeHealth(1500, body);
+  Result := FConnected;
 end;
 
 procedure TWIKIClient.Sync;
 begin
-  if FConnected then
-    LF.Sync;
+  FConnected := ServicePresent(800);
 end;
 
 procedure TWIKIClient.Disconnect;
 begin
-  FLock.Acquire;
-  try
-    if FConnected or FPreparedAttempt then
-      begin
-        if WIKIMeshRefCount > 1 then
-          Dec(WIKIMeshRefCount)
-        else
-          begin
-            try
-              LF.ExitMainThread;
-              LF.Shutdown;
-            except
-            end;
-            WIKIMeshPrepared := False;
-            WIKIMeshRefCount := 0;
-          end;
-        FConnected := False;
-        FPreparedAttempt := False;
-        FWarm := True;
-      end;
-  finally
-    FLock.Release;
-  end;
-end;
-
-function TWIKIClient.WaitForApi(const ApiName: string; TimeoutMs: Integer): Boolean;
-var
-  t0: UInt64;
-begin
-  Result := False;
-  if not Connect then
-    Exit;
-  t0 := NowMs64;
-  repeat
-    LF.Sync;
-    if LF.CheckApi(FServiceApp, ApiName) then
-      Exit(True);
-    Sleep(50);
-  until (NowMs64 - t0) >= UInt64(TimeoutMs);
+  FConnected := False;
 end;
 
 function TWIKIClient.ServicePresent(TimeoutMs: Integer): Boolean;
 var
-  t0: UInt64;
+  body: string;
 begin
-  Result := False;
-  if not Connect then
-    Exit;
-  t0 := NowMs64;
-  repeat
-    LF.Sync;
-    if LF.CheckApi(FServiceApp, WIKI_API_INFO) then
-      Exit(True);
-    Sleep(40);
-  until (NowMs64 - t0) >= UInt64(TimeoutMs);
+  Result := ProbeHealth(TimeoutMs, body);
+  FConnected := Result;
 end;
 
 function TWIKIClient.Ping(TimeoutMs: UInt64): Boolean;
 var
-  r: TWIKIBoolResult;
+  h: TWIKIHealth;
 begin
-  r := WIKIParseBool(WIKIParseText(CallRawText(WIKI_API_PING,
-    MakeReqText('{"note":"ping"}', NextSeq), TimeoutMs)), LastRaw);
-  Result := r.Ok and r.Pong;
-end;
-
-function TWIKIClient.CallBytes(const Api: string; const ReqBytes: TBytes;
-  TimeoutMs: UInt64): TPascalString;
-var
-  hnd, res: LF.TDataHandle;
-  resBytes: TBytes;
-  attempt, attempts: Integer;
-  isLeaving, gotIt: Boolean;
-begin
-  Result := '';
-  if not Connect then
-    Exit;
-
-  isLeaving := SameText(Api, WIKI_API_SHUTDOWN);
-  FLock.Acquire;
-  try
-    Inc(FCallCount);
-    if FWarm and (not isLeaving) then
-      attempts := WIKI_WARM_RETRIES
-    else
-      attempts := 1;
-    gotIt := False;
-    for attempt := 1 to attempts do
-      begin
-        if FWarm then
-          LF.Sync;
-        hnd := LF.TDataHandle.Create(Api);
-        try
-          hnd.WriteStringBytes(ReqBytes);
-          res := LF.CallApp(FServiceApp, hnd, TimeoutMs);
-          try
-            if (res <> nil) and (res.Handle <> nil) then
-              begin
-                resBytes := res.ReadStringBytes();
-                if Length(resBytes) > 0 then
-                  begin
-                    Result.Bytes := resBytes;
-                    FLastRaw := Result;
-                    FLastError := '';
-                    gotIt := True;
-                  end;
-              end;
-          finally
-            if res <> nil then
-              res.Free;
-          end;
-        finally
-          hnd.Free;
-        end;
-        if gotIt then
-          begin
-            FWarm := False;
-            Break;
-          end;
-        if attempt < attempts then
-          Sleep(WIKI_WARM_RETRY_DELAY_MS);
-      end;
-    if not gotIt then
-      begin
-        Inc(FTimeoutCount);
-        FLastError := 'call timed out or service vanished: ' + Api;
-      end;
-  finally
-    FLock.Release;
-  end;
-end;
-
-function TWIKIClient.CallRawText(const Api: string; const RequestJson: TPascalString;
-  TimeoutMs: UInt64): TPascalString;
-begin
-  Result := CallBytes(Api, RequestJson.Bytes, TimeoutMs);
-end;
-
-function TWIKIClient.CallRaw(const Api: string; Request: TZ_JsonObject;
-  TimeoutMs: UInt64): TPascalString;
-begin
-  Result := CallBytes(Api, WIKIJsonBytes(Request), TimeoutMs);
-end;
-
-function TWIKIClient.CallRawParams(const Api: string; const ParamsJson: TPascalString;
-  TimeoutMs: UInt64): TPascalString;
-begin
-  Result := CallRawText(Api, MakeReqText(ParamsJson.Text, NextSeq), TimeoutMs);
-end;
-
-{ ------------------------------------------------------------ info / stats }
-
-function TWIKIClient.Info(TimeoutMs: UInt64): TWIKIServiceInfo;
-var
-  raw: TPascalString;
-  root: TZ_JsonObject;
-begin
-  raw := CallRawParams(WIKI_API_INFO, '{}', TimeoutMs);
-  root := WIKIParseText(raw);
-  try
-    Result := WIKIParseInfo(root, raw);
-  finally
-    if root <> nil then
-      DisposeObject(root);
-  end;
+  h := Health(TimeoutMs);
+  Result := h.Ok;
 end;
 
 function TWIKIClient.Health(TimeoutMs: UInt64): TWIKIHealth;
 var
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  body: string;
+  root, data: TZ_JsonObject;
+  h: TWIKIHealth;
 begin
-  raw := CallRawParams(WIKI_API_HEALTH, '{}', TimeoutMs);
-  root := WIKIParseText(raw);
+  Result := Default(TWIKIHealth);
+  body := '';
+  if not ProbeHealth(Integer(TimeoutMs), body) then
+    begin
+      Result.Ok := False;
+      Result.ErrorCode := WIKI_ERROR_NOT_READY;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
+  Result.RawJSON := TPascalString(body);
+  root := WIKIParseText(TPascalString(body));
+  if root = nil then
+    Exit;
   try
-    Result := WIKIParseHealth(root, raw);
+    data := WIKIObj(root, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Status := WIKIGetS(data, 'status', 'ok');
+    Result.DbOk := WIKIGetB(data, 'db_ok', False);
+    Result.Pages := WIKIGetI(data, 'pages', 0);
+    Result.Revisions := WIKIGetI(data, 'revisions', 0);
+    Result.Pending := WIKIGetI(data, 'pending', 0);
+    Result.UptimeS := WIKIGetF(data, 'uptime_s', 0);
   finally
-    if root <> nil then
-      DisposeObject(root);
+    root.Free;
+  end;
+  h := Result;
+  if h.Ok then
+    FConnected := True;
+end;
+
+function TWIKIClient.Info(TimeoutMs: UInt64): TWIKIServiceInfo;
+var
+  env, data, stats, health: TZ_JsonObject;
+begin
+  Result := Default(TWIKIServiceInfo);
+  if not RpcCall('wiki_status', '{}', Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
+  try
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Service := WIKIGetS(data, 'service', WIKI_SERVICE_NAME);
+    Result.Version := WIKIGetS(data, 'version', '');
+    Result.App := WIKI_SERVICE_APP_NAME;
+    Result.Endpoint := BaseUrl;
+    Result.Backend := 'flask+sqlite';
+    Result.WebUrl := BaseUrl + '/';
+    Result.DbPath := '';
+    stats := WIKIObj(data, 'stats');
+    if stats <> nil then
+      begin
+        Result.Pages := WIKIGetI(stats, 'pages', 0);
+        Result.Revisions := WIKIGetI(stats, 'revisions', 0);
+        Result.Pending := WIKIGetI(stats, 'pending', 0);
+        Result.Approved := WIKIGetI(stats, 'approved', 0);
+        Result.Rejected := WIKIGetI(stats, 'rejected', 0);
+      end;
+    health := WIKIObj(data, 'health');
+    if health <> nil then
+      Result.Clients := 0;
+    Result.RawJSON := FLastRaw;
+  finally
+    env.Free;
   end;
 end;
 
 function TWIKIClient.Stats(TimeoutMs: UInt64): TWIKIStatsResult;
 var
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data, stats: TZ_JsonObject;
 begin
-  raw := CallRawParams(WIKI_API_STATS, '{}', TimeoutMs);
-  root := WIKIParseText(raw);
+  Result := Default(TWIKIStatsResult);
+  if not RpcCall('wiki_status', '{}', Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParseStats(root, raw);
+    data := WIKIObj(env, 'data');
+    stats := WIKIObj(data, 'stats');
+    if stats = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Pages := WIKIGetI(stats, 'pages', 0);
+    Result.Revisions := WIKIGetI(stats, 'revisions', 0);
+    Result.Pending := WIKIGetI(stats, 'pending', 0);
+    Result.Approved := WIKIGetI(stats, 'approved', 0);
+    Result.Rejected := WIKIGetI(stats, 'rejected', 0);
+    Result.Activity := WIKIGetI(stats, 'activity', 0);
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
-
-{ -------------------------------------------------------------------- pages }
 
 function TWIKIClient.GetPage(const SlugOrTitle: string; WithHistory: Boolean;
   TimeoutMs: UInt64): TWIKIPage;
 var
-  p: string;
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data: TZ_JsonObject;
+  backArr: TZ_JsonArray;
+  args: string;
 begin
-  p := '{"slug":"' + EscJson(SlugOrTitle) + '"';
-  if WithHistory then
-    p := p + ',"history":true';
-  p := p + '}';
-  raw := CallRawParams(WIKI_API_GET, TPascalString(p), TimeoutMs);
-  root := WIKIParseText(raw);
+  Result := Default(TWIKIPage);
+  args := Obj([KV('slug', SlugOrTitle), KVB('with_history', WithHistory)]);
+  if not RpcCall('wiki_get_page', args, Integer(TimeoutMs), env) then
+    begin
+      Result.Ok := False;
+      Result.Found := False;
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParsePage(root, raw);
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Found := True;
+    Result.Slug := WIKIGetS(data, 'slug', '');
+    Result.Title := WIKIGetS(data, 'title', '');
+    Result.Content := WIKIGetS(data, 'content', '');
+    Result.SummaryText := WIKIGetS(data, 'summary', '');
+    Result.Category := WIKIGetS(data, 'category', '');
+    Result.Tags := TagsToText(data, 'tags');
+    Result.Author := WIKIGetS(data, 'author', '');
+    Result.Source := WIKIGetS(data, 'source', '');
+    Result.Protected_ := WIKIGetB(data, 'protected', False) or (WIKIGetI(data, 'protected', 0) <> 0);
+    Result.CurrentRev := WIKIGetI(data, 'current_rev', 0);
+    Result.CreatedAt := WIKIGetS(data, 'created_at', '');
+    Result.UpdatedAt := WIKIGetS(data, 'updated_at', '');
+    Result.Backlinks := 0;
+    backArr := WIKIArr(data, 'backlinks');
+    if backArr <> nil then
+      Result.Backlinks := backArr.Count;
+    Result.Excerpt := WIKIGetS(data, 'excerpt', '');
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
 
 function TWIKIClient.ListPages(Limit: Integer; const Category: string;
   Offset: Integer; TimeoutMs: UInt64): TWIKIPageList;
 var
-  p: string;
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data: TZ_JsonObject;
+  args: string;
+  arr: TZ_JsonArray;
 begin
-  p := '{"limit":' + IntToStr(Limit) + ',"offset":' + IntToStr(Offset);
+  Result := Default(TWIKIPageList);
   if Category <> '' then
-    p := p + ',"category":"' + EscJson(Category) + '"';
-  p := p + '}';
-  raw := CallRawParams(WIKI_API_LIST, TPascalString(p), TimeoutMs);
-  root := WIKIParseText(raw);
+    args := Obj([KVI('limit', Limit), KVI('offset', Offset), KV('category', Category)])
+  else
+    args := Obj([KVI('limit', Limit), KVI('offset', Offset)]);
+  if not RpcCall('wiki_list_pages', args, Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParsePageList(root, raw);
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Total := WIKIGetI(data, 'total', 0);
+    Result.Limit := WIKIGetI(data, 'limit', Limit);
+    Result.Offset := WIKIGetI(data, 'offset', Offset);
+    arr := WIKIArr(data, 'pages');
+    Result.PagesJson := WIKIJsonArrayText(arr);
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
 
 function TWIKIClient.Search(const Q: string; Limit: Integer;
   TimeoutMs: UInt64): TWIKISearchResult;
 var
-  p: string;
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data: TZ_JsonObject;
+  args: string;
 begin
-  p := '{"q":"' + EscJson(Q) + '","limit":' + IntToStr(Limit) + '}';
-  raw := CallRawParams(WIKI_API_SEARCH, TPascalString(p), TimeoutMs);
-  root := WIKIParseText(raw);
+  Result := Default(TWIKISearchResult);
+  args := Obj([KV('q', Q), KVI('limit', Limit)]);
+  if not RpcCall('wiki_search', args, Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParseSearch(root, raw);
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Query := WIKIGetS(data, 'query', Q);
+    Result.Total := WIKIGetI(data, 'total', 0);
+    Result.ResultsJson := WIKIJsonArrayText(WIKIArr(data, 'results'));
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
 
 function TWIKIClient.PutPage(const Title, Content, Author, Tags, Category,
   Summary, Comment, Slug: string; TimeoutMs: UInt64): TWIKISaveResult;
 var
-  p: string;
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data: TZ_JsonObject;
+  args: string;
 begin
-  p := '{"title":"' + EscJson(Title) + '","content":"' + EscJson(Content) +
-    '","author":"' + EscJson(Author) + '","tags":"' + EscJson(Tags) +
-    '","category":"' + EscJson(Category) + '","summary":"' + EscJson(Summary) +
-    '","comment":"' + EscJson(Comment) + '","source":"pascal"';
-  if Slug <> '' then
-    p := p + ',"slug":"' + EscJson(Slug) + '"';
-  p := p + '}';
-  raw := CallRawParams(WIKI_API_PUT, TPascalString(p), TimeoutMs);
-  root := WIKIParseText(raw);
+  Result := Default(TWIKISaveResult);
+  args := Obj([
+    KV('title', Title), KV('content', Content), KV('author', Author),
+    KV('tags', Tags), KV('category', Category), KV('summary', Summary),
+    KV('comment', Comment), KV('slug', Slug)]);
+  if not RpcCall('wiki_save_page', args, Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParseSave(root, raw);
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Slug := WIKIGetS(data, 'slug', '');
+    Result.Title := WIKIGetS(data, 'title', Title);
+    Result.Rev := WIKIGetI(data, 'rev', 0);
+    Result.Created := WIKIGetB(data, 'created', False);
+    Result.Changed := WIKIGetB(data, 'changed', False);
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
 
 function TWIKIClient.DeletePage(const Slug, Actor: string;
   TimeoutMs: UInt64): TWIKIDeleteResult;
 var
-  p: string;
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data: TZ_JsonObject;
+  args: string;
 begin
-  p := '{"slug":"' + EscJson(Slug) + '","actor":"' + EscJson(Actor) + '"}';
-  raw := CallRawParams(WIKI_API_DELETE, TPascalString(p), TimeoutMs);
-  root := WIKIParseText(raw);
+  Result := Default(TWIKIDeleteResult);
+  args := Obj([KV('slug', Slug), KV('actor', Actor)]);
+  if not RpcCall('wiki_delete_page', args, Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParseDelete(root, raw);
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Slug := WIKIGetS(data, 'slug', Slug);
+    Result.Deleted := WIKIGetB(data, 'deleted', False);
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
 
-{ -------------------------------------------------------------- submissions }
-
 function TWIKIClient.Submit(const Title, Content, Source, Author, Summary,
-  Category, Tags, Url, DedupeKey, TargetSlug: string; TimeoutMs: UInt64): TWIKISubmission;
+  Category, Tags, Url, DedupeKey, TargetSlug: string;
+  TimeoutMs: UInt64): TWIKISubmission;
 var
-  p: string;
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data, sub: TZ_JsonObject;
+  args: string;
 begin
-  p := '{"title":"' + EscJson(Title) + '","content":"' + EscJson(Content) +
-    '","source":"' + EscJson(Source) + '","author":"' + EscJson(Author) +
-    '","summary":"' + EscJson(Summary) + '","category":"' + EscJson(Category) +
-    '","tags":"' + EscJson(Tags) + '","url":"' + EscJson(Url) +
-    '","dedupe_key":"' + EscJson(DedupeKey) + '"';
-  if TargetSlug <> '' then
-    p := p + ',"target_slug":"' + EscJson(TargetSlug) + '"';
-  p := p + '}';
-  raw := CallRawParams(WIKI_API_SUBMIT, TPascalString(p), TimeoutMs);
-  root := WIKIParseText(raw);
+  Result := Default(TWIKISubmission);
+  args := Obj([
+    KV('title', Title), KV('content', Content), KV('source', Source),
+    KV('author', Author), KV('summary', Summary), KV('category', Category),
+    KV('tags', Tags), KV('url', Url), KV('dedupe_key', DedupeKey),
+    KV('target_slug', TargetSlug)]);
+  if not RpcCall('wiki_submit', args, Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParseSubmission(root, raw);
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Duplicate := WIKIGetB(data, 'duplicate', False);
+    sub := WIKIObj(data, 'submission');
+    if sub <> nil then
+      begin
+        Result.Id := WIKIGetI(sub, 'id', 0);
+        Result.Status := WIKIGetS(sub, 'status', '');
+        Result.Title := WIKIGetS(sub, 'title', Title);
+        Result.Source := WIKIGetS(sub, 'source', Source);
+        Result.Author := WIKIGetS(sub, 'author', Author);
+        Result.TargetSlug := WIKIGetS(sub, 'target_slug', '');
+        Result.Summary_ := WIKIGetS(sub, 'summary', '');
+        Result.CreatedAt := WIKIGetS(sub, 'created_at', '');
+      end;
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
 
 function TWIKIClient.Ingest(const ItemsJson: TPascalString; const Source, Author,
   Category, Tags: string; TimeoutMs: UInt64): TWIKIIngestResult;
 var
-  p: string;
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data: TZ_JsonObject;
+  args: string;
 begin
-  p := '{"source":"' + EscJson(Source) + '","author":"' + EscJson(Author) +
-    '","category":"' + EscJson(Category) + '","tags":"' + EscJson(Tags) +
-    '","items":' + ItemsJson.Text + '}';
-  raw := CallRawParams(WIKI_API_INGEST, TPascalString(p), TimeoutMs);
-  root := WIKIParseText(raw);
+  Result := Default(TWIKIIngestResult);
+  args := '{"items":' + Trim(ItemsJson.Text) + ',' +
+    KV('source', Source) + ',' + KV('author', Author) + ',' +
+    KV('category', Category) + ',' + KV('tags', Tags) + '}';
+  if not RpcCall('wiki_ingest', args, Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParseIngest(root, raw);
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Accepted := WIKIGetI(data, 'accepted', 0);
+    Result.Duplicate := WIKIGetI(data, 'duplicate', 0);
+    Result.Rejected := WIKIGetI(data, 'rejected', 0);
+    Result.ResultJson := TPascalString(data.ToJSONString(False).Text);
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
 
 function TWIKIClient.Submissions(const Status: string; Limit: Integer;
   TimeoutMs: UInt64): TWIKISubmissionList;
 var
-  p: string;
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data, counts: TZ_JsonObject;
+  args: string;
 begin
-  p := '{"status":"' + EscJson(Status) + '","limit":' + IntToStr(Limit) + '}';
-  raw := CallRawParams(WIKI_API_SUBMISSIONS, TPascalString(p), TimeoutMs);
-  root := WIKIParseText(raw);
+  Result := Default(TWIKISubmissionList);
+  args := Obj([KV('status', Status), KVI('limit', Limit)]);
+  if not RpcCall('wiki_submissions', args, Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParseSubmissionList(root, raw);
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    counts := WIKIObj(data, 'counts');
+    if counts <> nil then
+      begin
+        Result.Pending := WIKIGetI(counts, 'pending', 0);
+        Result.Approved := WIKIGetI(counts, 'approved', 0);
+        Result.Rejected := WIKIGetI(counts, 'rejected', 0);
+      end;
+    Result.SubmissionsJson := WIKIJsonArrayText(WIKIArr(data, 'submissions'));
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
 
 function TWIKIClient.GetSubmission(Id: Integer;
   TimeoutMs: UInt64): TWIKISubmissionDetail;
 var
-  p: string;
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data: TZ_JsonObject;
+  args: string;
 begin
-  p := '{"id":' + IntToStr(Id) + '}';
-  raw := CallRawParams(WIKI_API_SUBMISSION, TPascalString(p), TimeoutMs);
-  root := WIKIParseText(raw);
+  Result := Default(TWIKISubmissionDetail);
+  args := Obj([KVI('id', Id)]);
+  if not RpcCall('wiki_submission', args, Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParseSubmissionDetail(root, raw);
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Id := WIKIGetI(data, 'id', Id);
+    Result.Status := WIKIGetS(data, 'status', '');
+    Result.Title := WIKIGetS(data, 'title', '');
+    Result.Source := WIKIGetS(data, 'source', '');
+    Result.Author := WIKIGetS(data, 'author', '');
+    Result.Content := WIKIGetS(data, 'content', '');
+    Result.Summary_ := WIKIGetS(data, 'summary', '');
+    Result.Tags := TagsToText(data, 'tags');
+    Result.Url := WIKIGetS(data, 'url', '');
+    Result.Category := WIKIGetS(data, 'category', '');
+    Result.TargetSlug := WIKIGetS(data, 'target_slug', '');
+    Result.CreatedAt := WIKIGetS(data, 'created_at', '');
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
 
 function TWIKIClient.Review(Id: Integer; const Action, Reviewer, Note: string;
   TimeoutMs: UInt64): TWIKIReviewResult;
 var
-  p: string;
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data: TZ_JsonObject;
+  args: string;
 begin
-  p := '{"id":' + IntToStr(Id) + ',"action":"' + EscJson(Action) +
-    '","reviewer":"' + EscJson(Reviewer) + '","note":"' + EscJson(Note) + '"}';
-  raw := CallRawParams(WIKI_API_REVIEW, TPascalString(p), TimeoutMs);
-  root := WIKIParseText(raw);
+  Result := Default(TWIKIReviewResult);
+  args := Obj([KVI('id', Id), KV('action', Action), KV('reviewer', Reviewer), KV('note', Note)]);
+  if not RpcCall('wiki_review', args, Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParseReview(root, raw);
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Id := WIKIGetI(data, 'id', Id);
+    Result.Status := WIKIGetS(data, 'status', '');
+    Result.Reviewer := WIKIGetS(data, 'reviewer', Reviewer);
+    Result.Slug := WIKIGetS(data, 'slug', '');
+    Result.Rev := WIKIGetI(data, 'rev', 0);
+    Result.Created := WIKIGetB(data, 'created', False);
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
-
-{ ----------------------------------------------------------- history / diff }
 
 function TWIKIClient.History(const Slug: string;
   TimeoutMs: UInt64): TWIKIHistoryResult;
 var
-  p: string;
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data: TZ_JsonObject;
+  arr: TZ_JsonArray;
+  args: string;
 begin
-  p := '{"slug":"' + EscJson(Slug) + '"}';
-  raw := CallRawParams(WIKI_API_HISTORY, TPascalString(p), TimeoutMs);
-  root := WIKIParseText(raw);
+  Result := Default(TWIKIHistoryResult);
+  args := Obj([KV('slug', Slug)]);
+  if not RpcCall('wiki_history', args, Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParseHistory(root, raw);
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Slug := WIKIGetS(data, 'slug', Slug);
+    arr := WIKIArr(data, 'history');
+    if arr <> nil then
+      Result.Revs := arr.Count;
+    Result.HistoryJson := WIKIJsonArrayText(arr);
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
 
 function TWIKIClient.Diff(const Slug: string; FromRev, ToRev: Integer;
   TimeoutMs: UInt64): TWIKIDiffResult;
 var
-  p: string;
-  raw: TPascalString;
-  root: TZ_JsonObject;
+  env, data: TZ_JsonObject;
+  args: string;
 begin
-  p := '{"slug":"' + EscJson(Slug) + '"';
+  Result := Default(TWIKIDiffResult);
+  args := Obj([KV('slug', Slug)]);
   if FromRev > 0 then
-    p := p + ',"from_rev":' + IntToStr(FromRev);
+    args := Obj([KV('slug', Slug), KVI('from_rev', FromRev)]);
   if ToRev > 0 then
-    p := p + ',"to_rev":' + IntToStr(ToRev);
-  p := p + '}';
-  raw := CallRawParams(WIKI_API_DIFF, TPascalString(p), TimeoutMs);
-  root := WIKIParseText(raw);
+    args := Obj([KV('slug', Slug), KVI('from_rev', FromRev), KVI('to_rev', ToRev)]);
+  if not RpcCall('wiki_diff', args, Integer(TimeoutMs), env) then
+    begin
+      Result.ErrorCode := FLastCode;
+      Result.ErrorMessage := FLastError;
+      Exit;
+    end;
   try
-    Result := WIKIParseDiff(root, raw);
+    data := WIKIObj(env, 'data');
+    if data = nil then
+      Exit;
+    Result.Ok := True;
+    Result.Slug := WIKIGetS(data, 'slug', Slug);
+    Result.Title := WIKIGetS(data, 'title', '');
+    Result.FromRev := WIKIGetI(data, 'from_rev', 0);
+    Result.ToRev := WIKIGetI(data, 'to_rev', 0);
+    Result.Added := WIKIGetI(data, 'added', 0);
+    Result.Removed := WIKIGetI(data, 'removed', 0);
+    Result.Identical := WIKIGetB(data, 'identical', False);
+    Result.DiffText := WIKIGetS(data, 'diff', '');
+    Result.RawJSON := FLastRaw;
   finally
-    if root <> nil then
-      DisposeObject(root);
+    env.Free;
   end;
 end;
 
-{ ------------------------------------------------------------- bye / shutdown }
-
 function TWIKIClient.Bye(const Reason: string; TimeoutMs: UInt64): Boolean;
-var
-  req: TZ_JsonObject;
-  raw: TPascalString;
-  root: TZ_JsonObject;
 begin
-  Result := False;
-  req := WIKINewObject;
-  try
-    WIKISetS(req, 'reason', Reason);
-    raw := CallRaw(WIKI_API_BYE, req, TimeoutMs);
-  finally
-    DisposeObject(req);
-  end;
-  root := WIKIParseText(raw);
-  try
-    Result := WIKIEnvelopeOk(root);
-  finally
-    if root <> nil then
-      DisposeObject(root);
-  end;
+  FConnected := False;
+  Result := True;
 end;
 
 function TWIKIClient.Shutdown: Boolean;
-var
-  req: TZ_JsonObject;
-  raw: TPascalString;
-  root: TZ_JsonObject;
 begin
+  { The slim core service is owned by its launcher / Z-AgentHub; a client
+    never kills a shared Wiki service. }
   Result := False;
-  req := WIKINewObject;
-  try
-    raw := CallRaw(WIKI_API_SHUTDOWN, req, 5000);
-  finally
-    DisposeObject(req);
-  end;
-  root := WIKIParseText(raw);
-  try
-    Result := WIKIEnvelopeOk(root);
-  finally
-    if root <> nil then
-      DisposeObject(root);
-  end;
 end;
 
 end.

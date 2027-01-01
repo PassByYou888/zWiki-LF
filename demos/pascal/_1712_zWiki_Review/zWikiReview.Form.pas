@@ -2,8 +2,8 @@ unit zWikiReview.Form;
 { ============================================================================
   zWikiReview.Form - modern bilingual review workbench for external submissions.
 
-  Left: pending queue (wiki.submissions). Right: submission detail with
-  reviewer / note and approve / reject actions (wiki.review).
+  Left: pending queue (wiki_submissions). Right: submission detail with
+  reviewer / note and approve / reject actions (wiki_review).
 
   --auto mode:
     _1712_zWiki_Review.exe --auto [--id=N] [--action=approve|reject|none]
@@ -113,8 +113,8 @@ begin
       lblReviewer.Caption := 'Reviewer';
       lblNote.Caption := 'Review note';
       btnRefresh.Caption := 'Refresh pending queue';
-      btnApprove.Caption := 'Approve (wiki.review)';
-      btnReject.Caption := 'Reject (wiki.review)';
+      btnApprove.Caption := 'Approve (wiki_review)';
+      btnReject.Caption := 'Reject (wiki_review)';
       lblCounts.Caption := 'Pending — · Approved — · Rejected —';
       lblTitle2.Caption := '(No submission selected)';
       lblMeta.Caption := 'Submission — · Source — · Author —';
@@ -127,7 +127,7 @@ begin
   else
     begin
       Caption := 'zWiki Review';
-      lblSub.Caption := '外部提交审核工作台 · 查看爬虫 / 远程提交 · 批准入库或驳回（LingoFuse ipc:wiki）';
+      lblSub.Caption := '外部提交审核工作台 · 查看爬虫 / 远程提交 · 批准入库或驳回 · HTTP MCP /mcp';
       lblQueue.Caption := '待审核队列';
       lblPreview.Caption := '提交正文（Markdown）';
       lblReviewer.Caption := '审核人';
@@ -151,21 +151,21 @@ begin
   UiStyleLang(btnLangEn, FLang = 'en');
   pnlAccent.Color := UI_COLOR_ACCENT;
   pnlBrand.Color := UI_COLOR_ACCENT;
-  pnlHeader.Color := UI_COLOR_CARD;
+  pnlHeader.Color := UI_COLOR_HEADER;
   pnlHeaderLine.Color := UI_COLOR_BORDER;
   pnlDetailLine.Color := UI_COLOR_BORDER;
   pnlBody.Color := UI_COLOR_BG;
   pnlTopbar.Color := UI_COLOR_CARD;
   pnlList.Color := UI_COLOR_CARD;
   pnlDetail.Color := UI_COLOR_CARD;
-  lblTitle.Font.Color := 2758415;
-  lblSub.Font.Color := 9139300;
-  lblTitle2.Font.Color := 2758415;
-  lblMeta.Font.Color := 9139300;
-  lblQueue.Font.Color := 2758415;
-  lblPreview.Font.Color := 2758415;
+  lblTitle.Font.Color := UI_COLOR_HEADER_TEXT;
+  lblSub.Font.Color := UI_COLOR_HEADER_SUB;
+  lblTitle2.Font.Color := UI_COLOR_TEXT;
+  lblMeta.Font.Color := UI_COLOR_TEXT2;
+  lblQueue.Font.Color := UI_COLOR_TEXT;
+  lblPreview.Font.Color := UI_COLOR_TEXT;
   lblStatus.Font.Color := UI_COLOR_ACCENT;
-  memLog.Color := UI_COLOR_BG;
+  memLog.Color := UI_COLOR_CARD2;
 end;
 
 procedure TfrmWikiReview.SwitchLanguage(const NewLang: string);
@@ -415,8 +415,7 @@ begin
   if FBase = '' then
     FBase := ExtractFileDir(ExtractFileDir(ParamStr(0)));
   FFacade := TWIKIFacade.Create(FBase, WIKI_DEFAULT_ENDPOINT, True);
-  AppendLog(L('zWiki Review 已启动；服务端点 ipc:wiki',
-    'zWiki Review started; service endpoint ipc:wiki'));
+  AppendLog(L('zWiki Review 已启动；服务端点 ', 'zWiki Review started; service endpoint ') + WIKI_DEFAULT_ENDPOINT);
   if FAuto then
     begin
       tmrAuto.Enabled := True;

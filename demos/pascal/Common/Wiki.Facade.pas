@@ -1,6 +1,6 @@
 unit Wiki.Facade;
 { ============================================================================
-  Wiki.Facade - the smallest entry point for Pascal callers of zWiki-LF.
+  Wiki.Facade - the smallest entry point for Pascal callers of zWiki-LF 0.11.
 
       F := TWIKIFacade.Create(ExeDir, WIKI_DEFAULT_ENDPOINT, True);
       try
@@ -11,19 +11,22 @@ unit Wiki.Facade;
         F.Free;
       end;
 
-  EnsureService probes the endpoint, attaches to a running service or starts
-  wiki_lf_service.py from the repository root (config/service.json).
+  Transport is plain HTTP (Wiki.Client): the same /mcp endpoint that
+  Z-AgentHub auto-discovers. EnsureService probes GET /api/health and, when
+  nothing answers, launches the service shipped next to the desktop exe
+  (zWiki.Server.exe) or, in a source checkout, wiki_lf_service.py.
   ============================================================================ }
 {$IFDEF FPC}
   {$MODE DELPHI}
 {$ENDIF FPC}
+{$CODEPAGE UTF8}
 
 interface
 
 uses
   SysUtils, Classes,
   Z.Core, Z.PascalStrings, Z.UPascalStrings,
-  Wiki.Types, Wiki.Json, Wiki.Protocol, Wiki.Client, Wiki.Service.Manager;
+  Wiki.Types, Wiki.Client;
 
 type
   TWIKIFacade = class(TCore_Object)
@@ -32,10 +35,13 @@ type
     FEndpoint: string;
     FAutoStart: Boolean;
     FClient: TWIKIClient;
-    FManager: TWIKIServiceManager;
     FLastMessage: TPascalString;
     FServiceEnsured: Boolean;
+    FLaunchedPid: Integer;
     function GetLastMessage: TPascalString;
+    function StartLocalService: Boolean;
+    function FindServerExe: string;
+    function FindServiceScript: string;
   public
     constructor Create(const BaseDir: string = ''; const Endpoint: string = WIKI_DEFAULT_ENDPOINT;
       AutoStart: Boolean = True);
@@ -51,7 +57,7 @@ type
     function Search(const Q: string; Limit: Integer = 20): TWIKISearchResult;
     function PutPage(const Title, Content: string; const Author: string = 'pascal';
       const Tags: string = ''; const Category: string = 'general';
-      const Summary: string = ''; const Comment: string = 'pascal wiki.put';
+      const Summary: string = ''; const Comment: string = 'pascal wiki.save_page';
       const Slug: string = ''): TWIKISaveResult;
     function Submit(const Title, Content: string; const Source: string = 'pascal-client';
       const Author: string = 'pascal-tool'; const Summary: string = '';
@@ -71,11 +77,13 @@ type
 
     property Endpoint: string read FEndpoint;
     property Client: TWIKIClient read FClient;
-    property Manager: TWIKIServiceManager read FManager;
     property LastMessage: TPascalString read GetLastMessage;
   end;
 
 implementation
+
+uses
+  Process;
 
 constructor TWIKIFacade.Create(const BaseDir, Endpoint: string; AutoStart: Boolean);
 begin
@@ -83,21 +91,19 @@ begin
   if BaseDir <> '' then
     FBaseDir := BaseDir
   else
-    FBaseDir := WIKIExeDir;
+    FBaseDir := ExtractFileDir(ParamStr(0));
   FEndpoint := Endpoint;
   FAutoStart := AutoStart;
   FLastMessage := '';
   FServiceEnsured := False;
+  FLaunchedPid := 0;
   FClient := TWIKIClient.Create(FEndpoint, WIKI_SERVICE_APP_NAME);
-  FManager := nil;
 end;
 
 destructor TWIKIFacade.Destroy;
 begin
   if FClient <> nil then
     DisposeObject(FClient);
-  if FManager <> nil then
-    DisposeObject(FManager);
   inherited Destroy;
 end;
 
@@ -116,34 +122,118 @@ begin
   Result := (FClient <> nil) and FClient.ServicePresent(1500);
 end;
 
+function TWIKIFacade.FindServerExe: string;
+var
+  exeDir, p: string;
+begin
+  Result := '';
+  exeDir := ExtractFileDir(ParamStr(0));
+  p := IncludeTrailingPathDelimiter(exeDir) + 'zWiki.Server.exe';
+  if FileExists(p) then
+    Exit(p);
+  p := IncludeTrailingPathDelimiter(ExtractFileDir(exeDir)) + 'zWiki.Server.exe';
+  if FileExists(p) then
+    Exit(p);
+  p := IncludeTrailingPathDelimiter(FBaseDir) + 'zWiki.Server.exe';
+  if FileExists(p) then
+    Exit(p);
+  p := IncludeTrailingPathDelimiter(FBaseDir) + 'zWiki.Server' + PathDelim + 'zWiki.Server.exe';
+  if FileExists(p) then
+    Exit(p);
+end;
+
+function TWIKIFacade.FindServiceScript: string;
+var
+  p: string;
+begin
+  Result := '';
+  if FBaseDir = '' then
+    Exit;
+  p := IncludeTrailingPathDelimiter(FBaseDir) + 'wiki_lf_service.py';
+  if FileExists(p) then
+    Exit(p);
+end;
+
+function TWIKIFacade.StartLocalService: Boolean;
+var
+  exePath, py, script: string;
+  pr: TProcess;
+begin
+  Result := False;
+  exePath := FindServerExe;
+  script := FindServiceScript;
+  if (exePath = '') and (script = '') then
+    begin
+      FLastMessage := 'no running Wiki service at ' + FEndpoint +
+        ' and no zWiki.Server.exe / wiki_lf_service.py to start';
+      Exit;
+    end;
+  try
+    pr := TProcess.Create(nil);
+    try
+      if exePath <> '' then
+        begin
+          pr.Executable := exePath;
+          pr.CurrentDirectory := ExtractFileDir(exePath);
+        end
+      else
+        begin
+          py := GetEnvironmentVariable('WIKI_LF_PYTHON');
+          if py = '' then
+            py := 'python.exe';
+          pr.Executable := py;
+          pr.Parameters.Add(script);
+        end;
+      pr.CurrentDirectory := FBaseDir;
+      pr.Options := [poNoConsole];
+      pr.Execute;
+      FLaunchedPid := pr.ProcessID;
+    finally
+      pr.Free;
+    end;
+  except
+    on e: Exception do
+      begin
+        FLastMessage := 'failed to launch Wiki service: ' + e.Message;
+        Exit(False);
+      end;
+  end;
+  Result := True;
+end;
+
 function TWIKIFacade.EnsureService: Boolean;
 var
-  cfg: TWIKIServiceConfig;
-  msg: TPascalString;
+  i: Integer;
 begin
   if FServiceEnsured then
     Exit(True);
   if ServiceAlive then
     begin
       FServiceEnsured := True;
-      FLastMessage := 'zWiki-LF service already running at ' + FEndpoint;
+      FLastMessage := TPascalString('zWiki-LF service already running at ' + FEndpoint);
       Exit(True);
     end;
   if not FAutoStart then
     begin
-      FLastMessage := 'zWiki-LF service is not answering at ' + FEndpoint + ' (auto-start disabled)';
+      FLastMessage := TPascalString('zWiki-LF service is not answering at ' + FEndpoint +
+        ' (auto-start disabled)');
       Exit(False);
     end;
-  cfg := WIKIDefaultServiceConfig(FBaseDir, FEndpoint, '');
-  FManager := TWIKIServiceManager.Create(cfg);
-  if not FManager.EnsureRunning(msg) then
+  if not StartLocalService then
+    Exit(False);
+  for i := 1 to 60 do
     begin
-      FLastMessage := msg;
-      Exit(False);
+      Sleep(300);
+      if ServiceAlive then
+        begin
+          FServiceEnsured := True;
+          FLastMessage := TPascalString('zWiki-LF service started at ' + FEndpoint);
+          Exit(True);
+        end;
     end;
-  FLastMessage := msg;
-  FServiceEnsured := True;
-  Result := True;
+  FLastMessage := TPascalString('zWiki-LF service did not answer at ' + FEndpoint +
+    ' within 18s after launch');
+  Result := False;
 end;
 
 function TWIKIFacade.Info: TWIKIServiceInfo;
@@ -151,7 +241,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKIServiceInfo);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -164,7 +253,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKIHealth);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -177,7 +265,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKIStatsResult);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -190,7 +277,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKIPage);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -203,7 +289,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKIPageList);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -216,7 +301,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKISearchResult);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -230,12 +314,12 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKISaveResult);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
     end;
-  Result := FClient.PutPage(Title, Content, Author, Tags, Category, Summary, Comment, Slug, WIKI_TIMEOUT_CALL_MS);
+  Result := FClient.PutPage(Title, Content, Author, Tags, Category, Summary, Comment, Slug,
+    WIKI_TIMEOUT_CALL_MS);
 end;
 
 function TWIKIFacade.Submit(const Title, Content, Source, Author, Summary,
@@ -244,7 +328,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKISubmission);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -259,7 +342,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKIIngestResult);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -272,7 +354,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKISubmissionList);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -285,7 +366,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKISubmissionDetail);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -298,7 +378,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKIReviewResult);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -311,7 +390,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKIHistoryResult);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -324,7 +402,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKIDiffResult);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -337,7 +414,6 @@ begin
   if not EnsureService then
     begin
       Result := Default(TWIKIDeleteResult);
-      Result.Ok := False;
       Result.ErrorCode := WIKI_ERROR_NOT_READY;
       Result.ErrorMessage := FLastMessage;
       Exit;
@@ -348,10 +424,27 @@ end;
 function TWIKIFacade.StopService: Boolean;
 begin
   Result := False;
-  if FManager <> nil then
-    Result := FManager.StopService(15000)
-  else if FClient <> nil then
-    Result := FClient.Shutdown;
+  if FLaunchedPid > 0 then
+    begin
+      try
+        with TProcess.Create(nil) do
+          try
+            Executable := 'taskkill.exe';
+            Parameters.Add('/PID');
+            Parameters.Add(IntToStr(FLaunchedPid));
+            Parameters.Add('/F');
+            Options := [poNoConsole, poWaitOnExit];
+            Execute;
+          finally
+            Free;
+          end;
+        Result := True;
+      except
+        Result := False;
+      end;
+      FLaunchedPid := 0;
+      FServiceEnsured := False;
+    end;
 end;
 
 end.

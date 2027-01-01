@@ -17,7 +17,9 @@
       <UseXPManifest Value="True"/>
       <XPManifest>
         <DpiAware Value="True/PM_V2"/>
-      </XPManifest></General>
+      </XPManifest>
+      <Icon Value="0"/>
+    </General>
     <BuildModes Count="1">
       <Item1 Name="default" Default="True"/>
     </BuildModes>

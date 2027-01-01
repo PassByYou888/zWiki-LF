@@ -1,7 +1,12 @@
 unit Wiki.UiKit;
 { ============================================================================
-  Wiki.UiKit - shared v0.7 desktop visual tokens, language persistence and
-  flat-button helpers for zWiki Studio / Submitter / Review (LCL).
+  Wiki.UiKit - shared desktop visual tokens, language persistence and button
+  helpers for zWiki Studio / Submitter / Review (LCL).
+
+  The palette and paint helpers come straight from the ZSuite token unit used
+  by Z-AgentHub / Z-AgentChat (ZSuite.UI.Tokens + ZSuite.UI.Helper), so the
+  Wiki desktop tools share the exact same visual language instead of defining
+  their own colours.
 
   All layout stays in each form's .lfm; this unit only supplies colours,
   bilingual lookup and persisted ui language (%LOCALAPPDATA%\zWiki-LF\desktop_ui.ini).
@@ -12,7 +17,8 @@ unit Wiki.UiKit;
 interface
 
 uses
-  SysUtils, Classes, Controls, Forms, StdCtrls, Buttons, Graphics, IniFiles, Windows;
+  SysUtils, Classes, Controls, Forms, StdCtrls, Buttons, Graphics, IniFiles, Windows,
+  ZSuite.UI.Tokens, ZSuite.UI.Helper;
 
 function UiLoc(const Lang, Zh, En: string): string;
 function UiLoadLang(const FormKey: string; out Lang: string): Boolean;
@@ -21,16 +27,32 @@ procedure UiStylePrimary(Btn: TButton);
 procedure UiStyleSecondary(Btn: TButton);
 procedure UiStyleDanger(Btn: TButton);
 procedure UiStyleLang(Btn: TButton; Active: Boolean);
+function UiTokens: TThemeTokens;
 
 const
-  UI_COLOR_BG = $00F6F7FB;       { #F6F7FB }
-  UI_COLOR_CARD = $00FFFFFF;     { #FFFFFF }
-  UI_COLOR_BORDER = $00EBE7E5;   { #E5E7EB }
-  UI_COLOR_ACCENT = $00E5464F;   { #4F46E5 indigo }
-  UI_COLOR_OK = $008A5A16;       { #165A8A teal-blue }
-  UI_COLOR_DANGER = $002626DC;   { #DC2626 red }
+  { TColor is $00BBGGRR; these equal the ZSuite TK_LIGHT tokens. }
+  UI_COLOR_BG = $00F5F6FA;       { BgColor       #FAF6F5 }
+  UI_COLOR_CARD = $00FFFFFF;     { SurfaceColor  #FFFFFF }
+  UI_COLOR_CARD2 = $00EEF2F7;    { Surface2Color #F7F2EE }
+  UI_COLOR_BORDER = $00DDE1EA;   { BorderColor   #EAE1DD }
+  UI_COLOR_TEXT = $001F2937;     { TextColor     #37291F }
+  UI_COLOR_TEXT2 = $004B5563;    { Text2Color    #63554B }
+  UI_COLOR_MUTED = $006B7280;    { MutedColor    #80726B }
+  UI_COLOR_ACCENT = $002563EB;   { AccentColor   #EB6325 }
+  UI_COLOR_ACCENT_HOVER = $001D4ED8; { AccentHoverColor #D84E1D }
+  UI_COLOR_HEADER = $001F2937;   { HeaderBgColor #37291F }
+  UI_COLOR_HEADER_TEXT = $00F9FAFB; { HeaderTextColor #FBFAF9 }
+  UI_COLOR_HEADER_SUB = $00C7D0DE;  { light text on dark header (#DED0C7) }
+  UI_COLOR_OK = $000F9D7A;       { SuccessColor  #7A9D0F }
+  UI_COLOR_DANGER = $00DC4C4C;   { DangerColor   #4C4CDC }
+  UI_COLOR_SELECTED = $00EAF2FF; { SelectedColor #FFF2EA }
 
 implementation
+
+function UiTokens: TThemeTokens;
+begin
+  Result := TKTheme(False);
+end;
 
 function UiIniPath: string;
 var
@@ -145,39 +167,24 @@ begin
   end;
 end;
 
-
-procedure SetFlat(Btn: TButton; Bg, Fg: TColor; Bold: Boolean);
-begin
-  if Btn = nil then
-    Exit;
-  Btn.Font.Color := Fg;
-  if Bold then
-    Btn.Font.Style := [fsBold]
-  else
-    Btn.Font.Style := [];
-end;
-
 procedure UiStylePrimary(Btn: TButton);
 begin
-  SetFlat(Btn, UI_COLOR_ACCENT, UI_COLOR_ACCENT, True);
+  ZPaintFlat(Btn, TKTheme(False), zbPrimary, True, False, False);
 end;
 
 procedure UiStyleSecondary(Btn: TButton);
 begin
-  SetFlat(Btn, UI_COLOR_CARD, UI_COLOR_ACCENT, True);
+  ZPaintFlat(Btn, TKTheme(False), zbSecondary, True, False, False);
 end;
 
 procedure UiStyleDanger(Btn: TButton);
 begin
-  SetFlat(Btn, UI_COLOR_DANGER, UI_COLOR_DANGER, True);
+  ZPaintFlat(Btn, TKTheme(False), zbDanger, True, False, False);
 end;
 
 procedure UiStyleLang(Btn: TButton; Active: Boolean);
 begin
-  if Active then
-    SetFlat(Btn, UI_COLOR_ACCENT, UI_COLOR_ACCENT, True)
-  else
-    SetFlat(Btn, UI_COLOR_CARD, $008B7464, False);
+  ZPaintFlat(Btn, TKTheme(False), zbSubtle, True, Active, False);
 end;
 
 end.

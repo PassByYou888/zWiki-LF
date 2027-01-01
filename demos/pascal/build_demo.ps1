@@ -1,10 +1,12 @@
-# Build the Pascal / Lazarus demos of zWiki-LF (demos\pascal).
+# Build the Pascal / Lazarus desktop tools of zWiki-LF (demos\pascal).
 #
 #   powershell -ExecutionPolicy Bypass -File demos\pascal\build_demo.ps1 -ZCoreDir <dir-with-Z-core-units>
 #
 # -ZCoreDir (or env ZWIKI_ZCORE) points at a directory holding the Z core units
 # (Z.Core.pas etc.) and *.inc files; they are copied to Temp\zcore for compilation.
-# LingoFuse runtime DLLs are copied from <repo>\deploy\ into Binary\ when present.
+# The ZSuite UI token units (shared with Z-AgentHub / Z-AgentChat) are copied
+# from clients\pascal\zsuite. No LingoFuse runtime is needed: the tools talk
+# plain HTTP to the zWiki-LF service (/api/health + /mcp).
 # lazbuild.exe is taken from PATH or from -LazBuild (or env LAZBUILD).
 param(
     [string]$ZCoreDir = $env:ZWIKI_ZCORE,
@@ -15,7 +17,7 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = Split-Path -Parent (Split-Path -Parent $root)
 if (-not $LazBuild) {
     $cmd = Get-Command lazbuild.exe -ErrorAction SilentlyContinue
-    if ($cmd) { $LazBuild = $cmd.Source } else { $LazBuild = 'lazbuild.exe' }
+    if ($cmd) { $LazBuild = $cmd.Source } else { throw 'lazbuild.exe not found in PATH. Pass -LazBuild <path> or set LAZBUILD.' }
 }
 
 if (-not (Test-Path "$root\Temp\zcore\Z.Core.pas")) {
@@ -26,16 +28,15 @@ if (-not (Test-Path "$root\Temp\zcore\Z.Core.pas")) {
     New-Item -ItemType Directory -Force -Path "$root\Temp\zcore" | Out-Null
     Copy-Item (Join-Path $ZCoreDir '*.pas'), (Join-Path $ZCoreDir '*.inc') "$root\Temp\zcore" -Force
 }
-New-Item -ItemType Directory -Force -Path "$root\Common", "$root\Binary", "$root\screenshots" | Out-Null
+New-Item -ItemType Directory -Force -Path "$root\Common", "$root\Binary" | Out-Null
+
+# clean stale LingoFuse-era units from Common so they can never be linked again
+foreach ($stale in @('lingofuse_helper.pas','lingofuse_import.pas','Wiki.Protocol.pas','Wiki.Service.Manager.pas')) {
+    if (Test-Path "$root\Common\$stale") { Remove-Item "$root\Common\$stale" -Force }
+}
 Copy-Item "$repo\clients\pascal\Wiki.*.pas" "$root\Common\" -Force
 Copy-Item "$repo\clients\pascal\WikiDemo.Kit.pas" "$root\Common\" -Force
-Copy-Item "$repo\clients\pascal\lingofuse_helper.pas", "$repo\clients\pascal\lingofuse_import.pas" "$root\Common\" -Force
-
-if (Test-Path "$repo\deploy") {
-    Get-ChildItem "$repo\deploy\*.dll" | ForEach-Object {
-        if (-not (Test-Path "$root\Binary\$($_.Name)")) { Copy-Item $_.FullName "$root\Binary\" }
-    }
-}
+Copy-Item "$repo\clients\pascal\zsuite\ZSuite.UI.*.pas" "$root\Common\" -Force
 
 $projects = @(
     '_1710_zWiki_Studio\zWiki_Studio.lpi',
